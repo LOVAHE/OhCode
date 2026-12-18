@@ -201,6 +201,7 @@ struct ComposerTextInput: UIViewRepresentable {
       view.text = text
       autocompleteBridge?.attach(to: view)
       autocompleteBridge?.applyTextStyling(in: view, availableWidth: availableWidth)
+      view.magicKeywords.refresh()
       if let bridge = autocompleteBridge,
          !requestedEnd,
          bridge.isEnabled,
@@ -256,6 +257,7 @@ struct ComposerTextInput: UIViewRepresentable {
       }
     }
     func textViewDidEndEditing(_ textView: UITextView) {
+      (textView as? ImagePasteTextView)?.magicKeywords.refresh()
       guard (textView as? ImagePasteTextView)?.isFinishingComposition != true,
             !MessageFieldFocusHandback.isHandingBack(textView),
             parent.isFocused
@@ -285,6 +287,7 @@ struct ComposerTextInput: UIViewRepresentable {
     }
     func textViewDidChange(_ textView: UITextView) {
       (textView as? ImagePasteTextView)?.noteTextChange()
+      (textView as? ImagePasteTextView)?.magicKeywords.refresh()
       // A composition's last words, committed while a programmatic change
       // finishes it, belong to the text that change replaces.
       guard (textView as? ImagePasteTextView)?.isFinishingComposition != true else { return }
@@ -337,6 +340,7 @@ struct ComposerTextInput: UIViewRepresentable {
       let view = textView as? ImagePasteTextView
       guard view?.isFinishingComposition != true else { return }
       view?.noteSelectionChange()
+      view?.magicKeywords.refresh()
       // Moving the caret off the end is reading or editing earlier text.
       guard textView.isFirstResponder,
             !MessageFieldFocusHandback.isHandingBack(textView)
@@ -464,6 +468,7 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
   private var isPerformingNonSendEdit = false
   private var didNotifyNonSendNewline = false
   weak var autocompleteBridge: ComposerAutocompleteTextBridge?
+  private(set) lazy var magicKeywords = MagicKeywordInputController(textView: self)
   fileprivate var isPublishingText = false
   fileprivate var textFocusRequest = 0
   /// What paste and drop take: images, text, files, and anything dragged
@@ -648,6 +653,7 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
     super.didMoveToWindow()
     lastTap = nil
     attachWindowTouchObserver()
+    magicKeywords.refresh()
   }
 
   @available(*, unavailable)
@@ -821,6 +827,7 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
     super.layoutSubviews()
     holdLineGrowth()
     autocompleteBridge?.layoutChips(in: self)
+    magicKeywords.layout()
     guard isScrollEnabled, bounds.height > 0 else { return }
     var didMoveOffset = false
     if pinsToEnd || followsCaret {
