@@ -72,7 +72,9 @@ final class TranscriptTextReveal {
   var now: () -> TimeInterval = { AnimationTimeScale.shared.referenceNow() }
   /// Each new chunk's reveal duration and the least time between chunk starts,
   /// read as it arrives (tunables; injectable for tests).
-  var chunkDuration: () -> TimeInterval = { StreamTextRevealStyle.current.duration }
+  var chunkDuration: () -> TimeInterval = {
+    ProcessInfo.processInfo.isLowPowerModeEnabled ? 0 : StreamTextRevealStyle.current.duration
+  }
   var chunkStagger: () -> TimeInterval = { TextRevealTunables.stagger.value }
 
   /// Sleeps until the wall clock reaches `ends`; false if cancelled. A

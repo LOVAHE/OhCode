@@ -446,7 +446,7 @@ private struct StreamSweepOverlay<Styled: View>: View {
     // cells, where it reads its default (`.background`), which froze the sweep
     // between chunks so they popped in whole. It only exists while a chunk
     // arrives (under a second).
-    TimelineView(.animation) { context in
+    TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
       let now = AnimationTimeScale.shared.referenceNow(at: context.date.timeIntervalSinceReferenceDate)
       styled(text).textRenderer(StreamSweepRenderer(
         progress: chunks.map { min(1, max(0, (now - $0.time) / max(0.01, $0.duration))) },

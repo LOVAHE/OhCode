@@ -61,6 +61,10 @@ nonisolated struct ConnectionHealth: Equatable, Sendable {
   static let answerDeadline = 1.2
   /// Checks while connected, and while reconnecting.
   static let cadence = 2.0, reconnectingCadence = 1.5
+  static let lowPowerCadence = 5.0
+  static var connectedCadence: Double {
+    ProcessInfo.processInfo.isLowPowerModeEnabled ? lowPowerCadence : cadence
+  }
   /// One pass of the pen across the scope.
   static let sweep = 4.5
   /// Switching sweeps the old trace clear in this long.
@@ -247,7 +251,7 @@ nonisolated struct ConnectionHealth: Equatable, Sendable {
   var nextCheck: Double? {
     switch link {
     case .offline, .rejected, .switching: nil
-    case .connected: checkDue ?? lastCheck.map { $0 + Self.cadence } ?? linkSince
+    case .connected: checkDue ?? lastCheck.map { $0 + Self.connectedCadence } ?? linkSince
     case .reconnecting: checkDue ?? lastCheck.map { $0 + Self.reconnectingCadence } ?? linkSince
     }
   }

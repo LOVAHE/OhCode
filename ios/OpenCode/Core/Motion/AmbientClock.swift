@@ -65,7 +65,7 @@ nonisolated enum AmbientRate: Sendable {
 
   var minimumInterval: Double {
     switch self {
-    case .foreground: 1.0 / 60.0
+    case .foreground: ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 / 30.0 : 1.0 / 60.0
     case .background: 1.0 / 30.0
     }
   }
