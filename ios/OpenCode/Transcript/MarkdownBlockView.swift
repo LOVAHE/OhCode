@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import Sharing
 import SwiftUI
 
@@ -120,9 +121,12 @@ struct MarkdownBlockView: View {
       heading(level, attributed)
     case let .code(code):
       let codeLeading = style.codeLineSpacing
-      MarkdownBand {
-        ArrivingText(text: code.text, arrivals: grown, knownLength: knownLength, lineSpacing: codeLeading, hasSessionChips: false) {
-          $0.font(TranscriptMetrics.codeFont).lineSpacing(codeLeading).foregroundStyle(ThemePalette.text)
+      CodeBlockCopyControls(source: code.source) {
+        MarkdownBand {
+          ArrivingText(text: code.text, arrivals: grown, knownLength: knownLength, lineSpacing: codeLeading, hasSessionChips: false) {
+            $0.font(TranscriptMetrics.codeFont).lineSpacing(codeLeading).foregroundStyle(ThemePalette.text)
+          }
+          .padding(.trailing, CodeBlockCopyControls<EmptyView>.reservedWidth)
         }
       }
       .transcriptDragSource(
@@ -258,6 +262,54 @@ struct MarkdownBlockView: View {
     }
     .inlineLinkIcons(shown.links, style: linkStyle, store: linkStore, row: linkRow)
     .reportsSessionLinks(shown.sessionIDs, to: sessionLinks)
+  }
+}
+
+private struct CodeBlockCopyControls<Content: View>: View {
+  static var reservedWidth: CGFloat { 28 }
+
+  let source: String
+  @ViewBuilder var content: () -> Content
+  @State private var copied = false
+  @Dependency(\.haptics) private var haptics
+  @Dependency(\.pasteboard) private var pasteboard
+
+  var body: some View {
+    content()
+      .overlay(alignment: .topTrailing) {
+        Button(action: copy) {
+          Image(systemName: copied ? "checkmark" : "doc.on.doc")
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(.secondary)
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: 28, height: 28)
+            .background(ThemePalette.codeBand, in: .circle)
+            .frame(width: 36, height: 36)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 3)
+        .padding(.trailing, 4)
+        .accessibilityLabel(copied ? "Copied" : "Copy Code")
+        .accessibilityIdentifier("code-block-copy")
+      }
+      .contextMenu {
+        Button("Copy", systemImage: "doc.on.doc", action: copy)
+      }
+      .task(id: copied) {
+        guard copied else { return }
+        try? await Task.sleep(for: .seconds(1.5))
+        copied = false
+      }
+  }
+
+  private func copy() {
+    guard !source.isEmpty else { return }
+    haptics.play(.tap)
+    let pasteboard = pasteboard
+    let text = source
+    Task { await pasteboard.setString(text) }
+    copied = true
   }
 }
 
