@@ -62,6 +62,8 @@ struct SessionView: View {
   @State var showsBackgroundWork = false
   /// The queued-messages sheet zooms out of the pill that opens it.
   @Namespace var queuedMessagesZoom
+  @State var showsTodoSheet = false
+  @Namespace var todoZoom
   @State var imageImporter = ComposerImageImporter()
   @State var fileImporter = ComposerFileImporter()
   @State var showsFileImporter = false

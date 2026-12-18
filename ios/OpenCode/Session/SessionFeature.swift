@@ -384,6 +384,7 @@ struct SessionFeature {
       shellToolStatuses = Self.shellToolStatuses(in: initialItems)
       scriptLabels = Self.scriptLabels(in: initialItems)
       subagentToolSessionIDs = Self.subagentToolSessionIDs(in: initialItems)
+      todoProgress = Self.todoProgressItems(in: initialItems)
       isLoading = cachedItems == nil
       self.initialTranscriptRequestIsExternal = initialTranscriptRequestIsExternal
       currentModel = session.model
@@ -438,12 +439,15 @@ struct SessionFeature {
     /// kept alongside `shellToolStatuses` so `transcriptSubagents` does not
     /// scan `items`.
     var subagentToolSessionIDs: Set<String> = []
+    var todoProgress: [TodoProgressItem] = []
 
     mutating func syncShellToolStatuses() {
       let next = Self.shellToolStatuses(in: items)
       if shellToolStatuses != next { shellToolStatuses = next }
       let nextSubagents = Self.subagentToolSessionIDs(in: items)
       if subagentToolSessionIDs != nextSubagents { subagentToolSessionIDs = nextSubagents }
+      let nextTodo = Self.todoProgressItems(in: items)
+      if todoProgress != nextTodo { todoProgress = nextTodo }
       let nextScripts = Self.scriptLabels(in: items)
       if scriptLabels != nextScripts { scriptLabels = nextScripts }
     }

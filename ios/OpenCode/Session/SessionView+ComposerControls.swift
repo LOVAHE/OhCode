@@ -460,6 +460,40 @@ extension SessionView {
     ))
   }
 
+  var todoPillTitle: String {
+    let items = store.todoProgress
+    return "\(items.filter(\.isSettled).count)/\(items.count)"
+  }
+
+  var todoActivity: some View {
+    let items = store.todoProgress
+    let settled = items.filter(\.isSettled).count
+    return Button { showsTodoSheet = true } label: {
+      ComposerPillLabel(title: todoPillTitle, rolls: true) {
+        Image(systemName: "checklist")
+          .symbolEffect(.bounce, value: settled)
+      }
+    }
+    .buttonStyle(.plain)
+    .passesDragsToTranscript(scrollEdgeBridge)
+    .animation(reducedMotion ? BackgroundWorkMotion.fade : BackgroundWorkMotion.resize, value: todoPillTitle)
+    .coveredByBackgroundWork()
+    .matchedTransitionSource(id: "todo-progress", in: todoZoom)
+    .accessibilityIdentifier("todo-progress")
+    .accessibilityLabel("Todo")
+    .accessibilityValue("\(settled) of \(items.count) done")
+    .accessibilityHint("Shows every task")
+    .transition(.asymmetric(
+      insertion: .scale(scale: 0.92).combined(with: .opacity),
+      removal: .scale(scale: 0.92).combined(with: .opacity)
+    ))
+  }
+
+  var todoSheet: some View {
+    TodoProgressSheet(items: store.todoProgress) { showsTodoSheet = false }
+      .navigationTransition(.zoom(sourceID: "todo-progress", in: todoZoom))
+  }
+
   var queuedMessagesSheet: some View {
     QueuedMessagesSheet(
       messages: queuedMessages,

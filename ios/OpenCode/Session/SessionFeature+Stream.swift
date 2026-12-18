@@ -881,6 +881,9 @@ extension SessionFeature {
         state.subagentToolSessionIDs.insert(link.sessionID)
       }
     }
+    if let todo = call.todoProgressItems, state.todoProgress != todo {
+      state.todoProgress = todo
+    }
     if let script = State.scriptLabel(call), state.scriptLabels[script.jobID] != script.label {
       state.scriptLabels[script.jobID] = script.label
     }

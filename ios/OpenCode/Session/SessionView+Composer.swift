@@ -130,11 +130,13 @@ extension SessionView {
       // area widens to the same small margin at its sides.
       .modifier(ComposerKeyboardSpacing(sides: (composerSideMargin, composerKeyboardSideMargin), safeBottom: composerSafeBottom))
       .sheet(isPresented: $showsQueuedMessages) { queuedMessagesSheet }
+      .sheet(isPresented: $showsTodoSheet) { todoSheet }
   }
 
   private var composerPills: some View {
     composerPillStack
       .animation(composerColumnAnimation(opening: !queuedMessages.isEmpty), value: queuedMessages.map(\.id))
+      .animation(composerColumnAnimation(opening: store.showsTodoProgress), value: store.showsTodoProgress)
       .animation(composerColumnAnimation(opening: store.hasBackgroundWork), value: store.hasBackgroundWork)
       .animation(composerColumnAnimation(opening: callCapsuleStatus != nil), value: callCapsuleStatus)
   }
@@ -204,7 +206,7 @@ extension SessionView {
   }
 
   var hasComposerPills: Bool {
-    store.hasBackgroundWork || !queuedMessages.isEmpty || callCapsuleStatus != nil
+    store.hasBackgroundWork || !queuedMessages.isEmpty || callCapsuleStatus != nil || store.showsTodoProgress
   }
 
   /// The call's status pill: reconnecting, or a lost call.
@@ -217,12 +219,13 @@ extension SessionView {
   @ViewBuilder private var composerPillStack: some View {
     let hasActivity = store.hasBackgroundWork
     let hasQueued = !queuedMessages.isEmpty
+    let hasTodo = store.showsTodoProgress
     let callStatus = callCapsuleStatus
-    if hasActivity || hasQueued || callStatus != nil {
+    if hasActivity || hasQueued || hasTodo || callStatus != nil {
       ComposerPillRows(
         hasActivity: hasActivity,
         hasCall: callStatus != nil,
-        hasQueued: hasQueued,
+        hasQueued: hasQueued || hasTodo,
         activity: { backgroundActivity },
         activityProbe: { BackgroundWorkCapsuleSpace(
           agents: store.activeSubagents.count, shells: store.backgroundShells.count, scripts: store.backgroundScripts.count
@@ -233,10 +236,23 @@ extension SessionView {
             .motionMicroTransition()
           }
         },
-        queued: { queuedActivity },
+        queued: {
+          HStack(spacing: 8) {
+            if hasTodo { todoActivity }
+            if hasQueued { queuedActivity }
+          }
+        },
         queuedProbe: {
-          ComposerPillLabel(title: "\(queuedMessages.count) queued", rolls: true) { Image(systemName: "text.bubble") }
-            .environment(\.isRollingNumberSizingOnly, true)
+          HStack(spacing: 8) {
+            if hasTodo {
+              ComposerPillLabel(title: todoPillTitle, rolls: true) { Image(systemName: "checklist") }
+                .environment(\.isRollingNumberSizingOnly, true)
+            }
+            if hasQueued {
+              ComposerPillLabel(title: "\(queuedMessages.count) queued", rolls: true) { Image(systemName: "text.bubble") }
+                .environment(\.isRollingNumberSizingOnly, true)
+            }
+          }
         },
         rowJump: { jumpToLatestButton(isShown: showsPillJump, collapsesSlot: $0) },
         floatingJump: {
