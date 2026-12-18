@@ -28,6 +28,7 @@ final class DrawerPinDrag: NSObject, UIDropInteractionDelegate {
   enum ItemKey: Hashable {
     case pinnedHeader
     case recentsHeader
+    case projectHeader(String)
     case row(String)
   }
 
@@ -59,6 +60,9 @@ final class DrawerPinDrag: NSObject, UIDropInteractionDelegate {
   @ObservationIgnored var otherPinnedIDs: [String] = []
   @ObservationIgnored var recentIDs: [String] = []
   @ObservationIgnored var recentInsertionIndex = 0
+  @ObservationIgnored var projectHeaderAnchors: [String: Int] = [:]
+  @ObservationIgnored var draggedProjectGroup: String?
+  @ObservationIgnored var cachedProjectHeaderHeight: CGFloat = 0
   @ObservationIgnored var showsShortcuts = false
   @ObservationIgnored var reducedMotion = false
 
@@ -155,6 +159,8 @@ final class DrawerPinDrag: NSObject, UIDropInteractionDelegate {
     pinnedIDs: [String],
     recentIDs: [String],
     unpinnedRecentsIndex: Int,
+    projectHeaderAnchors: [String: Int] = [:],
+    draggedProjectGroup: String? = nil,
     showsShortcuts: Bool,
     reducedMotion: Bool,
     dragSession: any UIDragSession,
@@ -175,6 +181,8 @@ final class DrawerPinDrag: NSObject, UIDropInteractionDelegate {
     otherPinnedIDs = pinnedIDs.filter { $0 != sessionID }
     self.recentIDs = recentIDs
     recentInsertionIndex = min(max(unpinnedRecentsIndex, 0), recentIDs.count)
+    self.projectHeaderAnchors = projectHeaderAnchors
+    self.draggedProjectGroup = draggedProjectGroup
     self.showsShortcuts = showsShortcuts
     self.reducedMotion = reducedMotion
     self.onZoneCrossed = onZoneCrossed

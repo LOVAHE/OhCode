@@ -151,8 +151,9 @@ enum SessionKeyboardShortcuts {
   }
 
   /// Sessions in the sidebar's exact visible order:
-  /// - Default sidebar: Pinned (pin order) followed by Recents (newest first),
-  ///   matching `drawerSessions` (excluding archived, hidden, and subagent rows).
+  /// - Default sidebar: Pinned (pin order) followed by Recents grouped by
+  ///   project (groups and rows newest first), matching `drawerSessions`
+  ///   (excluding archived, hidden, and subagent rows).
   /// - Inbox Sidebar (experimental): `inboxSidebarOrderedSessions()` order
   ///   (Needs Input → Unread → Newest), ignoring pins and without touching
   ///   cached transcripts or project resolution.
@@ -167,7 +168,8 @@ enum SessionKeyboardShortcuts {
       sessions = state.inboxSidebarOrderedSessions()
     } else {
       let (pinned, recents) = state.drawerSessions
-      sessions = pinned + recents
+      let groups = DrawerListModel.projectGroups(recents, projects: OpenCodeProject.Lookup(state.projects))
+      sessions = pinned + (groups?.flatMap(\.sessions) ?? recents)
     }
     var seen: Set<String> = []
     return sessions.compactMap { session in

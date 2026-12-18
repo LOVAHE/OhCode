@@ -13,7 +13,11 @@ extension DrawerPinDrag {
   private static func itemKey(for cell: UICollectionViewCell) -> ItemKey? {
     func scan(_ view: UIView) -> ItemKey? {
       if let marker = view as? DrawerSectionHeaderTag.MarkerView {
-        return marker.kind == .pinned ? .pinnedHeader : .recentsHeader
+        switch marker.kind {
+        case .pinned: return .pinnedHeader
+        case .recents: return .recentsHeader
+        case let .project(key): return .projectHeader(key)
+        }
       }
       if let row = view as? DrawerRowInteraction.DrawerRowView, !row.sessionID.isEmpty {
         return .row(row.sessionID)
@@ -47,6 +51,15 @@ extension DrawerPinDrag {
     let keyed = visibleKeyedCells(in: collectionView)
     let stride = rowStride
 
+    if let projectHdr = keyed.first(where: { if case .projectHeader = $0.0 { true } else { false } })?.1 {
+      cachedProjectHeaderHeight = projectHdr.bounds.height
+    } else {
+      cachedProjectHeaderHeight = projectHeaderAnchors.isEmpty
+        ? 0
+        : DrawerListProjectHeaderCell.height(traits: collectionView.traitCollection)
+    }
+    let leadingProjectHeader = projectHeaderSpan(after: -1, through: 0)
+
     if let pinnedHdr = keyed.first(where: { $0.0 == .pinnedHeader })?.1 {
       cachedHeaderHeight = pinnedHdr.bounds.height
     } else if let recentsHdr = keyed.first(where: { $0.0 == .recentsHeader })?.1 {
@@ -77,9 +90,9 @@ extension DrawerPinDrag {
 
       let firstRecentMinY: CGFloat
       if let anchor = visibleRecentAnchor {
-        firstRecentMinY = anchor.minY - CGFloat(anchor.index) * stride
+        firstRecentMinY = anchor.minY - CGFloat(anchor.index) * stride - projectHeaderSpan(after: 0, through: anchor.index)
       } else if let recentsHdr = keyed.first(where: { $0.0 == .recentsHeader })?.1 {
-        firstRecentMinY = Self.untransformedMaxY(of: recentsHdr)
+        firstRecentMinY = Self.untransformedMaxY(of: recentsHdr) + leadingProjectHeader
       } else {
         firstRecentMinY = 0
       }
@@ -88,9 +101,9 @@ extension DrawerPinDrag {
       if let recentsHdr = keyed.first(where: { $0.0 == .recentsHeader })?.1 {
         cachedTopMinY = Self.untransformedMinY(of: recentsHdr)
       } else if hasRecentsHeader {
-        cachedTopMinY = firstRecentMinY - cachedHeaderHeight
+        cachedTopMinY = firstRecentMinY - leadingProjectHeader - cachedHeaderHeight
       } else {
-        cachedTopMinY = firstRecentMinY
+        cachedTopMinY = firstRecentMinY - leadingProjectHeader
       }
       cachedFirstPinnedMinY = cachedTopMinY + cachedHeaderHeight
     } else {
@@ -102,8 +115,8 @@ extension DrawerPinDrag {
       } else if let recentsHdr = keyed.first(where: { $0.0 == .recentsHeader })?.1 {
         firstPinnedMinY = Self.untransformedMinY(of: recentsHdr) - CGFloat(pinnedIDs.count) * stride
       } else if let anchor = visibleRecentAnchor {
-        let firstRecentMinY = anchor.minY - CGFloat(anchor.index) * stride
-        firstPinnedMinY = firstRecentMinY - cachedHeaderHeight - CGFloat(pinnedIDs.count) * stride
+        let firstRecentMinY = anchor.minY - CGFloat(anchor.index) * stride - projectHeaderSpan(after: 0, through: anchor.index)
+        firstPinnedMinY = firstRecentMinY - leadingProjectHeader - cachedHeaderHeight - CGFloat(pinnedIDs.count) * stride
       } else {
         firstPinnedMinY = cachedHeaderHeight
       }
@@ -116,11 +129,11 @@ extension DrawerPinDrag {
       }
 
       if let anchor = visibleRecentAnchor {
-        cachedFirstRecentMinY = anchor.minY - CGFloat(anchor.index) * stride
+        cachedFirstRecentMinY = anchor.minY - CGFloat(anchor.index) * stride - projectHeaderSpan(after: 0, through: anchor.index)
       } else if let recentsHdr = keyed.first(where: { $0.0 == .recentsHeader })?.1 {
-        cachedFirstRecentMinY = Self.untransformedMaxY(of: recentsHdr)
+        cachedFirstRecentMinY = Self.untransformedMaxY(of: recentsHdr) + leadingProjectHeader
       } else {
-        cachedFirstRecentMinY = firstPinnedMinY + CGFloat(pinnedIDs.count) * stride + cachedHeaderHeight
+        cachedFirstRecentMinY = firstPinnedMinY + CGFloat(pinnedIDs.count) * stride + cachedHeaderHeight + leadingProjectHeader
       }
     }
 
@@ -129,6 +142,29 @@ extension DrawerPinDrag {
       let minY = Self.untransformedMinY(of: cell)
       cellSprings[key] = makeSpring(value: minY, target: minY)
     }
+  }
+
+  func projectHeaderSpan(after j: Int, through r: Int) -> CGFloat {
+    guard !projectHeaderAnchors.isEmpty, r > j else { return 0 }
+    let count = projectHeaderAnchors.values.filter { $0 > j && $0 <= r }.count
+    return CGFloat(count) * cachedProjectHeaderHeight
+  }
+
+  func projectHeaderOffset(from j: Int, to r: Int) -> CGFloat {
+    guard !projectHeaderAnchors.isEmpty else { return 0 }
+    let span = r >= j ? projectHeaderSpan(after: j, through: r) : -projectHeaderSpan(after: r, through: j)
+    let landsAbove = projectHeaderAnchors.contains { $0.value == r && $0.key != draggedProjectGroup }
+    return span - (landsAbove ? cachedProjectHeaderHeight : 0)
+  }
+
+  private func projectHeaderPrecedesInsertion(_ key: String) -> Bool {
+    guard let j = projectHeaderAnchors[key] else { return false }
+    return j < recentInsertionIndex || (j == recentInsertionIndex && key == draggedProjectGroup)
+  }
+
+  private func projectHeaderPrecedesDragged(_ key: String) -> Bool {
+    guard let j = projectHeaderAnchors[key] else { return false }
+    return j <= recentInsertionIndex
   }
 
   private func isTopOfListVisible(in collectionView: UICollectionView) -> Bool {
@@ -258,6 +294,9 @@ extension DrawerPinDrag {
         return 0
       case .recentsHeader:
         return zoneTarget
+      case let .projectHeader(group):
+        guard hoverTarget != .recent, projectHeaderAnchors[group] != nil else { return zoneTarget }
+        return projectHeaderPrecedesDragged(group) ? (H_sec + stride) : H_sec
       case let .row(id):
         if id == draggedID {
           if hoverTarget != .recent, let cell = visibleCell(for: key, in: collectionView) {
@@ -282,6 +321,8 @@ extension DrawerPinDrag {
         return 0
       case .recentsHeader:
         return stride
+      case let .projectHeader(group):
+        return projectHeaderPrecedesDragged(group) ? stride : 0
       case let .row(id):
         if id == draggedID {
           if let cell = visibleCell(for: key, in: collectionView) {
@@ -304,7 +345,7 @@ extension DrawerPinDrag {
     switch hoverTarget {
     case let .pinned(k):
       switch key {
-      case .pinnedHeader, .recentsHeader:
+      case .pinnedHeader, .recentsHeader, .projectHeader:
         return 0
       case let .row(id):
         if id == draggedID {
@@ -324,6 +365,8 @@ extension DrawerPinDrag {
           return 0
         case .recentsHeader:
           return -stride
+        case let .projectHeader(group):
+          return projectHeaderPrecedesInsertion(group) ? -stride : 0
         case let .row(id):
           if id == draggedID {
             if let cell = visibleCell(for: key, in: collectionView) {
@@ -348,6 +391,8 @@ extension DrawerPinDrag {
           return -H_sec * 0.25
         case .recentsHeader:
           return shiftBeforeR
+        case let .projectHeader(group):
+          return projectHeaderPrecedesInsertion(group) ? shiftBeforeR : -H_sec
         case let .row(id):
           if id == draggedID {
             if let cell = visibleCell(for: key, in: collectionView) {
@@ -368,20 +413,21 @@ extension DrawerPinDrag {
   func recentSlotMinY(at r: Int, shiftBeforeR: CGFloat, in collectionView: UICollectionView) -> CGFloat {
     let stride = rowStride
     if r < recentIDs.count, let cell = visibleCell(for: .row(recentIDs[r]), in: collectionView) {
-      return Self.untransformedMinY(of: cell) + shiftBeforeR
+      return Self.untransformedMinY(of: cell) + shiftBeforeR + projectHeaderOffset(from: r, to: r)
     }
     if r > 0, r - 1 < recentIDs.count, let prevCell = visibleCell(for: .row(recentIDs[r - 1]), in: collectionView) {
-      return Self.untransformedMinY(of: prevCell) + shiftBeforeR + stride
+      return Self.untransformedMinY(of: prevCell) + shiftBeforeR + stride + projectHeaderOffset(from: r - 1, to: r)
     }
     for (key, cell) in visibleKeyedCells(in: collectionView) {
       if case let .row(id) = key, let j = recentIDs.firstIndex(of: id) {
-        return Self.untransformedMinY(of: cell) + shiftBeforeR + CGFloat(r - j) * stride
+        return Self.untransformedMinY(of: cell) + shiftBeforeR + CGFloat(r - j) * stride + projectHeaderOffset(from: j, to: r)
       }
     }
     if let recentsHdr = visibleCell(for: .recentsHeader, in: collectionView) {
       return Self.untransformedMaxY(of: recentsHdr) + shiftBeforeR + CGFloat(r) * stride
+        + projectHeaderSpan(after: -1, through: 0) + projectHeaderOffset(from: 0, to: r)
     }
-    return cachedFirstRecentMinY + shiftBeforeR + CGFloat(r) * stride
+    return cachedFirstRecentMinY + shiftBeforeR + CGFloat(r) * stride + projectHeaderOffset(from: 0, to: r)
   }
 
   func retargetSprings(in collectionView: UICollectionView) {

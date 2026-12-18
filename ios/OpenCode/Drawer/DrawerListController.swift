@@ -400,6 +400,10 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
       guard let self else { return }
       cell.configure(kind: kind, style: self.model.style)
     }
+    let projectHeaderRegistration = UICollectionView.CellRegistration<DrawerListProjectHeaderCell, String> { [weak self] cell, _, key in
+      guard let self, let header = self.model.projectHeaders[key] else { return }
+      cell.configure(key: key, header: header, style: self.model.style)
+    }
     let ghostRegistration = UICollectionView.CellRegistration<DrawerListGhostCell, Int> { [weak self] cell, _, index in
       guard let self else { return }
       cell.configure(index: index, style: self.model.style, reducedMotion: self.inputs.reducedMotion)
@@ -413,6 +417,8 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
       switch item {
       case let .session(id):
         collectionView.dequeueConfiguredReusableCell(using: sessionRegistration, for: indexPath, item: id)
+      case let .header(.project(key)):
+        collectionView.dequeueConfiguredReusableCell(using: projectHeaderRegistration, for: indexPath, item: key)
       case let .header(kind):
         collectionView.dequeueConfiguredReusableCell(using: headerRegistration, for: indexPath, item: kind)
       case let .ghost(index):
@@ -591,6 +597,10 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
       }
       if styleChanged || previous.headerFollows != next.headerFollows {
         reconfigure += [.header(.pinned), .header(.recents)]
+      }
+      for (key, header) in next.projectHeaders where previous.projectHeaders[key] != nil
+        && (styleChanged || previous.projectHeaders[key] != header) {
+        reconfigure.append(.header(.project(key)))
       }
       if styleChanged || previous.shortcuts != next.shortcuts || previous.reducedMotion != next.reducedMotion {
         reconfigure += [.catchUp, .whatsNew]
@@ -811,19 +821,27 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     let state = store.state
     let (pinned, recents) = state.drawerSessions
     let pinnedIDs = pinned.map(\.id)
-    let recentIDs = recents.map(\.id)
+    var recentIDs = recents.map(\.id)
     let pinnedSet = Set(pinnedIDs)
     let unpinnedOrder = state.visibleSessions
       .filter { $0.id == id || !pinnedSet.contains($0.id) }
       .sorted { $0.updatedAt > $1.updatedAt }
       .map(\.id)
+    var recentsIndex = unpinnedOrder.firstIndex(of: id) ?? 0
+    let projectLayout = model.projectDragLayout(placing: id)
+    if let projectLayout {
+      recentIDs = projectLayout.recentIDs
+      recentsIndex = projectLayout.insertionIndex
+    }
     let store = store
     pinDrag.beginDrag(
       sessionID: id,
       isPinnedSection: state.isPinned(id),
       pinnedIDs: pinnedIDs,
       recentIDs: recentIDs,
-      unpinnedRecentsIndex: unpinnedOrder.firstIndex(of: id) ?? 0,
+      unpinnedRecentsIndex: recentsIndex,
+      projectHeaderAnchors: projectLayout?.anchors ?? [:],
+      draggedProjectGroup: projectLayout?.draggedGroup,
       showsShortcuts: state.search.isEmpty && (mounted.catchUp || mounted.whatsNew),
       reducedMotion: inputs.reducedMotion,
       dragSession: dragSession,

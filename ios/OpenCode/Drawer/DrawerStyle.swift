@@ -418,6 +418,7 @@ struct RecentRowMenu<Items: View>: ViewModifier {
 nonisolated enum DrawerSectionHeaderKind: Hashable, Sendable {
   case pinned
   case recents
+  case project(String)
 }
 
 /// Marks a Pinned or Recents section header cell so `DrawerPinDrag` can measure

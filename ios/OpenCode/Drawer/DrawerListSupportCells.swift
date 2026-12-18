@@ -96,6 +96,98 @@ final class DrawerListHeaderCell: UICollectionViewCell {
   }
 }
 
+final class DrawerListProjectHeaderCell: UICollectionViewCell {
+  private static let above: CGFloat = 10
+  private static let below: CGFloat = 4
+  private static let glyphGap: CGFloat = 6
+
+  private let label = UILabel()
+  private let glyph = UIImageView()
+  private let marker = DrawerSectionHeaderTag.MarkerView()
+  private var style = DrawerListStyle()
+  private var header = DrawerProjectHeader(title: "", colorKey: nil)
+  private var font = UIFont.preferredFont(forTextStyle: .footnote)
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    marker.isUserInteractionEnabled = false
+    marker.accessibilityElementsHidden = true
+    contentView.addSubview(marker)
+    glyph.image = UIImage(systemName: "folder.fill")
+    glyph.contentMode = .center
+    glyph.isAccessibilityElement = false
+    contentView.addSubview(glyph)
+    label.numberOfLines = 1
+    label.lineBreakMode = .byTruncatingTail
+    contentView.addSubview(label)
+    isAccessibilityElement = true
+    accessibilityTraits = .header
+    registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self]) { (cell: Self, _) in
+      cell.applyFont()
+    }
+  }
+
+  @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+  func configure(key: String, header: DrawerProjectHeader, style: DrawerListStyle) {
+    self.style = style
+    self.header = header
+    marker.kind = .project(key)
+    accessibilityLabel = header.title
+    accessibilityIdentifier = "drawer-section-project-\(key)"
+    applyFont()
+  }
+
+  private func applyFont() {
+    font = Self.headingFont(traits: traitCollection)
+    let color = header.tint ?? style.sectionTone.uiColor
+    glyph.preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: font, scale: .small)
+    glyph.tintColor = color
+    label.attributedText = NSAttributedString(string: header.title, attributes: [.font: font, .foregroundColor: color])
+    setNeedsLayout()
+  }
+
+  private static func headingFont(traits: UITraitCollection) -> UIFont {
+    DrawerListFonts.font(.footnote, weight: .semibold, traits: traits)
+  }
+
+  static func height(traits: UITraitCollection) -> CGFloat {
+    above + ceil(headingFont(traits: traits).lineHeight) + below
+  }
+
+  override func preferredLayoutAttributesFitting(_ attributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
+    let fitted = attributes.copy() as! UICollectionViewLayoutAttributes
+    fitted.size.height = Self.height(traits: traitCollection)
+    return fitted
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let bounds = contentView.bounds
+    marker.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+    let leading = style.rowEdge + style.textInset
+    let width = max(0, bounds.width - leading - style.rowEdge)
+    let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+    let lineHeight = ceil(font.lineHeight)
+    let midY = bounds.height - Self.below - lineHeight / 2
+    let icon = glyph.intrinsicContentSize
+    let iconWidth = ceil(max(icon.width, 0))
+    let iconHeight = ceil(max(icon.height, 0))
+    let textWidth = max(0, width - iconWidth - Self.glyphGap)
+    let textHeight = ceil(label.sizeThatFits(CGSize(width: textWidth, height: .greatestFiniteMagnitude)).height)
+    if rtl {
+      let maxX = bounds.width - leading
+      glyph.frame = CGRect(x: maxX - iconWidth, y: midY - iconHeight / 2, width: iconWidth, height: iconHeight)
+      label.frame = CGRect(x: maxX - iconWidth - Self.glyphGap - textWidth, y: midY - textHeight / 2, width: textWidth, height: textHeight)
+      label.textAlignment = .right
+    } else {
+      glyph.frame = CGRect(x: leading, y: midY - iconHeight / 2, width: iconWidth, height: iconHeight)
+      label.frame = CGRect(x: leading + iconWidth + Self.glyphGap, y: midY - textHeight / 2, width: textWidth, height: textHeight)
+      label.textAlignment = .left
+    }
+  }
+}
+
 /// Catch Up or What’s New above the sections, collapsing on the drawer's
 /// shortcut spring (`DrawerShortcutMotion`): height, insets, scale and blur. Hosted SwiftUI (`RollingNumber`,
 /// the hold menus); the row reads the motion itself, so the spring never

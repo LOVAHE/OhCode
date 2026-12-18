@@ -73,6 +73,9 @@ struct DrawerListRow: Equatable {
   var reducedMotion: Bool
   var increasedContrast: Bool
   var style: DrawerListStyle
+  var groupedTitle: String? = nil
+
+  var title: String { groupedTitle ?? session.title }
 
   var accessibilityValue: String {
     var parts: [String] = []
@@ -89,6 +92,36 @@ struct DrawerListRow: Equatable {
     if !time.isEmpty { parts.append(time) }
     return parts.joined(separator: ", ")
   }
+}
+
+struct DrawerProjectHeader: Equatable {
+  var title: String
+  var colorKey: String?
+
+  var tint: UIColor? {
+    switch colorKey?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "orange": .systemOrange
+    case "yellow": .systemYellow
+    case "green", "lime": .systemGreen
+    case "mint": .systemMint
+    case "cyan": .systemCyan
+    case "teal": .systemTeal
+    case "blue": .systemBlue
+    case "indigo": .systemIndigo
+    case "purple": .systemPurple
+    case "pink": .systemPink
+    case "red": .systemRed
+    case "brown": .systemBrown
+    default: nil
+    }
+  }
+}
+
+struct DrawerProjectDragLayout: Equatable {
+  var recentIDs: [String]
+  var insertionIndex: Int
+  var anchors: [String: Int]
+  var draggedGroup: String?
 }
 
 /// A session row's tunables.
@@ -154,6 +187,8 @@ struct DrawerListModel: Equatable {
   var sections: [DrawerListSection: [DrawerListItem]] = [:]
   var rows: [String: DrawerListRow] = [:]
   var headerFollows: [DrawerSectionHeaderKind: Bool] = [:]
+  var projectHeaders: [String: DrawerProjectHeader] = [:]
+  var sessionGroups: [String: String] = [:]
   var shortcuts = DrawerListShortcuts()
   /// A failed Delete or Archive, above the sections.
   var deletionError: String?
@@ -307,7 +342,7 @@ extension DrawerListModel {
     let projects = OpenCodeProject.Lookup(state.projects)
     let day = DrawerTimestamp.Day(now: .now)
     let hiddenIDs = state.hiddenSessionIDs
-    func row(_ session: OpenCodeSession, pinned: Bool) -> DrawerListRow {
+    func row(_ session: OpenCodeSession, pinned: Bool, groupedTitle: String? = nil) -> DrawerListRow {
       // Every row has a project: a session in the home folder or at the
       // server's root gets one derived from its directory, so its tile is
       // stable from the first frame.
@@ -326,7 +361,8 @@ extension DrawerListModel {
         server: state.server,
         reducedMotion: inputs.reducedMotion,
         increasedContrast: inputs.increasedContrast,
-        style: style
+        style: style,
+        groupedTitle: groupedTitle
       )
     }
 
@@ -346,9 +382,26 @@ extension DrawerListModel {
     var recentItems: [DrawerListItem] = []
     if !recents.isEmpty {
       recentItems = header(.recents, follows: !pinned.isEmpty || showsShortcuts)
-      for session in recents where model.rows[session.id] == nil {
-        model.rows[session.id] = row(session, pinned: false)
-        recentItems.append(.session(session.id))
+      let unique = recents.filter { model.rows[$0.id] == nil }
+      if state.search.isEmpty, let groups = projectGroups(unique, projects: projects) {
+        for group in groups {
+          model.projectHeaders[group.key] = group.header
+          recentItems.append(.header(.project(group.key)))
+          for session in group.sessions where model.rows[session.id] == nil {
+            let title = strippedTitle(session.title, names: group.names)
+            model.rows[session.id] = row(session, pinned: false, groupedTitle: title)
+            model.sessionGroups[session.id] = group.key
+            recentItems.append(.session(session.id))
+          }
+        }
+        for session in pinned {
+          model.sessionGroups[session.id] = projects.resolved(for: session).id
+        }
+      } else {
+        for session in unique where model.rows[session.id] == nil {
+          model.rows[session.id] = row(session, pinned: false)
+          recentItems.append(.session(session.id))
+        }
       }
     } else if pinned.isEmpty && (!state.search.isEmpty || state.hasConnected || state.snapshotLoaded) && state.drawerListFooter == nil {
       recentItems = [.empty]
@@ -362,6 +415,90 @@ extension DrawerListModel {
     }
     model.sections = [.top: top, .pinned: pinnedItems, .recents: recentItems]
     return model
+  }
+
+  struct ProjectGroup {
+    var key: String
+    var header: DrawerProjectHeader
+    var names: [String]
+    var sessions: [OpenCodeSession]
+  }
+
+  static func projectGroups(_ sessions: [OpenCodeSession], projects: OpenCodeProject.Lookup) -> [ProjectGroup]? {
+    var groups: [ProjectGroup] = []
+    var indices: [String: Int] = [:]
+    for session in sessions {
+      let project = projects.resolved(for: session)
+      if let index = indices[project.id] {
+        groups[index].sessions.append(session)
+        continue
+      }
+      let name = project.name.trimmingCharacters(in: .whitespacesAndNewlines)
+      let folder = ProjectMark.folderName(fromPath: session.directory).trimmingCharacters(in: .whitespacesAndNewlines)
+      let title = name.isEmpty ? folder : name
+      guard !title.isEmpty else { return nil }
+      var names = [title]
+      if !folder.isEmpty, folder != title { names.append(folder) }
+      indices[project.id] = groups.count
+      groups.append(ProjectGroup(
+        key: project.id,
+        header: DrawerProjectHeader(title: title, colorKey: project.icon?.color),
+        names: names,
+        sessions: [session]
+      ))
+    }
+    return groups.isEmpty ? nil : groups
+  }
+
+  static func strippedTitle(_ title: String, names: [String]) -> String? {
+    guard title.hasPrefix("["), let close = title.firstIndex(of: "]") else { return nil }
+    let name = title[title.index(after: title.startIndex)..<close].trimmingCharacters(in: .whitespaces)
+    guard names.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else { return nil }
+    let rest = title[title.index(after: close)...]
+    guard rest.hasPrefix(" ") else { return nil }
+    let stripped = rest.trimmingCharacters(in: .whitespaces)
+    return stripped.isEmpty ? nil : stripped
+  }
+
+  func projectDragLayout(placing id: String) -> DrawerProjectDragLayout? {
+    guard !projectHeaders.isEmpty else { return nil }
+    var recentIDs: [String] = []
+    var anchors: [String: Int] = [:]
+    for item in sections[.recents] ?? [] {
+      switch item {
+      case let .header(.project(key)): anchors[key] = recentIDs.count
+      case let .session(sessionID): recentIDs.append(sessionID)
+      default: break
+      }
+    }
+    let group = sessionGroups[id]
+    if let index = recentIDs.firstIndex(of: id) {
+      return DrawerProjectDragLayout(recentIDs: recentIDs, insertionIndex: index, anchors: anchors, draggedGroup: group)
+    }
+    var insertion: Int?
+    if let group, let updated = rows[id]?.session.updatedAt {
+      var groupEnd: Int?
+      for (index, other) in recentIDs.enumerated() where sessionGroups[other] == group {
+        if let row = rows[other], row.session.updatedAt < updated {
+          insertion = index
+          break
+        }
+        groupEnd = index + 1
+      }
+      if insertion == nil, let groupEnd {
+        insertion = groupEnd
+      } else if insertion == nil {
+        insertion = anchors.values.sorted().first { anchor in
+          anchor < recentIDs.count && (rows[recentIDs[anchor]]?.session.updatedAt ?? .distantPast) < updated
+        }
+      }
+    }
+    return DrawerProjectDragLayout(
+      recentIDs: recentIDs,
+      insertionIndex: insertion ?? recentIDs.count,
+      anchors: anchors,
+      draggedGroup: group
+    )
   }
 
   /// The inputs `DrawerShortcutMotion.sync` takes, derived from the built model.

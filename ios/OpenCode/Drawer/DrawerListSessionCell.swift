@@ -148,7 +148,7 @@ final class DrawerListSessionCell: UICollectionViewCell {
       UIColor.label.withAlphaComponent(emphasis.opacity(increasedContrast: row.increasedContrast, readOpacity: style.readOpacity))
     }
     title.configure(
-      text: row.session.title,
+      text: row.title,
       font: DrawerListFonts.font(style.row.rowFont.uiTextStyle, weight: weight, traits: traits),
       color: color,
       fade: style.row.titleFade,
@@ -188,7 +188,7 @@ final class DrawerListSessionCell: UICollectionViewCell {
     applyHidden()
 
     element.accessibilityIdentifier = "drawer-session-row-\(row.session.id)"
-    element.accessibilityLabel = row.session.title
+    element.accessibilityLabel = row.title
     element.accessibilityValue = row.accessibilityValue
     element.accessibilityTraits = row.selected ? [.button, .selected] : .button
     var custom = [
