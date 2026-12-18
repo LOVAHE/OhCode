@@ -511,17 +511,14 @@ struct HomeView: View {
   var drawerHeader: some View {
     let inbox = ExperimentalFeature.inboxSidebar.isActive(inboxSidebarSwitch)
     return ZStack(alignment: .trailing) {
-      Group {
+      HStack(spacing: DrawerTunables.searchGap.value) {
+        drawerTitle
+          .frame(maxWidth: .infinity, alignment: .leading)
+        // Inbox Sidebar: Select stands beside search and fades with the title.
         if inbox {
-          // Inbox Sidebar: Select stands beside search and fades with the title.
-          HStack(spacing: DrawerTunables.searchGap.value) {
-            drawerTitle
-              .frame(maxWidth: .infinity, alignment: .leading)
-            InboxSelectButton(store: store, willSelect: endSearch)
-          }
-        } else {
-          drawerTitle
+          InboxSelectButton(store: store, willSelect: endSearch)
         }
+        DrawerUsageButton(server: store.server)
       }
       .padding(.leading, DrawerMetrics.textInset)
       .padding(.trailing, DrawerSearchPill.size + DrawerTunables.searchGap.value)
