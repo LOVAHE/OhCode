@@ -328,8 +328,16 @@ final class MagicKeywordInputController: NSObject {
   private var palettes: [String: [UIColor]] = [:]
   private var paletteIsDark: Bool?
   private var displayLink: CADisplayLink?
+  private var paintedFrame: [Int] = []
+  private var glowOnScreen = false
+  private weak var observedWindow: UIWindow?
+  private var visibility: ViewVisibilityObserver?
+  private var sceneIsActive = false
+  private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
   private var completion: MagicKeywordCompletion?
   private let ghost = MagicKeywordGhostButton(type: .custom)
+  private let center: NotificationCenter = .default
+  private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
 
   init(textView: UITextView) {
     self.textView = textView
@@ -337,6 +345,40 @@ final class MagicKeywordInputController: NSObject {
     ghost.alpha = 0
     ghost.isHidden = true
     ghost.addTarget(self, action: #selector(acceptCompletion), for: .touchUpInside)
+    observe()
+  }
+
+  nonisolated deinit {
+    for observer in observers { center.removeObserver(observer) }
+  }
+
+  private func observe() {
+    observers = [UIScene.willDeactivateNotification, UIScene.didActivateNotification].map { name in
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+        let object = (note.object as AnyObject?).map(ObjectIdentifier.init)
+        MainActor.assumeIsolated {
+          self?.sceneActivationChanged(object: object, active: name == UIScene.didActivateNotification)
+        }
+      }
+    }
+    observers += [UIAccessibility.reduceMotionStatusDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange].map { name in
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.motionPreferenceChanged() }
+      }
+    }
+  }
+
+  private func sceneActivationChanged(object: ObjectIdentifier?, active: Bool) {
+    guard let scene = textView?.window?.windowScene, object == ObjectIdentifier(scene), sceneIsActive != active else { return }
+    sceneIsActive = active
+    updateAnimation()
+  }
+
+  private func motionPreferenceChanged() {
+    lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    let wasAnimating = displayLink != nil
+    updateAnimation()
+    if !wasAnimating, displayLink == nil, !matches.isEmpty { paint(phase: currentPhase()) }
   }
 
   func refresh() {
@@ -361,12 +403,25 @@ final class MagicKeywordInputController: NSObject {
   }
 
   func layout() {
+    if let link = displayLink, link.isPaused, glowAnimates, let textView,
+       isOnScreen(rects(for: visibleMatches(in: textView).map(\.range), in: textView), in: textView) {
+      link.isPaused = false
+    }
     guard completion != nil else { return }
     positionGhost()
   }
 
+  private var motionAllowed: Bool {
+    !lowPower && !UIAccessibility.isReduceMotionEnabled
+  }
+
+  private var glowAnimates: Bool {
+    guard let textView, !matches.isEmpty, textView.window != nil, sceneIsActive, motionAllowed else { return false }
+    return ViewVisibilityObserver.isShown(textView)
+  }
+
   private func currentPhase() -> Double {
-    guard !UIAccessibility.isReduceMotionEnabled else { return 0 }
+    guard motionAllowed else { return 0 }
     return (CACurrentMediaTime() / MagicKeyword.sweepDuration).truncatingRemainder(dividingBy: 1)
   }
 
@@ -387,41 +442,69 @@ final class MagicKeywordInputController: NSObject {
     return NSRange(location: location, length: textView.offset(from: marked.start, to: marked.end))
   }
 
-  private func paint(phase: Double) {
-    guard let textView, let layoutManager = textView.textLayoutManager,
-          let content = layoutManager.textContentManager else { return }
-    clearPaint()
+  private func visibleMatches(in textView: UITextView) -> [MagicKeywordMatch] {
     let marked = markedRange(in: textView)
-    let visible = matches.filter { match in
+    return matches.filter { match in
       guard let marked else { return true }
       return NSIntersectionRange(match.range, marked).length == 0
     }
-    guard !visible.isEmpty else { return }
+  }
+
+  private func paint(phase: Double, skipsUnchanged: Bool = false) {
+    guard let textView, let layoutManager = textView.textLayoutManager,
+          let content = layoutManager.textContentManager else {
+      glowOnScreen = false
+      return
+    }
+    let visible = visibleMatches(in: textView)
     let dark = textView.traitCollection.userInterfaceStyle != .light
+    var frame: [Int] = [dark ? 1 : 0]
+    var indices: [[Int]] = []
     for match in visible {
-      let stops = palette(for: match.keyword, dark: dark)
       let length = match.range.length
-      for offset in 0..<length {
+      let stopCount = MagicKeyword.stopCount
+      let letters = (0..<length).map { offset in
         let position = (Double(offset) / Double(length) + phase).truncatingRemainder(dividingBy: 1)
-        let color = stops[Int(position * Double(stops.count)) % stops.count]
+        return Int(position * Double(stopCount)) % stopCount
+      }
+      indices.append(letters)
+      frame += [match.range.location, length] + letters
+    }
+    if skipsUnchanged, !visible.isEmpty, frame == paintedFrame { return }
+    clearPaint()
+    guard !visible.isEmpty else {
+      glowOnScreen = false
+      return
+    }
+    for (match, letters) in zip(visible, indices) {
+      let stops = palette(for: match.keyword, dark: dark)
+      for (offset, index) in letters.enumerated() {
+        let color = stops[index % stops.count]
         guard let range = textRange(NSRange(location: match.range.location + offset, length: 1), in: content) else { continue }
         layoutManager.addRenderingAttribute(.foregroundColor, value: color, for: range)
       }
     }
     paintedRanges = visible.map(\.range)
-    redraw(visible.map(\.range), in: textView)
+    paintedFrame = frame
+    let dirty = rects(for: paintedRanges, in: textView)
+    glowOnScreen = isOnScreen(dirty, in: textView)
+    guard !dirty.isEmpty else { return }
+    markDirty(below: textView, in: textView, rects: dirty)
   }
 
-  private func redraw(_ ranges: [NSRange], in textView: UITextView) {
-    var dirty: [CGRect] = []
+  private func rects(for ranges: [NSRange], in textView: UITextView) -> [CGRect] {
+    var found: [CGRect] = []
     for range in ranges {
       guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
             let end = textView.position(from: start, offset: range.length),
             let textRange = textView.textRange(from: start, to: end) else { continue }
-      dirty += textView.selectionRects(for: textRange).map(\.rect).filter { !$0.isEmpty }
+      found += textView.selectionRects(for: textRange).map(\.rect).filter { !$0.isEmpty }
     }
-    guard !dirty.isEmpty else { return }
-    markDirty(below: textView, in: textView, rects: dirty)
+    return found
+  }
+
+  private func isOnScreen(_ rects: [CGRect], in textView: UITextView) -> Bool {
+    rects.isEmpty || rects.contains { $0.intersects(textView.bounds) }
   }
 
   private func markDirty(below root: UIView, in textView: UITextView, rects: [CGRect]) {
@@ -434,6 +517,7 @@ final class MagicKeywordInputController: NSObject {
   }
 
   private func clearPaint() {
+    paintedFrame = []
     guard !paintedRanges.isEmpty else { return }
     defer { paintedRanges = [] }
     guard let textView, let layoutManager = textView.textLayoutManager,
@@ -452,14 +536,35 @@ final class MagicKeywordInputController: NSObject {
     return NSTextRange(location: start, end: end)
   }
 
+  private func trackHost() {
+    guard let textView else { return }
+    let window = textView.window
+    let watches = !matches.isEmpty && window != nil && motionAllowed
+    if window !== observedWindow {
+      observedWindow = window
+      sceneIsActive = window?.windowScene?.activationState == .foregroundActive
+      if watches { visibility?.observe(textView) }
+    }
+    if !watches {
+      visibility = nil
+    } else if visibility == nil {
+      let observer = ViewVisibilityObserver { [weak self] in self?.updateAnimation() }
+      observer.observe(textView)
+      visibility = observer
+    }
+  }
+
   private func updateAnimation() {
-    let animates = !matches.isEmpty && textView?.window != nil && !UIAccessibility.isReduceMotionEnabled
-    if animates, displayLink == nil {
-      let link = CADisplayLink(target: MagicKeywordDisplayLinkTarget(self), selector: #selector(MagicKeywordDisplayLinkTarget.step))
-      link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
-      link.add(to: .main, forMode: .common)
-      displayLink = link
-    } else if !animates, let link = displayLink {
+    trackHost()
+    if glowAnimates {
+      if displayLink == nil {
+        let link = CADisplayLink(target: MagicKeywordDisplayLinkTarget(self), selector: #selector(MagicKeywordDisplayLinkTarget.step))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+      }
+      displayLink?.isPaused = !glowOnScreen
+    } else if let link = displayLink {
       link.invalidate()
       displayLink = nil
       paint(phase: currentPhase())
@@ -467,8 +572,9 @@ final class MagicKeywordInputController: NSObject {
   }
 
   fileprivate func step() {
-    guard textView?.window != nil else { return updateAnimation() }
-    paint(phase: currentPhase())
+    guard glowAnimates else { return updateAnimation() }
+    paint(phase: currentPhase(), skipsUnchanged: true)
+    if !glowOnScreen { displayLink?.isPaused = true }
   }
 
   private func updateGhost() {

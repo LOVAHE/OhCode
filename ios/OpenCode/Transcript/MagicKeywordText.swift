@@ -7,6 +7,10 @@ struct MagicKeywordText: View {
   @Environment(\.sessionLinks) private var sessionLinks
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.transcriptTimelineGate) private var timelineGate
+  @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+
+  static let minimumInterval: Double = 1.0 / 20
 
   static func keywordMatches(in text: String) -> [MagicKeywordMatch] {
     guard text.utf16.count <= MagicKeywordScanner.maximumLength,
@@ -28,15 +32,19 @@ struct MagicKeywordText: View {
   var body: some View {
     let mentions = SessionMentionText.chips(text, context: sessionLinks)
     Group {
-      if reduceMotion {
+      if reduceMotion || lowPower {
         styled(mentions, phase: 0)
       } else {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+        TimelineView(.animation(minimumInterval: Self.minimumInterval, paused: timelineGate?.isPaused == true)) { context in
           styled(mentions, phase: Self.phase(at: context.date))
         }
       }
     }
     .reportsSessionLinks(mentions?.ids ?? [], to: sessionLinks)
+    .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
+      let enabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+      if lowPower != enabled { lowPower = enabled }
+    }
   }
 
   private func styled(_ mentions: SessionLinkText?, phase: Double) -> some View {
