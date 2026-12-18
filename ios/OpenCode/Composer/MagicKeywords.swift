@@ -342,7 +342,7 @@ final class MagicKeywordInputController: NSObject {
   func refresh() {
     guard let textView else { return }
     let text = textView.text ?? ""
-    if textView.markedTextRange != nil || text.utf16.count > MagicKeywordScanner.maximumLength {
+    if text.utf16.count > MagicKeywordScanner.maximumLength {
       scannedText = nil
       matches = []
       clearPaint()
@@ -354,8 +354,8 @@ final class MagicKeywordInputController: NSObject {
       scannedText = text
       prose = MagicKeywordProse.mask(Array(text.utf16))
       matches = MagicKeywordScanner.matches(in: prose)
-      paint(phase: currentPhase())
     }
+    paint(phase: currentPhase())
     updateAnimation()
     updateGhost()
   }
@@ -381,13 +381,24 @@ final class MagicKeywordInputController: NSObject {
     return stops
   }
 
+  private func markedRange(in textView: UITextView) -> NSRange? {
+    guard let marked = textView.markedTextRange else { return nil }
+    let location = textView.offset(from: textView.beginningOfDocument, to: marked.start)
+    return NSRange(location: location, length: textView.offset(from: marked.start, to: marked.end))
+  }
+
   private func paint(phase: Double) {
     guard let textView, let layoutManager = textView.textLayoutManager,
           let content = layoutManager.textContentManager else { return }
     clearPaint()
-    guard !matches.isEmpty else { return }
+    let marked = markedRange(in: textView)
+    let visible = matches.filter { match in
+      guard let marked else { return true }
+      return NSIntersectionRange(match.range, marked).length == 0
+    }
+    guard !visible.isEmpty else { return }
     let dark = textView.traitCollection.userInterfaceStyle != .light
-    for match in matches {
+    for match in visible {
       let stops = palette(for: match.keyword, dark: dark)
       let length = match.range.length
       for offset in 0..<length {
@@ -397,7 +408,29 @@ final class MagicKeywordInputController: NSObject {
         layoutManager.addRenderingAttribute(.foregroundColor, value: color, for: range)
       }
     }
-    paintedRanges = matches.map(\.range)
+    paintedRanges = visible.map(\.range)
+    redraw(visible.map(\.range), in: textView)
+  }
+
+  private func redraw(_ ranges: [NSRange], in textView: UITextView) {
+    var dirty: [CGRect] = []
+    for range in ranges {
+      guard let start = textView.position(from: textView.beginningOfDocument, offset: range.location),
+            let end = textView.position(from: start, offset: range.length),
+            let textRange = textView.textRange(from: start, to: end) else { continue }
+      dirty += textView.selectionRects(for: textRange).map(\.rect).filter { !$0.isEmpty }
+    }
+    guard !dirty.isEmpty else { return }
+    markDirty(below: textView, in: textView, rects: dirty)
+  }
+
+  private func markDirty(below root: UIView, in textView: UITextView, rects: [CGRect]) {
+    for view in root.subviews where view !== ghost && !(view is UIImageView) && !view.isHidden {
+      let frame = view.convert(view.bounds, to: textView)
+      guard rects.contains(where: { $0.intersects(frame) }) else { continue }
+      view.setNeedsDisplay()
+      markDirty(below: view, in: textView, rects: rects)
+    }
   }
 
   private func clearPaint() {
@@ -434,12 +467,12 @@ final class MagicKeywordInputController: NSObject {
   }
 
   fileprivate func step() {
-    guard textView?.window != nil, textView?.markedTextRange == nil else { return updateAnimation() }
+    guard textView?.window != nil else { return updateAnimation() }
     paint(phase: currentPhase())
   }
 
   private func updateGhost() {
-    guard let textView, textView.isFirstResponder, textView.selectedRange.length == 0,
+    guard let textView, textView.isFirstResponder, textView.markedTextRange == nil, textView.selectedRange.length == 0,
           let next = MagicKeywordScanner.completion(in: prose, caret: textView.selectedRange.location) else {
       return hideGhost()
     }
