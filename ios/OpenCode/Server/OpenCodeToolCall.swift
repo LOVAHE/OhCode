@@ -472,7 +472,13 @@ nonisolated struct OpenCodeToolCall: Equatable, Codable, Sendable {
   var displayName: String { Self.displayName(for: name) }
 
   static func displayName(for name: String) -> String {
-    if name == "bash" { return "Shell" }
+    switch name {
+    case "bash": return "Shell"
+    case "lsp": return "LSP"
+    case "ast_grep": return "AST grep"
+    case "ast_edit": return "AST edit"
+    default: break
+    }
     let bare = name.hasPrefix("opencode_") && name.count > 9 ? String(name.dropFirst(9)) : name
     let words = bare.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
     return words.prefix(1).uppercased() + words.dropFirst()
@@ -486,10 +492,21 @@ nonisolated struct OpenCodeToolCall: Equatable, Codable, Sendable {
     ["path", "filePath", "file_path"].lazy.compactMap(inputString).first
   }
 
+  private var editedPaths: [String] {
+    guard name == "edit", let script = input.object?["input"]?.string else { return [] }
+    var paths: [String] = []
+    for line in script.split(whereSeparator: \.isNewline) where line.hasPrefix("@@:open ") {
+      let path = line.dropFirst(8).trimmingCharacters(in: .whitespaces)
+      if !path.isEmpty, !paths.contains(path) { paths.append(path) }
+    }
+    return paths
+  }
+
   /// The file a read, write, or edit touched, when its name is one the
   /// viewer can open (folders and globs are not).
   var fileReference: AgentFileReference? {
-    guard !isShell, let path = inputPath, !path.contains("*"),
+    guard !isShell, ["grep", "glob", "find", "ast_grep"].contains(name) == false,
+          let path = inputPath ?? editedPaths.first, !path.contains("*"), !path.contains("://"),
           let file = AgentFileReference.withLocation(path), file.hasViewableName
     else { return nil }
     return file
@@ -497,16 +514,72 @@ nonisolated struct OpenCodeToolCall: Equatable, Codable, Sendable {
 
   /// The row's one-line detail: the command, file name, pattern, URL, or query.
   var subtitle: String? {
-    if isShell { return inputString("command")?.firstLine }
+    if isShell { return inputString("command").map(Self.shellLine) }
     if name == "execute", let code = inputString("code") {
       let tools = Self.calledTools(in: code)
       return tools.isEmpty ? code.firstLine : tools.joined(separator: ", ")
     }
+    switch name {
+    case "eval":
+      if let title = inputString("title") { return title.firstLine }
+      if let code = inputString("code") { return code.firstLine }
+    case "edit" where inputPath == nil:
+      let paths = editedPaths
+      if !paths.isEmpty { return paths.map(Self.shortPath).joined(separator: ", ") }
+    case "grep", "ast_grep":
+      if let pattern = inputString("pattern") {
+        guard let path = inputPath, path != "." else { return pattern.firstLine }
+        return pattern.firstLine + " in " + Self.shortPath(path)
+      }
+    case "glob":
+      if let pattern = inputPath ?? inputString("pattern") { return pattern.firstLine }
+    case "find":
+      if let query = inputString("query") { return query.firstLine }
+    case "task":
+      if case let .array(tasks)? = input.object?["tasks"] {
+        let names = tasks.compactMap { $0.object?["name"]?.string?.nonEmpty }
+        if !names.isEmpty { return names.joined(separator: ", ") }
+      }
+    case "todo":
+      return todoSubtitle
+    default:
+      break
+    }
     if let path = inputPath {
-      return (path as NSString).lastPathComponent
+      return Self.shortPath(path)
     }
     return ["pattern", "url", "query", "description", "name"].lazy.compactMap(inputString).first?.firstLine
   }
+
+  private var todoSubtitle: String? {
+    let object = input.object
+    var task = object?["task"]?.string?.nonEmpty
+    if task == nil, case let .array(values)? = object?["task"] {
+      task = values.compactMap { $0.string?.nonEmpty }.joined(separator: ", ").nonEmpty
+    }
+    if task == nil, case let .array(values)? = object?["items"] {
+      task = values.compactMap { $0.string?.nonEmpty }.joined(separator: ", ").nonEmpty
+    }
+    let op = inputString("op").map { $0.prefix(1).uppercased() + $0.dropFirst() }
+    return [op, task?.firstLine].compactMap(\.self).joined(separator: " · ").nonEmpty
+  }
+
+  static func shortPath(_ path: String) -> String {
+    path.split(separator: ";").map { entry in
+      let trimmed = entry.trimmingCharacters(in: .whitespaces)
+      return trimmed.contains("://") ? trimmed : (trimmed as NSString).lastPathComponent
+    }
+    .joined(separator: ", ")
+  }
+
+  static func shellLine(_ command: String) -> String {
+    let line = command.firstLine
+    guard let match = line.firstMatch(of: cdPrefix) else { return line }
+    let rest = String(line[match.range.upperBound...])
+    return rest.isEmpty ? line : rest
+  }
+
+  private nonisolated(unsafe) static let cdPrefix = /^\s*cd\s+(?:"[^"]*"|'[^']*'|[^\s;&]+)\s*(?:&&|;)\s*/
 
   /// The tools a Code Mode script calls, in order: `slack.search` for
   /// `tools.slack.search(` or `tools["slack"].search(`.
