@@ -304,8 +304,8 @@ extension SessionFeature.State {
   /// default level or when the current model has no adjustable variants, so
   /// the model name keeps the room.
   var currentChipLevelLabel: String? {
-    guard currentLevelScale != nil, let currentLevel else { return nil }
-    return ModelLevelScale.label(currentLevel)
+    guard let scale = currentLevelScale else { return nil }
+    return scale.label(currentLevel)
   }
 
   /// The level shown for `model` on its row in One Picker (and picked when

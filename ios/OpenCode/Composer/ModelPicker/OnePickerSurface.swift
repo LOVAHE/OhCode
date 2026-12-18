@@ -507,7 +507,7 @@ final class OnePickerCatalogCache {
           inFavoritesSection: section.kind == .favorites,
           isAdjustable: scale.isAdjustable,
           shownLevel: shown,
-          levelLabel: ModelLevelScale.label(shown),
+          levelLabel: scale.label(shown),
           hasParsedSearchLevel: parsed.matched,
           showsArc: key.rowShowsArc,
           rowHeight: key.rowHeight,

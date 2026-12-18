@@ -86,7 +86,7 @@ struct OnePickerChip: View {
     .openCodeAccessibilityTarget(lowered: ComposerLayout.pickerTargetDrop)
     .accessibilityLabel("Choose model")
     .accessibilityValue(
-      [key.shortName, scale.map { _ in ModelLevelScale.label(store.currentLevel) }]
+      [key.shortName, scale.map { $0.label(store.currentLevel) }]
         .compactMap(\.self).joined(separator: ", ")
     )
     .accessibilityAddTraits(.isButton)

@@ -8,12 +8,12 @@ nonisolated struct ModelLevelScale: Equatable, Sendable {
   let levels: [String?]
 
   init(variants: [String]) {
-    levels = [nil] + ModelVariant.sorted(variants.filter { $0 != "default" })
+    levels = ModelVariant.sorted(variants.filter { $0 != "default" })
   }
 
   var count: Int { levels.count }
   /// A model without variants has only its default: nothing to change.
-  var isAdjustable: Bool { levels.count > 1 }
+  var isAdjustable: Bool { !levels.isEmpty }
   /// The variants alone, for the level bars.
   var variants: [String] { levels.compactMap(\.self) }
 
@@ -25,7 +25,8 @@ nonisolated struct ModelLevelScale: Equatable, Sendable {
   }
 
   func level(at index: Int) -> String? {
-    levels[min(max(index, 0), levels.count - 1)]
+    guard !levels.isEmpty else { return nil }
+    return levels[min(max(index, 0), levels.count - 1)]
   }
 
   /// One step up or down, stopping at the ends (VoiceOver's adjustable action).
@@ -38,13 +39,17 @@ nonisolated struct ModelLevelScale: Equatable, Sendable {
     return ModelVariant.label(level)
   }
 
+  func label(_ level: String?) -> String {
+    Self.label(self.level(at: index(of: level)) ?? level)
+  }
+
   // MARK: Scrub
 
   /// Holding the meter and sliding: every `step` points from where the hold
   /// began is one level, rounded, kept within the scale.
   func scrubIndex(from start: Int, translation: CGFloat, step: CGFloat = ModelLevelScale.scrubStep) -> Int {
     let moved = Int((translation / step).rounded())
-    return min(max(start + moved, 0), levels.count - 1)
+    return min(max(start + moved, 0), max(levels.count - 1, 0))
   }
 
   static let scrubStep: CGFloat = 30
