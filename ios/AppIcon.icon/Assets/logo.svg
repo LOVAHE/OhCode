@@ -1,4 +1,10 @@
-<svg width="820" height="820" viewBox="46 46 420 420" fill="none" xmlns="http://www.w3.org/2000/svg">
-<path d="M320 224V352H192V224H320Z" fill="#5A5858"/>
-<path fill-rule="evenodd" clip-rule="evenodd" d="M384 416H128V96H384V416ZM320 160H192V352H320V160Z" fill="white"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f84fcc" />
+      <stop offset=".5" stop-color="#9362f4" />
+      <stop offset="1" stop-color="#00dbe4" />
+    </linearGradient>
+  </defs>
+  <path fill="url(#g)" d="M10 14h45v9h-9v33h-9V23h-9v22h-9V23h-9z" />
 </svg>
