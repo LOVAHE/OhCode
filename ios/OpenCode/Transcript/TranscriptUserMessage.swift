@@ -86,6 +86,8 @@ nonisolated struct TranscriptUserMessage: Equatable, Sendable {
   /// (`AgentMessageReveal`); what's typed or dictated here never does.
   var isFromAgent: Bool { voiceDelegation != nil || source != nil }
 
+  var isCommand: Bool { source == .command }
+
   /// Equivalent to `TranscriptUserMessage(entry: entry)?.isFromAgent == false`
   /// without copying attachment arrays or parsing `SharedLocation`.
   static func isEditableUserEntry(_ entry: TranscriptEntry) -> Bool {
@@ -154,6 +156,9 @@ struct TranscriptUserMessageView: View {
         delegation: delegation, prompt: message.text, pending: message.pending, arrival: revealArrival,
         pendingActions: pendingActions, onCopy: onCopy, run: run, messageID: message.id
       )
+    } else if message.isCommand, message.pending == nil, failedSend == nil, deliveryNote == nil,
+              message.images.isEmpty, message.files.isEmpty, !message.displayText.isEmpty {
+      TranscriptCommandLine(text: message.displayText, itemID: message.id, onCopy: onCopy)
     } else {
       AgentMessageRevealClock(arrival: message.isFromAgent ? revealArrival : nil) { reveal in
         userMessage(reveal)

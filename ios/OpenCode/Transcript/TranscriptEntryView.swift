@@ -373,6 +373,14 @@ struct TranscriptEntryView: View {
     case let .info(id, text) where id.hasPrefix(TranscriptTimeStamps.prefix):
       TranscriptTimeStamp(text: text)
 
+    case let .info(id, text) where TranscriptCommandOutput.isOutput(id: id):
+      TranscriptCommandOutputCard(
+        text: text,
+        isExpanded: disclosure.commandOutputs.contains(id),
+        toggle: { disclosure.toggle(\.commandOutputs, id, in: entry.id, crossFades: true) },
+        copy: { send(.copyTextTapped($0)) }
+      )
+
     case let .assistantMarkdown(id, blocks, _):
       MarkdownBlocksView(
         // Appended PR cards belong in the finished reply's link stack.

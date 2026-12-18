@@ -534,7 +534,9 @@ extension SessionFeature {
     // A send moves the session on: a Stop still trying, or a read about the
     // run before, must not act on the run this send starts.
     state.supersedeRunWork()
-    let wasRunning = state.isRunning
+    let commandSource = Self.commandSource(text: text, attachments: attachments, files: files, in: state)
+    let sendDelivery: OpenCodeDelivery = commandSource == nil ? delivery : .steer
+    let wasRunning = state.isRunning && commandSource == nil
     let wasBrowsing = state.browsingWindowStartID != nil
     // Sending returns a browsing reader to the end: the window lets go of
     // the rows they were reading in this same update, not one frame into
@@ -548,7 +550,7 @@ extension SessionFeature {
     state.optimisticPromptIDs.insert(messageID)
     let pending = PendingPrompt(
       messageID: messageID, text: text, attachments: attachments, files: files,
-      wasRunning: wasRunning, delivery: delivery, requestEpoch: requestEpoch, model: model, agent: agent, page: page,
+      wasRunning: wasRunning, delivery: sendDelivery, requestEpoch: requestEpoch, model: model, agent: agent, page: page,
       mentions: mentions, chips: chips
     )
     if wasRunning {
@@ -566,7 +568,10 @@ extension SessionFeature {
       // A retried bubble keeps its existing row in an idle session.
     } else {
       let previousFirstID = wasBrowsing ? nil : state.firstVisibleItemID
-      let rows = Self.promptRows(messageID: messageID, text: text, images: localImages(for: attachments, messageID: messageID), attachments: attachments, files: files)
+      let rows = Self.promptRows(
+        messageID: messageID, text: text, source: commandSource,
+        images: localImages(for: attachments, messageID: messageID), attachments: attachments, files: files
+      )
       state.items.append(contentsOf: rows)
       state.retainRenderedWindowStart(previousFirstID: previousFirstID)
       if !isRetry, let last = rows.last {
@@ -579,7 +584,7 @@ extension SessionFeature {
       state.queuedPicks[messageID] = nil
       state.queuedAgentPicks[messageID] = nil
     }
-    let backgroundKey = delivery == .steer ? claimAutoBackground(for: messageID, in: &state) : nil
+    let backgroundKey = delivery == .steer && commandSource == nil ? claimAutoBackground(for: messageID, in: &state) : nil
     // A New Session the share sheet may already have made is the one this creates.
     let newSessionID = state.sharedSessionID
     state.sharedSessionID = nil
@@ -593,6 +598,17 @@ extension SessionFeature {
         newSessionID: newSessionID ?? (state.session == nil ? state.callSessionID : nil)
       )
     )
+  }
+
+  static func commandSource(
+    text: String,
+    attachments: [OpenCodeOutgoingAttachment],
+    files: [ComposerFileAttachment],
+    in state: State
+  ) -> OpenCodePromptSource? {
+    guard attachments.isEmpty, files.isEmpty,
+          OpenCodeAutocompleteCommand.runsAtOnce(text, among: state.autocomplete.commands) else { return nil }
+    return .command
   }
 
   /// A steer moves the run's blocking shells to the background

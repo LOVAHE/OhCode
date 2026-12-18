@@ -199,12 +199,15 @@ nonisolated struct OpenCodeOutgoingAttachment: Equatable, Identifiable, Sendable
 nonisolated enum OpenCodePromptSource: Equatable, Codable, Sendable {
   case session(id: String)
   case parentAgent
+  case command
 
   /// How the server opens a new subagent's first prompt.
   static let subagentPreamble = "You are a subagent spawned by another session."
 
   init?(text: String?, metadata: [String: OpenCodeJSONValue]?) {
-    if let origin = metadata?["anomaly.session"]?.object?["originSessionID"]?.string {
+    if metadata?["source"]?.string == "command" {
+      self = .command
+    } else if let origin = metadata?["anomaly.session"]?.object?["originSessionID"]?.string {
       self = .session(id: origin)
     } else if text?.hasPrefix(Self.subagentPreamble) == true {
       self = .parentAgent

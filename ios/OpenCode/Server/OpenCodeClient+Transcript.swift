@@ -295,6 +295,11 @@ nonisolated extension OpenCodeClient {
       }
       return items
 
+    case "assistant" where message.metadata?["source"]?.string == "command":
+      let output = (message.content ?? []).compactMap { $0.type == "text" ? $0.text : nil }.joined(separator: "\n")
+      guard let text = TranscriptCommandOutput.displayText(output).nonEmpty else { return [] }
+      return [.info(id: message.id + TranscriptCommandOutput.suffix, text: text)]
+
     case "assistant":
       var textOrdinal = 0
       var parts: [OpenCodeTranscriptItem] = (message.content ?? []).compactMap { part in
@@ -501,7 +506,8 @@ nonisolated extension OpenCodeClient {
         var text: String?
         var content: [Part]?
         var error: ErrorPayload?
-        private enum CodingKeys: String, CodingKey { case id, type, text, content, error }
+        var isCommandOutput = false
+        private enum CodingKeys: String, CodingKey { case id, type, text, content, error, metadata }
         init(from decoder: any Decoder) throws {
           let c = try decoder.container(keyedBy: CodingKeys.self)
           id = try c.decode(String.self, forKey: .id)
@@ -510,6 +516,10 @@ nonisolated extension OpenCodeClient {
             text = try c.decodeIfPresent(String.self, forKey: .text)
             content = try c.decodeIfPresent([Part].self, forKey: .content)
             error = type == "assistant" ? try c.decodeIfPresent(ErrorPayload.self, forKey: .error) : nil
+          }
+          if type == "assistant" {
+            let metadata = try? c.decodeIfPresent([String: OpenCodeJSONValue].self, forKey: .metadata)
+            isCommandOutput = metadata?["source"]?.string == "command"
           }
         }
       }
@@ -532,7 +542,7 @@ nonisolated extension OpenCodeClient {
         if reply != nil || (!acrossSteers && VoiceHandoff.parse(text) != nil) { break }
         continue
       }
-      guard message.type == "assistant" else { continue }
+      guard message.type == "assistant", !message.isCommandOutput else { continue }
       if let error = message.error {
         throw OpenCodeClientError(message: runErrorText(error))
       }

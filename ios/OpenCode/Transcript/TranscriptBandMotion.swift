@@ -17,6 +17,7 @@ final class TranscriptDisclosureState {
   /// Reply-end link lists opened past their first few (`LinkPreviewEntries`),
   /// by the reply-end row's identity.
   var linkLists: Set<String> = []
+  var commandOutputs: Set<String> = []
 #if DEBUG
   /// `-lab-expand-tools` opens Used N groups by default, for captures.
   static let labExpandsTools = ProcessInfo.processInfo.arguments.contains("-lab-expand-tools")
@@ -81,6 +82,7 @@ final class TranscriptDisclosureState {
     if !compactions.isEmpty { compactions.removeAll() }
     if !userMessages.isEmpty { userMessages.removeAll() }
     if !linkLists.isEmpty { linkLists.removeAll() }
+    if !commandOutputs.isEmpty { commandOutputs.removeAll() }
     motions.removeAll()
   }
 

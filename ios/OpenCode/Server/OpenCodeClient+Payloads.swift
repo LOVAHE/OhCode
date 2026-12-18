@@ -375,6 +375,7 @@ nonisolated extension OpenCodeClient {
         metadata = try c.decodeIfPresent([String: OpenCodeJSONValue].self, forKey: .metadata)
         files = try c.decodeIfPresent([FilePayload].self, forKey: .files)
       case "assistant":
+        metadata = try? c.decodeIfPresent([String: OpenCodeJSONValue].self, forKey: .metadata)
         content = try c.decodeIfPresent([ContentPartPayload].self, forKey: .content)
         error = try c.decodeIfPresent(ErrorPayload.self, forKey: .error)
         if error?.retryAfterMs != nil {

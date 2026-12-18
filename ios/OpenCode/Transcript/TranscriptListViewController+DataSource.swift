@@ -566,6 +566,10 @@ extension TranscriptListViewController {
         if case let .userFiles(_, files) = item { return files.map(\.name) }
         return []
       }
+      let isCommand = items.contains { item in
+        if case .userText(_, _, .command?) = item { true } else { false }
+      }
+      guard !isCommand || failure != nil || note != nil else { return nil }
       var member = UserMessageRun.Member(pending: false, endsRun: failure != nil || note != nil || carriesCallLog(files))
       let text = items.lazy.compactMap { item -> String? in
         if case let .userText(_, text, _) = item { return text }

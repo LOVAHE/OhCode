@@ -135,7 +135,9 @@ extension SessionFeature {
     } else if !Self.containsMessage(id, in: state.items) {
       let previousFirstID = state.firstVisibleItemID
       state.items.append(contentsOf: Self.promptRows(
-        messageID: id, text: pending.text, images: localImages(for: pending.attachments, messageID: id),
+        messageID: id, text: pending.text,
+        source: Self.commandSource(text: pending.text, attachments: pending.attachments, files: pending.files, in: state),
+        images: localImages(for: pending.attachments, messageID: id),
         attachments: pending.attachments, files: pending.files
       ))
       state.retainRenderedWindowStart(previousFirstID: previousFirstID)
@@ -196,12 +198,13 @@ extension SessionFeature {
   nonisolated static func promptRows(
     messageID: String,
     text: String,
+    source: OpenCodePromptSource? = nil,
     images: [OpenCodeImageAttachment],
     attachments: [OpenCodeOutgoingAttachment],
     files: [ComposerFileAttachment]
   ) -> [OpenCodeTranscriptItem] {
     promptRows(
-      messageID: messageID, text: text, images: images,
+      messageID: messageID, text: text, source: source, images: images,
       fileReferences: files.compactMap(\.reference),
       inlineFiles: inlineFiles(messageID: messageID, attachments: attachments)
     )

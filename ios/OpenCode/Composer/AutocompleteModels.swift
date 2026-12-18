@@ -51,6 +51,48 @@ nonisolated struct OpenCodeAutocompleteCommand: Equatable, Hashable, Codable, Se
   var id: String { name }
   var name: String
   var description: String?
+  var source: String?
+  var aliases: [String]?
+
+  init(name: String, description: String? = nil, source: String? = nil, aliases: [String]? = nil) {
+    self.name = name
+    self.description = description
+    self.source = source
+    self.aliases = aliases
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case name, description, source, aliases
+  }
+
+  init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    name = try container.decode(String.self, forKey: .name)
+    description = try container.decodeIfPresent(String.self, forKey: .description)
+    source = try? container.decodeIfPresent(String.self, forKey: .source)
+    aliases = try? container.decodeIfPresent([String].self, forKey: .aliases)
+  }
+
+  var isBuiltin: Bool { source == "builtin" }
+
+  static func invokedName(in text: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed.hasPrefix("/") else { return nil }
+    let name = trimmed.dropFirst().prefix(while: { !$0.isWhitespace })
+    guard let first = name.first, first.isASCII, first.isLetter,
+          name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == ":" || $0 == "-") })
+    else { return nil }
+    return name.lowercased()
+  }
+
+  static func runsAtOnce(_ text: String, among commands: [Self]) -> Bool {
+    guard let name = invokedName(in: text) else { return false }
+    return commands.contains { command in
+      command.isBuiltin && ([command.name] + (command.aliases ?? [])).contains { alias in
+        String(alias.drop(while: { $0 == "/" })).lowercased() == name
+      }
+    }
+  }
 }
 
 /// A file returned by `GET /api/fs/find`.
