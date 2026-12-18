@@ -500,16 +500,15 @@ nonisolated extension OpenCodeClient {
 
   /// Advertises `X-OpenCode-Capabilities: experimental-media-uri`; the server
   /// decides whether to answer with media references or inline data.
+  nonisolated static let ompCapabilities = ["omp-levels"]
+
   nonisolated static func applyCapabilities(_ request: inout URLRequest) {
-    let capability = OpenCodeMediaReference.capability
-    if let existing = request.value(forHTTPHeaderField: "X-OpenCode-Capabilities")?.trimmingCharacters(in: .whitespacesAndNewlines),
-       !existing.isEmpty {
-      let values = existing.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      guard !values.contains(capability) else { return }
-      request.setValue((values + [capability]).joined(separator: ", "), forHTTPHeaderField: "X-OpenCode-Capabilities")
-    } else {
-      request.setValue(capability, forHTTPHeaderField: "X-OpenCode-Capabilities")
-    }
+    let capabilities = [OpenCodeMediaReference.capability] + ompCapabilities
+    let existing = request.value(forHTTPHeaderField: "X-OpenCode-Capabilities")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let values = existing.isEmpty ? [] : existing.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    let missing = capabilities.filter { !values.contains($0) }
+    guard !missing.isEmpty else { return }
+    request.setValue((values + missing).joined(separator: ", "), forHTTPHeaderField: "X-OpenCode-Capabilities")
   }
 
   /// A route as the log shows it: IDs stay, a pairing code doesn't.

@@ -29,7 +29,7 @@ struct MediaReferenceTests {
 
     let requests = fixture.requests
     #expect(requests.count == 1)
-    #expect(requests[0].headers["X-OpenCode-Capabilities"] == "experimental-media-uri")
+    #expect(requests[0].headers["X-OpenCode-Capabilities"] == "experimental-media-uri, omp-levels")
   }
 
   @Test
@@ -662,7 +662,7 @@ struct MediaReferenceTests {
     let requests = fixture.requests
     #expect(requests.count == 2)
     #expect(requests[0].route == "GET /api/experimental/media/\(Self.hashA)")
-    #expect(requests[0].headers["X-OpenCode-Capabilities"] == "experimental-media-uri")
+    #expect(requests[0].headers["X-OpenCode-Capabilities"] == "experimental-media-uri, omp-levels")
     #expect(requests[0].headers["If-None-Match"] == nil)
     #expect(requests[0].cachePolicy == .reloadIgnoringLocalCacheData)
     #expect(requests[1].route == "GET /api/experimental/media/\(Self.hashB)")
@@ -816,7 +816,7 @@ struct MediaReferenceTests {
 
     let requests = fixture.requests
     #expect(requests.count == 1)
-    #expect(requests[0].headers["X-OpenCode-Capabilities"] == "experimental-media-uri")
+    #expect(requests[0].headers["X-OpenCode-Capabilities"] == "experimental-media-uri, omp-levels")
     let jsonOn = try requests[0].json()
     let filesOn = try #require(jsonOn["files"] as? [[String: String]])
     #expect(filesOn == [["name": "diagram.png", "uri": "media:\(Self.hashA)"]])
