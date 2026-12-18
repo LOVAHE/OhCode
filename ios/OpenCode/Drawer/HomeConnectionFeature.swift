@@ -37,6 +37,7 @@ struct HomeConnectionFeature {
     @ObservationStateIgnored var offlineGraceElapsed = false
     /// Left for the background and not yet active again.
     @ObservationStateIgnored var isInBackground = false
+    @ObservationStateIgnored var keepsStreamInBackground = false
 
     /// What screens show. A reconnect stays quiet through its grace, so a
     /// handoff, a cold launch or a return to the app that recovers in a
@@ -52,7 +53,9 @@ struct HomeConnectionFeature {
     /// down Control Center or a system alert leaves a healthy stream alone.
     func resyncsWhenActive(silence: Duration?) -> Bool {
       guard !credentialsRejected else { return false }
-      return isInBackground || !isEventStreamLive || (silence ?? .zero) >= HomeConnectionFeature.foregroundSilence
+      guard isEventStreamLive else { return true }
+      guard let silence else { return isInBackground }
+      return silence >= HomeConnectionFeature.foregroundSilence
     }
 
     /// No reconnect to settle: `settleRecovery` would change nothing.
@@ -72,6 +75,7 @@ struct HomeConnectionFeature {
   enum Action: Equatable {
     case task
     case sceneEnteredBackground
+    case backgroundHoldEnded
     /// The scene became active again (from the background, or from a brief
     /// interruption such as Control Center).
     case sceneBecameActive
@@ -129,14 +133,23 @@ struct HomeConnectionFeature {
         // Hold the live stream briefly so a quick return has already caught up.
         return .merge(
           grace,
-          .run { _ in await backgroundTime.hold("Live updates", HomeFeature.liveUpdatesAfterLeaving) }
-            .cancellable(id: CancelID.liveUpdatesAfterLeaving, cancelInFlight: true)
+          .run { send in
+            await backgroundTime.hold("Live updates", HomeFeature.liveUpdatesAfterLeaving)
+            guard !Task.isCancelled else { return }
+            await send(.backgroundHoldEnded)
+          }
+          .cancellable(id: CancelID.liveUpdatesAfterLeaving, cancelInFlight: true)
         )
+
+      case .backgroundHoldEnded:
+        guard state.isInBackground, state.isEventStreamLive, !state.keepsStreamInBackground else { return .none }
+        state.isEventStreamLive = false
+        return .cancel(id: CancelID.events)
 
       case .sceneBecameActive:
         let resyncs = state.resyncsWhenActive(silence: serverLink.streamSilence(state.server.persistenceID))
         state.isInBackground = false
-        guard resyncs else { return .none }
+        guard resyncs else { return .cancel(id: CancelID.liveUpdatesAfterLeaving) }
         return resync(&state, visible: false, resetting: .foreground)
 
       case var .serverConnected(server):
@@ -443,6 +456,7 @@ extension HomeFeature.Action.AllCasePaths {
         switch action {
         case .task: .task
         case .sceneEnteredBackground: .sceneEnteredBackground
+        case .backgroundHoldEnded: .backgroundHoldEnded
         case .sceneBecameActive: .sceneBecameActive
         case let .serverConnected(value): .serverConnected(value)
         case let .eventStreamFailed(value): .eventStreamFailed(value)
@@ -461,6 +475,7 @@ extension HomeFeature.Action.AllCasePaths {
         switch action {
         case .task: .task
         case .sceneEnteredBackground: .sceneEnteredBackground
+        case .backgroundHoldEnded: .backgroundHoldEnded
         case .sceneBecameActive: .sceneBecameActive
         case let .serverConnected(value): .serverConnected(value)
         case let .eventStreamFailed(value): .eventStreamFailed(value)

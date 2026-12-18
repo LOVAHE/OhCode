@@ -38,6 +38,7 @@ extension HomeFeature {
     case .task,
          .transcriptCacheFlushRequested,
          .sceneEnteredBackground,
+         .backgroundHoldEnded,
          .sceneWillEnterForeground,
          .connectionLost,
          .eventStreamFailed,

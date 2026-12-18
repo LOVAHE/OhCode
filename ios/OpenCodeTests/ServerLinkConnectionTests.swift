@@ -204,17 +204,61 @@ struct ServerLinkConnectionTests {
     await store.finish()
   }
 
+  @Test func returningFromAShortBackgroundLeavesALiveStreamAlone() async {
+    var state = HomeConnectionFeature.State(server: server)
+    state.isStreaming = true
+    state.isEventStreamLive = true
+    state.hasConnected = true
+    state.isInBackground = true
+    let store = TestStore(initialState: state) { HomeConnectionFeature() } withDependencies: {
+      $0.serverLink.streamSilence = { _ in .seconds(5) }
+      $0.openCodeClient.events = { _ in
+        Issue.record("A stream kept live through the background must not be restarted")
+        return AsyncThrowingStream { $0.finish() }
+      }
+    }
+    await store.send(.sceneBecameActive) { $0.isInBackground = false }
+    await store.finish()
+  }
+
+  @Test func theBackgroundHoldEndingClosesALiveStream() async {
+    var state = HomeConnectionFeature.State(server: server)
+    state.isStreaming = true
+    state.isEventStreamLive = true
+    state.hasConnected = true
+    let store = TestStore(initialState: state) { HomeConnectionFeature() } withDependencies: {
+      $0.backgroundTime.hold = { _, _ in }
+    }
+    await store.send(.sceneEnteredBackground) { $0.isInBackground = true }
+    await store.receive(.backgroundHoldEnded) { $0.isEventStreamLive = false }
+    await store.finish()
+  }
+
+  @Test func aCallKeepsTheStreamPastTheBackgroundHold() async {
+    var state = HomeConnectionFeature.State(server: server)
+    state.isStreaming = true
+    state.isEventStreamLive = true
+    state.hasConnected = true
+    state.keepsStreamInBackground = true
+    let store = TestStore(initialState: state) { HomeConnectionFeature() } withDependencies: {
+      $0.backgroundTime.hold = { _, _ in }
+    }
+    await store.send(.sceneEnteredBackground) { $0.isInBackground = true }
+    await store.receive(.backgroundHoldEnded)
+    await store.finish()
+  }
+
   @Test(arguments: [false, true])
-  func becomingActiveAfterTheBackgroundOrALongSilenceResyncs(silent: Bool) async {
+  func becomingActiveAfterALongSilenceResyncs(fromBackground: Bool) async {
     let subscriptions = LockIsolated(0)
     var state = HomeConnectionFeature.State(server: server)
     state.isStreaming = true
     state.isEventStreamLive = true
     state.hasConnected = true
-    state.isInBackground = !silent
+    state.isInBackground = fromBackground
     let store = TestStore(initialState: state) { HomeConnectionFeature() } withDependencies: {
       $0.continuousClock = TestClock()
-      $0.serverLink.streamSilence = { _ in silent ? HomeConnectionFeature.foregroundSilence : .seconds(1) }
+      $0.serverLink.streamSilence = { _ in HomeConnectionFeature.foregroundSilence }
       $0.openCodeClient.events = { _ in
         subscriptions.withValue { $0 += 1 }
         let pair = AsyncThrowingStream<OpenCodeServerEvent, any Error>.makeStream()

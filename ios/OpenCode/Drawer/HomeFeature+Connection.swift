@@ -17,6 +17,13 @@ extension HomeFeature {
       state.appLeft(at: appAwayDate.now)
       return .merge(publishAppBadge(state), waitToSettleSessionActivity(state))
 
+    case .backgroundHoldEnded:
+      let keeps = state.sessionDetail.map { detail in
+        (detail.voice.map { !$0.phase.isTerminal } ?? false) || detail.hasLiveDictation
+      } ?? false
+      if state.connection.keepsStreamInBackground != keeps { state.connection.keepsStreamInBackground = keeps }
+      return .none
+
     case let .serverConnected(server):
       return reduceServerConnected(server, into: &state)
 

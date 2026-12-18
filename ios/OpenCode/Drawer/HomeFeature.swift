@@ -821,6 +821,7 @@ struct HomeFeature {
     case drawerRowPressed(String)
     /// The app left the screen: the stream stays live a little longer.
     case sceneEnteredBackground
+    case backgroundHoldEnded
     /// On the way back from the background, before the app's first frame
     /// and before `sceneBecameActive`: the 30-minute rule decides here, so
     /// the screen comes back already showing what it chose.
