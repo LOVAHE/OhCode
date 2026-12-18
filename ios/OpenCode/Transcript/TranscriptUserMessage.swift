@@ -618,7 +618,7 @@ private struct TranscriptUserBubble: View {
       reduceMotion: reduceMotion
     ) {
       // Opacity rather than a secondary style, so promotion can animate it.
-      SessionMentionText(text: text)
+      bodyText
         .lineSpacing(UserBubbleFold.lineSpacing)
         .foregroundStyle(ThemePalette.text)
         .opacity(isSelecting ? 0 : (isPending ? 0.6 : 1)) // tap-target: ok its selectable copy stands in while selecting; hidden from VoiceOver below
@@ -650,6 +650,16 @@ private struct TranscriptUserBubble: View {
       .padding(.vertical, TranscriptMetrics.bubbleVertical)
       .modifier(VoiceMessageBackground(style: .standard, isPending: isPending, reveal: reveal, corners: corners))
       .contentShape(corners.shape(radius: TranscriptMetrics.bubbleCornerRadius))
+  }
+
+  @ViewBuilder
+  private var bodyText: some View {
+    let keywords = MagicKeywordText.keywordMatches(in: text)
+    if keywords.isEmpty {
+      SessionMentionText(text: text)
+    } else {
+      MagicKeywordText(text: text, matches: keywords)
+    }
   }
 }
 
