@@ -351,6 +351,13 @@ extension SessionView {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(.primary)
         .openCodeGlassCircle(size)
+        .overlay {
+          if let fraction = store.contextFraction {
+            SessionContextRing(fraction: fraction, lineWidth: 2, trackOpacity: 0)
+              .padding(1)
+              .transition(.opacity)
+          }
+        }
     }
     .menuStyle(.button)
     .buttonStyle(.plain)
@@ -359,6 +366,7 @@ extension SessionView {
     // a corner pressed the button and fell through to the transcript.
     .contentShape(.rect)
     .accessibilityLabel("More")
+    .accessibilityValue(store.contextUsage.map { SessionContextText.accessibilityValue(tokens: $0.tokens, limit: store.contextLimit) } ?? "")
     .accessibilityShowsLargeContentViewer {
       Label("More", systemImage: "ellipsis")
     }
