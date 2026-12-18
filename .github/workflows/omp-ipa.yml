@@ -1,4 +1,4 @@
-name: OMP IPA
+name: OhCode IPA
 
 on:
   push:
@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: omp-ipa
+  group: ohcode-ipa
   cancel-in-progress: true
 
 jobs:
@@ -61,26 +61,14 @@ jobs:
           cd "$RUNNER_TEMP"
           mkdir -p Payload
           cp -R OpenCode.xcarchive/Products/Applications/OpenCode.app Payload/
-          zip -qry OpenCode-omp-unsigned.ipa Payload
-          ls -lh OpenCode-omp-unsigned.ipa
+          zip -qry OhCode-unsigned.ipa Payload
+          ls -lh OhCode-unsigned.ipa
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenCode-omp-unsigned
-          path: ${{ runner.temp }}/OpenCode-omp-unsigned.ipa
+          name: OhCode-unsigned
+          path: ${{ runner.temp }}/OhCode-unsigned.ipa
           retention-days: 30
-
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          short=$(git rev-parse --short HEAD)
-          if ! gh release view omp-latest >/dev/null 2>&1; then
-            gh release create omp-latest --target "$GITHUB_SHA" --prerelease \
-              --title "OpenCode OMP build" --notes "Unsigned IPA built from the omp branch."
-          fi
-          gh release edit omp-latest --notes "Unsigned IPA built from omp@$short."
-          gh release upload omp-latest "$RUNNER_TEMP/OpenCode-omp-unsigned.ipa" --clobber
 
       - name: Upload build log
         if: failure()
