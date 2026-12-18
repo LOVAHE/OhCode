@@ -204,12 +204,12 @@ nonisolated struct TranscriptSubagent: Equatable, Sendable {
 extension TranscriptEntry {
   var subagentSessionIDs: [String] {
     switch self {
-    case let .single(.tool(_, call)) where call.name == "subagent" || call.name == "task":
-      return call.metadata["sessionID"]?.string.map { [$0] } ?? []
+    case let .single(.tool(_, call)) where call.isSubagentLaunch:
+      return call.subagentLinks.map(\.sessionID)
     case let .toolGroup(_, tools):
-      return tools.compactMap { item in
-        guard case let .tool(_, call) = item, call.name == "subagent" || call.name == "task" else { return nil }
-        return call.metadata["sessionID"]?.string
+      return tools.flatMap { item -> [String] in
+        guard case let .tool(_, call) = item, call.isSubagentLaunch else { return [] }
+        return call.subagentLinks.map(\.sessionID)
       }
     default:
       return []
@@ -435,12 +435,26 @@ struct TranscriptEntryView: View {
     }
   }
 
+  @ViewBuilder
   private func subagentToolView(_ call: OpenCodeToolCall) -> some View {
-    let childID = call.metadata["sessionID"]?.string
+    let links = call.subagentLinks
+    if links.count > 1 {
+      VStack(alignment: .leading, spacing: TranscriptMetrics.compact) {
+        ForEach(links) { link in subagentCard(call, link: link, showsDescription: false) }
+      }
+    } else {
+      subagentCard(call, link: links.first, showsDescription: true)
+    }
+  }
+
+  private func subagentCard(_ call: OpenCodeToolCall, link: SubagentLink?, showsDescription: Bool) -> some View {
+    let childID = link?.sessionID
     let child = childID.flatMap { subagents[$0] }
     let isKnown = child?.isKnown == true
-    let name = AgentDisplayName.of(child?.agent ?? call.input.object?["agent"]?.string) ?? TranscriptNoticeKind.Source.subagent.title
-    let running = call.status == .running || call.status == .streaming || child?.isRunning == true
+    let name = AgentDisplayName.of(child?.agent ?? link?.agent ?? call.input.object?["agent"]?.string) ?? TranscriptNoticeKind.Source.subagent.title
+    let failed = call.status == .error || link?.hasFailed == true
+    let callRunning = (call.status == .running || call.status == .streaming) && link?.hasFinished != true
+    let running = !failed && (callRunning || child?.isRunning == true)
     return Button {
       if let childID { send(.subagentTapped(childID)) }
     } label: {
@@ -449,7 +463,7 @@ struct TranscriptEntryView: View {
       HStack(alignment: .top, spacing: 10) {
         AgentActivityGlyph(source: .subagent(SubagentActivity(
           sessionID: childID,
-          phase: call.status == .error ? .failed
+          phase: failed ? .failed
             : running ? (call.status == .streaming || childID == nil ? .spawning : .running)
             : .done,
           needsInput: child?.needsInput == true
@@ -458,12 +472,14 @@ struct TranscriptEntryView: View {
         .frame(width: 18, height: 20)
         .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: TranscriptMetrics.compact) {
-          Text(child?.title ?? name).font(.subheadline.weight(.medium))
-          if let description = call.input.object?["description"]?.string {
+          Text(child?.title ?? link?.title ?? name).font(.subheadline.weight(.medium))
+          if showsDescription, let description = call.input.object?["description"]?.string {
             Text(description).font(.subheadline).foregroundStyle(.secondary)
               .fixedSize(horizontal: false, vertical: true)
+          } else if !showsDescription, child?.title != nil || link?.title != nil {
+            Text(name).font(.caption).foregroundStyle(.secondary)
           }
-          if call.status == .error {
+          if failed {
             Text("Failed").font(.caption.weight(.medium)).foregroundStyle(.red)
           }
         }
@@ -481,7 +497,7 @@ struct TranscriptEntryView: View {
     .buttonStyle(.plain)
     .disabled(!isKnown)
     .accessibilityIdentifier("subagent-task")
-    .accessibilityValue(call.status == .error ? "Failed" : running ? "Running" : "Completed")
+    .accessibilityValue(failed ? "Failed" : running ? "Running" : "Completed")
     .accessibilityHint(!isKnown ? "" : "Opens the subagent’s session")
   }
 

@@ -487,12 +487,8 @@ struct SessionFeature {
     ) -> Set<String> {
       var ids: Set<String> = []
       for item in items {
-        guard case let .tool(_, call) = item,
-              call.name == "subagent" || call.name == "task",
-              let sessionID = call.metadata["sessionID"]?.string,
-              !sessionID.isEmpty
-        else { continue }
-        ids.insert(sessionID)
+        guard case let .tool(_, call) = item, call.isSubagentLaunch else { continue }
+        ids.formUnion(call.subagentLinks.map(\.sessionID))
       }
       return ids
     }

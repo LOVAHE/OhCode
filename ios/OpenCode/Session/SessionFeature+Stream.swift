@@ -876,11 +876,10 @@ extension SessionFeature {
        state.shellToolStatuses[shellID] != call.status {
       state.shellToolStatuses[shellID] = call.status
     }
-    if (call.name == "subagent" || call.name == "task"),
-       let sessionID = call.metadata["sessionID"]?.string,
-       !sessionID.isEmpty,
-       !state.subagentToolSessionIDs.contains(sessionID) {
-      state.subagentToolSessionIDs.insert(sessionID)
+    if call.isSubagentLaunch {
+      for link in call.subagentLinks where !state.subagentToolSessionIDs.contains(link.sessionID) {
+        state.subagentToolSessionIDs.insert(link.sessionID)
+      }
     }
     if let script = State.scriptLabel(call), state.scriptLabels[script.jobID] != script.label {
       state.scriptLabels[script.jobID] = script.label
