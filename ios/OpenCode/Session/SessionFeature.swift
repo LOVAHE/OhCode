@@ -925,6 +925,7 @@ struct SessionFeature {
   @Dependency(\.date) var date
   @Dependency(\.pageReader) var pageReader
   @Dependency(\.networkPath) var networkPath
+  @Dependency(\.serverLink) var serverLink
   @Dependency(\.backgroundTask) var backgroundTask
   @Dependency(\.openURL) var openURL
   @Dependency(\.pasteboard) var pasteboard

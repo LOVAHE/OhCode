@@ -95,10 +95,17 @@ extension SessionFeature {
     // If content arrived during the sleep, wait just its remaining quiet
     // time. This keeps the exact trailing inactivity deadline, not a rounded
     // polling tick, while effect starts are bounded by timer wakes.
+    let reads = due && !streamCarriesContent(state)
     return .merge(
-      due ? .send(.refreshRequested(.watchdog)) : .none,
+      reads ? .send(.refreshRequested(.watchdog)) : .none,
       sleepWatchdog(schedule, generation: generation)
     )
+  }
+
+  private func streamCarriesContent(_ state: State) -> Bool {
+    guard state.streamIsHealthy, state.isSettled || state.streamSupportsProjection,
+          let silence = serverLink.streamSilence(state.server.persistenceID) else { return false }
+    return silence < HomeConnectionFeature.foregroundSilence
   }
 
   private func stopWatchdog(_ state: inout State) -> Effect<Action> {
