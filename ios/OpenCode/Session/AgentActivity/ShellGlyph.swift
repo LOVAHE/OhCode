@@ -12,8 +12,8 @@ struct ShellGlyphProbe: Equatable {
 /// The shell glyph: a `>` prompt on the subagent orb's LED disc whose chevron
 /// laps with momentum driven by the shell's output rate (`ShellPromptGlyph`,
 /// R1 Glide). Steady output laps about once every 1.5 s; a burst whips it
-/// round and it coasts down over a couple of laps. Reduce Motion shows the
-/// still prompt. It's
+/// round and it coasts down over a couple of laps. Reduce Motion and Low
+/// Power Mode show the still prompt, and Low Power Mode stops the probe. It's
 /// decorative: the row beside it names the shell.
 ///
 /// At rest on the prompt with no output coming (an idle dev server) its
@@ -38,6 +38,7 @@ struct ShellGlyph: View {
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.displayScale) private var displayScale
   @State private var isVisible = false
+  @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
   /// Bumped when the glyph comes to rest and when output starts again, so
   /// the timeline pauses and resumes.
   @State private var restChecks = 0
@@ -54,13 +55,14 @@ struct ShellGlyph: View {
 
   var body: some View {
     let model = ShellGlyphModels.shared.model(for: key ?? "shell|" + shellIDs.joined(separator: ","))
-    let active = !isPaused && isVisible && scenePhase == .active && !reducedMotion
+    let still = reducedMotion || lowPower
+    let active = !isPaused && isVisible && scenePhase == .active && !still
     let _ = (restChecks, outputEnd)
     let paused = !active || model.isResting(at: Date.timeIntervalSinceReferenceDate, shellIDs: shellIDs)
     // 60 Hz by Kit's choice, Oct 17: looks better than 30; Apple would allow lower
     TimelineView(.animation(minimumInterval: AmbientRate.foreground.minimumInterval, paused: paused)) { context in
       let now = context.date.timeIntervalSinceReferenceDate
-      let field = model.advance(to: now, shellIDs: shellIDs, reduceMotion: reducedMotion)
+      let field = model.advance(to: now, shellIDs: shellIDs, reduceMotion: still)
       #if DEBUG
       let _ = model.stepped && !paused ? glyphStepTrace.map(GlyphAdvanceProbe.stepped) : nil
       #endif
@@ -80,6 +82,10 @@ struct ShellGlyph: View {
     .accessibilityHidden(true)
     .onAppear { isVisible = true }
     .onDisappear { isVisible = false }
+    .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: DispatchQueue.main)) { _ in
+      let enabled = ProcessInfo.processInfo.isLowPowerModeEnabled
+      if lowPower != enabled { lowPower = enabled }
+    }
     .task(id: Polling(shellIDs: shellIDs, probe: probe, isActive: active)) {
       guard active, let probe else { return }
       let client = openCodeClient
@@ -100,7 +106,7 @@ struct ShellGlyph: View {
 
 /// The glyph's probe: reads each shell's capture size when no one else has
 /// lately, every second while any of them grew in the last half minute and
-/// every 3 s once all have sat unchanged (an idle dev server). Output
+/// every 12 s once all have sat unchanged (an idle dev server). Output
 /// starting again, whoever read it, calls `onOutput`.
 @MainActor
 enum ShellGlyphPoll {
@@ -138,7 +144,7 @@ nonisolated final class ShellOutputMeter: Sendable {
   static let probeInterval: Duration = .seconds(1)
   /// The probe's pace once every shell has sat unchanged for `idleAfter`:
   /// output that starts again shows within this, then it's back to 1 s.
-  static let idleProbeInterval: Duration = .seconds(3)
+  static let idleProbeInterval: Duration = .seconds(12)
   static let idleAfter: TimeInterval = 30
   /// A rate this old no longer describes the shell.
   static let staleAfter: TimeInterval = 2.5
