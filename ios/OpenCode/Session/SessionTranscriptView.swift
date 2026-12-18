@@ -546,19 +546,23 @@ struct SessionTranscriptView: View {
   private func workingActivity(at now: TimeInterval, visibleItems: [OpenCodeTranscriptItem]) -> WorkingActivity? {
     let run = store.workingRun
     let key = store.workingOrbKey
+    let sessionID = store.session?.id
+    let identity = store.session?.parentID == nil ? nil : sessionID
     let running = store.isRunning ? WorkingActivity(
       phase: store.isInterrupting ? .stopping : .running,
       startedAt: run.startID.map { scrollEdgeBridge.workingRunTime(token($0), now: now) },
       needsInput: store.hasPendingRequests,
       key: key,
       retry: WorkingActivity.retry(in: visibleItems),
-      isHeld: holdsWorking
+      isHeld: holdsWorking,
+      sessionID: sessionID,
+      identity: identity
     ) : nil
     // The flash plays on through events that trail the run's end.
     let started = run.finale.map { scrollEdgeBridge.workingRunTime(token($0.id), now: now) }
     guard let finale = run.finale, let started, now - started < finale.duration else { return running }
     // Waiting on the settlement read: the line stays as it was.
-    if finale.kind == .pending { return running ?? WorkingActivity(phase: .running, key: key) }
+    if finale.kind == .pending { return running ?? WorkingActivity(phase: .running, key: key, identity: identity) }
     // A run's error can land a moment after its end.
     let live = WorkingRun.outcome(of: visibleItems)
     if live == .interrupted { return running }
@@ -573,7 +577,8 @@ struct SessionTranscriptView: View {
       finaleStartedAt: started,
       handsOffToCopy: replyEnds,
       finaleDuration: finale.finaleDuration,
-      handoffDuration: finale.handoffDuration
+      handoffDuration: finale.handoffDuration,
+      identity: identity
     )
   }
 
@@ -751,8 +756,9 @@ struct SyncingSessionTitle: View {
   }
 }
 
-/// The session's run status: the status orb, then “Working” (or “Needs your
-/// input”) as still text, since the orb carries the motion.
+/// The session's run status: the status orb, then the model's latest thought
+/// typed out (`ThinkingLineText`), or “Working” (or “Needs your input”) as
+/// still text when there is none.
 struct WorkingIndicator: View {
   var activity = WorkingActivity()
   @Environment(\.dynamicTypeSize) var dynamicTypeSize
@@ -770,13 +776,21 @@ struct WorkingIndicator: View {
       if activity.retry != nil, activity.phase == .running, !activity.needsInput {
         // The server's retry counts down once a second.
         TimelineView(.periodic(from: .now, by: 1)) { context in
-          Text(activity.title(at: context.date))
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
+          if let sessionID = activity.thinkingSessionID(at: context.date) {
+            ThinkingLineText(sessionID: sessionID, fallback: activity.title(at: context.date))
+          } else {
+            Text(activity.title(at: context.date))
+              .foregroundStyle(.secondary)
+              .monospacedDigit()
+              .lineLimit(1)
+          }
         }
+      } else if let sessionID = activity.thinkingSessionID(at: Date()) {
+        ThinkingLineText(sessionID: sessionID, fallback: activity.title)
       } else {
         Text(activity.title)
           .foregroundStyle(.secondary)
+          .lineLimit(1)
       }
     }
     // The size of the Used N rows around it, a step heavier so it reads as live.
@@ -823,11 +837,12 @@ struct WorkingLineRow: View {
       .scaleEffect(pose.copyScale)
       .accessibilityHidden(true)
       .padding(.leading, ReplyCopyGlyph.leading)
+      .frame(maxWidth: .infinity, alignment: .leading)
       .overlay(alignment: .leading) {
         // Shrinks about the copy glyph's centre, 9 pt in, where the orb sits.
         let scale = pose.indicatorScale
         WorkingIndicator(activity: activity)
-          .fixedSize()
+          .fixedSize(horizontal: false, vertical: true)
           .blur(radius: pose.indicatorBlur)
           .scaleEffect(scale, anchor: .leading)
           .offset(x: Self.copyCentre * (1 - scale))

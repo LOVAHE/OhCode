@@ -167,11 +167,12 @@ struct OpenCodeEventDecodingTests {
     #expect(text.utf8.count == OpenCodeToolBounds.textLimit + "\n… output truncated".utf8.count)
   }
 
-  /// Nothing shows reasoning's text, so its frames don't carry it.
-  @Test func reasoningFramesDecodeWithoutTheirText() throws {
+  /// Only the Working line reads reasoning's text, so frames carry just its tail.
+  @Test func reasoningFramesKeepOnlyTheirTextsTail() throws {
     let thinking = String(repeating: "hmm ", count: 10_000)
+    let tail = String(thinking.suffix(AgentActivityLedger.thinkingLimit))
     for (type, key, event) in [
-      ("session.reasoning.delta", "delta", OpenCodeLiveContentEvent.reasoningDelta(messageID: "m", ordinal: 2)),
+      ("session.reasoning.delta", "delta", OpenCodeLiveContentEvent.reasoningDelta(messageID: "m", ordinal: 2, delta: tail)),
       ("session.reasoning.ended", "text", .reasoningEnded(messageID: "m", ordinal: 2)),
     ] {
       let frame = try JSONSerialization.data(withJSONObject: [
@@ -187,8 +188,8 @@ struct OpenCodeEventDecodingTests {
       .textDelta(messageID: "m", ordinal: 0, delta: "Hel"),
       .textDelta(messageID: "m", ordinal: 0, delta: "lo"),
       .textDelta(messageID: "m", ordinal: 1, delta: "Other part"),
-      .reasoningDelta(messageID: "m", ordinal: 0),
-      .reasoningDelta(messageID: "m", ordinal: 0),
+      .reasoningDelta(messageID: "m", ordinal: 0, delta: "Let me "),
+      .reasoningDelta(messageID: "m", ordinal: 0, delta: "think."),
       .toolInputDelta(messageID: "m", toolID: "t", delta: "{\"a\""),
     ])
     pending.appendCoalescingDeltas([
@@ -202,7 +203,7 @@ struct OpenCodeEventDecodingTests {
     #expect(pending == [
       .textDelta(messageID: "m", ordinal: 0, delta: "Hello"),
       .textDelta(messageID: "m", ordinal: 1, delta: "Other part"),
-      .reasoningDelta(messageID: "m", ordinal: 0),
+      .reasoningDelta(messageID: "m", ordinal: 0, delta: "Let me think."),
       .toolInputDelta(messageID: "m", toolID: "t", delta: "{\"a\":1}"),
       .toolInputDelta(messageID: "m", toolID: "u", delta: "{}"),
       .textDelta(messageID: "m", ordinal: 0, delta: "!"),

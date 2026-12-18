@@ -28,6 +28,7 @@ nonisolated struct SubagentActivity: Equatable, Sendable {
   var sessionID: String?
   var phase: Phase
   var needsInput = false
+  var showsIdentity = true
 
   /// The state at `now`. Done, Failed, Waiting for Input and Handing Off
   /// come straight from the app's state; the rest are derived from the
@@ -93,6 +94,8 @@ nonisolated struct WorkingActivity: Equatable, Sendable {
   /// Server Flow: the server dropped, so the run's state is only last known;
   /// the orb holds still until it answers.
   var isHeld = false
+  var sessionID: String? = nil
+  var identity: String? = nil
 
   /// Subagents' Starting Up lasts as long.
   static let startup: TimeInterval = 1.4
@@ -114,6 +117,12 @@ nonisolated struct WorkingActivity: Equatable, Sendable {
     // Past its time the attempt is under way, and the run reads as Working.
     if phase == .running, let retry, retry.at > now.addingTimeInterval(-1) { return retry.title(at: now) }
     return "Working"
+  }
+
+  func thinkingSessionID(at now: Date) -> String? {
+    guard phase == .running, !needsInput, !isHeld, let sessionID else { return nil }
+    if let retry, retry.at > now.addingTimeInterval(-1) { return nil }
+    return sessionID
   }
 
   /// The pending retry of the last turn's failed step, if the server set one.
@@ -461,6 +470,11 @@ nonisolated enum AgentActivitySource: Equatable, Sendable {
 /// arrive; glyphs read it while they draw.
 nonisolated final class AgentActivityLedger: Sendable {
   static let shared = AgentActivityLedger()
+  static let thinkingLimit = 400
+
+  static func thinkingTail(_ text: String) -> String {
+    text.utf8.count <= thinkingLimit ? text : String(text.suffix(thinkingLimit))
+  }
 
   struct Record: Sendable {
     var isActive = false
@@ -470,27 +484,40 @@ nonisolated final class AgentActivityLedger: Sendable {
     var toolAt: TimeInterval?
     var spawnedAt: TimeInterval?
     var counts = AgentActivityCounts()
+    var thinking = ""
+    var thinkingLine: String?
   }
 
   private let records = Mutex<[String: Record]>([:])
 
   func record(_ sessionID: String) -> Record? { records.withLock { $0[sessionID] } }
 
+  func thinkingLine(_ sessionID: String) -> String? { records.withLock { $0[sessionID]?.thinkingLine } }
+
   func record(_ event: OpenCodeServerEvent, at now: TimeInterval = Date.timeIntervalSinceReferenceDate) {
     switch event {
     case let .executionStarted(sessionID):
-      update(sessionID, now) { $0.isActive = true; $0.startedAt = now }
+      update(sessionID, now) { $0.isActive = true; $0.startedAt = now; $0.thinking = ""; $0.thinkingLine = nil }
     case let .executionEnded(sessionID):
-      update(sessionID, now) { $0.isActive = false }
+      update(sessionID, now) { $0.isActive = false; $0.thinking = ""; $0.thinkingLine = nil }
     case let .contentBatch(sessionID, events):
       update(sessionID, now) { record in
         // Its own events mean it's running, even when its start came before
         // the stream connected.
         record.isActive = true
         var output = false
+        var thought = false
         for event in events {
           switch event {
           case .textDelta: output = true
+          case .reasoningStarted:
+            if let last = record.thinking.last, !last.isNewline {
+              record.thinking.append("\n")
+              thought = true
+            }
+          case let .reasoningDelta(_, _, delta) where !delta.isEmpty:
+            record.thinking.append(delta)
+            thought = true
           case .toolCalled:
             record.toolAt = now
             record.counts.tool += 1
@@ -502,6 +529,10 @@ nonisolated final class AgentActivityLedger: Sendable {
         if output {
           record.textAt = now
           record.counts.output += 1
+        }
+        if thought {
+          record.thinking = ThinkingLine.trimmed(record.thinking)
+          record.thinkingLine = ThinkingLine.latest(in: record.thinking)
         }
       }
     default: break

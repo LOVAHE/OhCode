@@ -34,6 +34,7 @@ struct AgentActivityGlyph: View {
       source.animationKey.map { AgentActivityGlyphModels.shared.model(for: scope + "|" + $0) }
     } ?? localModel
     let lab = AgentActivityLab.shared.override
+    let identity = source.identityKey.map(AgentActivityIdentity.init(key:))
     let now = Date.timeIntervalSinceReferenceDate
     let current = source.activity(at: now, lab: lab)
     let _ = rests
@@ -58,7 +59,8 @@ struct AgentActivityGlyph: View {
         field: frame.field,
         size: size,
         dark: colorScheme == .dark,
-        scale: displayScale
+        scale: displayScale,
+        identity: frame.activity == .idle ? nil : identity
       )
       .onChange(of: frame.resting) { _, resting in
         if resting { rests += 1 }
@@ -85,6 +87,14 @@ extension AgentActivitySource {
     case .summary: "summary"
     case let .session(working): "working|" + (working.key ?? "")
     case .running, .lab: nil
+    }
+  }
+
+  fileprivate var identityKey: String? {
+    switch self {
+    case let .subagent(agent): agent.showsIdentity ? agent.sessionID : nil
+    case let .session(working): working.identity
+    case .running, .summary, .lab: nil
     }
   }
 }
@@ -132,6 +142,7 @@ final class AgentActivityGlyphModel {
     var resting = false
     /// Time moved on since the last frame.
     var stepped = false
+    var activity: AgentActivity = .idle
   }
 
   private var gyro: ActivityGyro?
@@ -169,7 +180,7 @@ final class AgentActivityGlyphModel {
       gyro.step(step)
       remaining -= step
     }
-    return Frame(field: gyro.render(GyroCell.seven, dt: dt), resting: gyro.isResting, stepped: dt > 0)
+    return Frame(field: gyro.render(GyroCell.seven, dt: dt), resting: gyro.isResting, stepped: dt > 0, activity: activity)
   }
 }
 
@@ -232,7 +243,8 @@ nonisolated enum AgentActivityOrb {
     cells: [GyroCell] = GyroCell.seven,
     size: CGFloat,
     dark: Bool,
-    scale: CGFloat
+    scale: CGFloat,
+    identity: AgentActivityIdentity? = nil
   ) -> some View {
     let side = size + 2 * margin(size)
     if let field {
@@ -242,7 +254,8 @@ nonisolated enum AgentActivityOrb {
         area: CGSize(width: side, height: side),
         layout: size,
         dark: dark,
-        scale: scale
+        scale: scale,
+        identity: identity
       )
       Rectangle()
         .fill(.white)
@@ -261,7 +274,8 @@ nonisolated enum AgentActivityOrb {
     area: CGSize,
     layout size: CGFloat,
     dark: Bool,
-    scale: CGFloat
+    scale: CGFloat,
+    identity: AgentActivityIdentity? = nil
   ) -> [Float] {
     let palette = dark ? Self.dark : Self.light
     // The accent blended by the state's colour weights.
@@ -271,10 +285,15 @@ nonisolated enum AgentActivityOrb {
       sum += weight; accent += pair.0 * weight; accentCore += pair.1 * weight
     }
     let tint = min(1, sum)
-    if sum >= 1e-3 { accent /= sum; accentCore /= sum } else { accent = palette.base; accentCore = palette.core }
-    var glowRGB = mix(glowColor(palette.base, palette.core, dark: dark), glowColor(accent, accentCore, dark: dark), sum >= 1e-3 ? tint : 0)
+    var baseColor = palette.base, coreColor = palette.core
+    if let identity {
+      let pair = identity.pair(dark: dark)
+      baseColor = mix(baseColor, pair.base, 1 - tint); coreColor = mix(coreColor, pair.core, 1 - tint)
+    }
+    if sum >= 1e-3 { accent /= sum; accentCore /= sum } else { accent = baseColor; accentCore = coreColor }
+    var glowRGB = mix(glowColor(baseColor, coreColor, dark: dark), glowColor(accent, accentCore, dark: dark), sum >= 1e-3 ? tint : 0)
     // A flash warms the neutral pair toward its hot colour: lit dots cool from it into the accent, dim ones back to pearl.
-    var neutral = palette.base, neutralCore = palette.core
+    var neutral = baseColor, neutralCore = coreColor
     let heat = Gyro.clamp(field.heat, 0, 1)
     if heat > 1e-3, let hot = palette.hot(for: field.weights) {
       neutral = mix(neutral, hot.0, heat); neutralCore = mix(neutralCore, hot.1, heat)

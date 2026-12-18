@@ -139,7 +139,8 @@ private struct SessionSheetContent: View {
     let activity = SubagentActivity(
       sessionID: session?.id,
       phase: status == .idle ? .idle : .running,
-      needsInput: status == .waiting
+      needsInput: status == .waiting,
+      showsIdentity: session?.parentID != nil
     )
     return AgentActivityGlyph(source: .subagent(activity), size: orbSize)
       .environment(\.agentActivityScope, "\(store.server.persistenceID)|\(session?.id ?? "draft")|sheet")
