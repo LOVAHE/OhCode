@@ -96,6 +96,7 @@ private struct SessionSheetContent: View {
     .presentationDetents([.height(contentHeight), .large])
     .presentationDragIndicator(.visible)
     .modifier(SessionActionPresentations(sheet: sheet, title: session?.title))
+    .task { await sheet.send(.task).finish() }
   }
 
   // MARK: Hero: status orb, title, where it runs
@@ -420,9 +421,20 @@ private struct SessionSheetContent: View {
 
   private var costRow: some View {
     let cost = store.sessionCost
+    let spokenCost: String = if let billing = sheet.billing {
+      SessionBillingFormat.accessibilityValue(billing)
+    } else {
+      cost.map { $0.formatted(.currency(code: "USD")) } ?? "Unknown"
+    }
     let alignment: HorizontalAlignment = dynamicTypeSize.isAccessibilitySize ? .leading : .trailing
     return detailRow("Cost") {
-      if let cost {
+      if let billing = sheet.billing {
+        SessionBillingFormat.text(billing)
+          .font(.callout.monospacedDigit())
+          .lineLimit(1)
+          .minimumScaleFactor(0.6)
+          .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+      } else if let cost {
         RollingNumber(
           text: cost.formatted(.currency(code: "USD")),
           font: .textStyle(.callout, monospacedDigits: true),
@@ -434,7 +446,7 @@ private struct SessionSheetContent: View {
     }
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("Cost")
-    .accessibilityValue(cost.map { $0.formatted(.currency(code: "USD")) } ?? "Unknown")
+    .accessibilityValue(spokenCost)
     .accessibilityIdentifier("session-sheet-cost")
   }
 

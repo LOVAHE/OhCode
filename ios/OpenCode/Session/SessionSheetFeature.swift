@@ -3,7 +3,8 @@ import Foundation
 
 /// The Session sheet's own work: rename, compact, fork, export, and the
 /// confirmations around them. What the sheet shows (title, model, context,
-/// cost) is read from the session; list-level actions are delegated to Home.
+/// cost) is read from the session, with the gateway's cost breakdown fetched
+/// each time the sheet opens; list-level actions are delegated to Home.
 @Reducer
 struct SessionSheetFeature {
   @ObservableState
@@ -25,6 +26,7 @@ struct SessionSheetFeature {
     /// The composer's pick waiting for the next send: compaction applies it
     /// first, as the TUI does.
     var pendingModel: OpenCodeModelRef?
+    var billing: OMPBilling?
 
     init(server: OpenCodeServer, sessionID: String) {
       self.server = server
@@ -51,6 +53,8 @@ struct SessionSheetFeature {
 
   enum Action: BindableAction, Equatable {
     case binding(BindingAction<State>)
+    case task
+    case billingResponse(Result<OMPBilling, OpenCodeClientError>, sessionID: String)
     case renameTapped(currentTitle: String)
     case renameSubmitted
     /// The server writes a title from the conversation, as for a new session.
@@ -101,12 +105,33 @@ struct SessionSheetFeature {
   @Dependency(\.notificationPermission) var notificationPermission
   @Dependency(\.sessionExport) var sessionExport
   @Dependency(\.pasteboard) var pasteboard
+  @Dependency(\.ompExtras) var ompExtras
 
   var body: some Reducer<State, Action> {
     BindingReducer()
     Reduce { state, action in
       switch action {
       case .binding, .delegate:
+        return .none
+
+      case .task:
+        let (server, sessionID, ompExtras) = (state.server, state.sessionID, ompExtras)
+        return .run { send in
+          do throws(OpenCodeClientError) {
+            let billing = try await ompExtras.billing(server, sessionID)
+            await send(.billingResponse(.success(billing), sessionID: sessionID))
+          } catch {
+            await send(.billingResponse(.failure(error), sessionID: sessionID))
+          }
+        }
+        .cancellable(id: CancelID.billing, cancelInFlight: true)
+
+      case let .billingResponse(result, sessionID):
+        guard sessionID == state.sessionID else { return .none }
+        switch result {
+        case let .success(billing): state.billing = billing
+        case .failure: state.billing = nil
+        }
         return .none
 
       case let .renameTapped(currentTitle):
@@ -323,7 +348,7 @@ struct SessionSheetFeature {
     }
   }
 
-  nonisolated enum CancelID: Hashable, Sendable { case autoRenameFailure }
+  nonisolated enum CancelID: Hashable, Sendable { case autoRenameFailure, billing }
 
   private func fail(_ state: inout State, title: String, _ error: OpenCodeClientError) -> Effect<Action> {
     state.operation = nil
