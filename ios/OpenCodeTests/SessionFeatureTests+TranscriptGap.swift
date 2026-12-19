@@ -151,6 +151,34 @@ extension SessionFeatureTests {
     await store.skipInFlightEffects()
   }
 
+  @Test func aStaleUnfinishedRowPastTheBoundaryGoesWithTheRowsTheWindowCannotReach() async {
+    let session = testSession(id: "ses_gap", title: "Gap")
+    let stale = OpenCodeTranscriptItem.assistantMarkdown(
+      id: "msg_a2-text-0", blocks: OpenCodeMarkdownBlock.blocks(from: "Half a"), inProgress: true
+    )
+    let fresh = OpenCodeTranscriptItem.assistantMarkdown(
+      id: "msg_e-text-0", blocks: OpenCodeMarkdownBlock.blocks(from: "Now"), inProgress: true
+    )
+    let window = Array(gapMiddle.suffix(2)) + [gapD, gapDTool]
+    var state = makeState(session: session, cachedItems: [gapA, gapAReply, stale, fresh], isRunning: true)
+    state.noteMissedEvents()
+    state.liveText = [stale.id: "Half a", fresh.id: "Now"]
+    #expect(state.missedEvents?.itemID == gapAReply.id)
+    let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
+      $0.continuousClock = ImmediateClock()
+      $0.openCodeClient.getSession = { _, _ in session }
+      $0.openCodeClient.transcript = { _, _, _ in window }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.refreshRequested(.open))
+    await store.receive(\.refreshResponse)
+    #expect(store.state.items.map(\.id) == window.map(\.id) + [fresh.id])
+    #expect(store.state.liveText[stale.id] == nil)
+    #expect(store.state.liveText[fresh.id] == "Now")
+    await store.skipInFlightEffects()
+  }
+
   @Test func aStreamThatConnectsUnderAMessageReadStillReadsThePage() async {
     let session = testSession(id: "ses_gap", title: "Gap")
     var state = makeState(session: session, cachedItems: [gapA, gapAReply])

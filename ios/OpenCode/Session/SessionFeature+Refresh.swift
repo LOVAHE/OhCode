@@ -462,9 +462,10 @@ extension SessionFeature {
       !item.isInProgressText && !item.id.hasPrefix("info-") && !pendingNoticeIDs.contains(item.id)
         && (nonDurableIDs.isEmpty || !nonDurableIDs.contains(Self.messageID(for: item)))
     }
-    let cut = heldRowsCutAtGap(by: windowItemIDs, in: state)
+    let cut = heldRowsCutAtGap(by: windowItemIDs, messages: windowIDs, in: state)
     let dropsUnjoinedRows = cut != nil
-    let held = cut ?? state.items
+    let held = cut?.rows ?? state.items
+    for id in cut?.dropped ?? [] where state.liveText[id] != nil { state.liveText[id] = nil }
     // From the top until a durable row outside the window: in a long
     // session that's the first row, not every row.
     var hasDurableRows = false
@@ -532,7 +533,11 @@ extension SessionFeature {
     if let revision = PerfTimeline.snapshotApplied(state.session?.id) { state.perfSnapshotRevision = revision }
   }
 
-  private func heldRowsCutAtGap(by windowItemIDs: Set<String>, in state: State) -> [OpenCodeTranscriptItem]? {
+  private func heldRowsCutAtGap(
+    by windowItemIDs: Set<String>,
+    messages windowMessageIDs: Set<String>,
+    in state: State
+  ) -> (rows: [OpenCodeTranscriptItem], dropped: [String])? {
     guard !windowItemIDs.isEmpty, let end = state.missedEventsIndex(in: state.items) else { return nil }
     var scanned = 0
     let joins = state.items[...end].reversed().contains { scanned += 1; return windowItemIDs.contains($0.id) }
@@ -540,9 +545,23 @@ extension SessionFeature {
     guard !joins else { return nil }
     let clientMessageIDs = state.optimisticPromptIDs.union(state.echoedPromptIDs).union(state.failedSends.ids)
     let pendingNoticeIDs = state.pendingNoticeIDs
-    return state.items[...end].filter { item in
-      item.id.hasPrefix("info-") || pendingNoticeIDs.contains(item.id) || clientMessageIDs.contains(Self.messageID(for: item))
-    } + Array(state.items[(end + 1)...])
+    let newestWindowMessageID = windowMessageIDs.filter { $0.hasPrefix("msg_") }.max()
+    var rows: [OpenCodeTranscriptItem] = []
+    var dropped: [String] = []
+    for (index, item) in state.items.enumerated() {
+      let messageID = Self.messageID(for: item)
+      let isClientRow = item.id.hasPrefix("info-") || pendingNoticeIDs.contains(item.id) || clientMessageIDs.contains(messageID)
+      let outlivesGap = index > end && (
+        windowMessageIDs.contains(messageID)
+          || newestWindowMessageID.map { messageID.hasPrefix("msg_") && messageID > $0 } == true
+      )
+      if isClientRow || outlivesGap {
+        rows.append(item)
+      } else {
+        dropped.append(item.id)
+      }
+    }
+    return (rows, dropped)
   }
 
   /// A send reported as failed reached the server after all: its failed
