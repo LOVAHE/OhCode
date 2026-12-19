@@ -12,13 +12,10 @@ nonisolated struct OMPUsageLimit: Decodable, Equatable, Sendable, Identifiable {
   var resetDate: Date? { resetsAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
 }
 
-nonisolated struct OMPUsageReport: Decodable, Equatable, Sendable, Identifiable {
+nonisolated struct OMPUsageReport: Decodable, Equatable, Sendable {
   let provider: String
   let plan: String?
-  let account: String?
   let limits: [OMPUsageLimit]
-
-  var id: String { provider + "\u{0}" + (account ?? "") }
 }
 
 nonisolated struct OMPUsage: Decodable, Equatable, Sendable {

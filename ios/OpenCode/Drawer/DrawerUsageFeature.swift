@@ -128,8 +128,7 @@ enum DrawerUsageText {
   }
 
   static func detail(_ report: OMPUsageReport) -> String? {
-    let parts = [report.plan, report.account].compactMap { $0 }.filter { !$0.isEmpty }
-    return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    report.plan.flatMap { $0.isEmpty ? nil : $0 }
   }
 
   static func percent(_ fraction: Double) -> String {

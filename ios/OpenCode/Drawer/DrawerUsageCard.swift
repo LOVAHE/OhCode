@@ -107,8 +107,8 @@ private struct DrawerUsageCard: View {
             .font(.subheadline)
             .foregroundStyle(.secondary)
         }
-        ForEach(usage.reports) { report in
-          DrawerUsageReportSection(report: report, now: now)
+        ForEach(usage.reports.indices, id: \.self) { index in
+          DrawerUsageReportSection(report: usage.reports[index], now: now)
         }
         footer(usage)
       }
