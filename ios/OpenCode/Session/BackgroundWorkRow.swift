@@ -35,6 +35,7 @@ struct BackgroundWorkRow<Leading: View>: View {
   var isLive = true
   var isDimmed = false
   var isStruck = false
+  var wraps = false
   var accessibilityValue = ""
   let accessibilityHint: String
   /// Nil: the row has nowhere to open.
@@ -90,8 +91,10 @@ struct BackgroundWorkRow<Leading: View>: View {
   /// The Stop button and its trailing margin.
   static var stopWidth: CGFloat { 44 + 8 }
 
+  static var wrappedInset: CGFloat { 7 }
+
   private var content: some View {
-    HStack(spacing: 12) {
+    HStack(alignment: wraps ? .firstTextBaseline : .center, spacing: 12) {
       leading
         .font(.subheadline)
         // A concrete color: the glyph's Canvas can't resolve hierarchical styles.
@@ -99,11 +102,12 @@ struct BackgroundWorkRow<Leading: View>: View {
         .frame(width: 20)
         .accessibilityHidden(true)
       Text(title)
-        .font(isCommand ? TranscriptMetrics.codeFont : .body)
+        .font(isCommand ? TranscriptMetrics.codeFont : wraps ? .subheadline : .body)
         .foregroundStyle(isDimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.foreground))
         .strikethrough(isStruck)
-        .lineLimit(1)
+        .lineLimit(wraps ? nil : 1)
         .truncationMode(isCommand && !truncatesTail ? .middle : .tail)
+        .fixedSize(horizontal: false, vertical: wraps)
         .frame(maxWidth: .infinity, alignment: .leading)
       if let startedAt {
         ShellElapsedTime(since: startedAt, isPaused: !isLive)
@@ -119,7 +123,8 @@ struct BackgroundWorkRow<Leading: View>: View {
     }
     .padding(.leading, 20)
     .padding(.trailing, onStop == nil ? 20 : 4)
-    .frame(minHeight: 48)
+    .padding(.vertical, wraps ? Self.wrappedInset : 0)
+    .frame(minHeight: wraps ? nil : 48)
     .contentShape(.rect)
   }
 }

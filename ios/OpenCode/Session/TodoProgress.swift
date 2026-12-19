@@ -115,15 +115,19 @@ struct TodoProgressSection: View {
     "\(items.filter(\.isSettled).count)/\(items.count)"
   }
 
+  static var estimatedRowHeight: CGFloat { 20 + 2 * BackgroundWorkRow<EmptyView>.wrappedInset }
+
   static func estimatedHeight(_ items: [TodoProgressItem]) -> CGFloat {
-    let phaseHeaders = phases(items).filter { !$0.name.isEmpty }.count
-    return CGFloat(items.count) * 48 + CGFloat(phaseHeaders) * BackgroundWorkSectionHeader.height
+    let groups = phases(items)
+    let phaseHeaders = groups.count > 1 ? groups.filter { !$0.name.isEmpty }.count : 0
+    return CGFloat(items.count) * estimatedRowHeight + CGFloat(phaseHeaders) * BackgroundWorkSectionHeader.height
   }
 
   var body: some View {
+    let groups = Self.phases(items)
     VStack(alignment: .leading, spacing: 0) {
-      ForEach(Array(Self.phases(items).enumerated()), id: \.offset) { _, phase in
-        if !phase.name.isEmpty {
+      ForEach(Array(groups.enumerated()), id: \.offset) { _, phase in
+        if groups.count > 1, !phase.name.isEmpty {
           BackgroundWorkSectionHeader(title: phase.name)
         }
         ForEach(phase.items) { item in
@@ -132,6 +136,7 @@ struct TodoProgressSection: View {
             identifier: "todo-progress-\(item.id)",
             isDimmed: item.isSettled,
             isStruck: item.status == .abandoned,
+            wraps: true,
             accessibilityValue: item.status.label,
             accessibilityHint: "",
             onTap: nil
