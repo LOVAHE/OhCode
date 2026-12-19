@@ -199,6 +199,7 @@ nonisolated extension OpenCodeClient {
     var data: Data
     var requestID: String
     var correlation: NetworkRetry.Correlation
+    var etag: String? = nil
     var count: Int { data.count }
 
     func decoding<Value>(_ body: (Data) throws(OpenCodeClientError) -> Value) throws(OpenCodeClientError) -> Value {
@@ -290,6 +291,7 @@ nonisolated extension OpenCodeClient {
     followsRedirects: Bool = true,
     longPoll: Bool = false,
     isConnectionProbe: Bool = false,
+    headers: [String: String] = [:],
     server: OpenCodeServer
   ) async throws(OpenCodeClientError) -> MeasuredResponse {
     @Dependency(\.readCoalescer) var coalescer
@@ -301,14 +303,14 @@ nonisolated extension OpenCodeClient {
       return try await performUncoalesced(
         path: path, query: query, method: method, body: body, timeout: timeout,
         idempotency: idempotency, retry: retry, followsRedirects: followsRedirects,
-        longPoll: longPoll, isConnectionProbe: isConnectionProbe, server: server
+        longPoll: longPoll, isConnectionProbe: isConnectionProbe, headers: headers, server: server
       )
     }
-    guard coalescer.isEnabled, !longPoll, !isConnectionProbe, idempotency == .idempotent, body == nil else {
+    guard coalescer.isEnabled, !longPoll, !isConnectionProbe, idempotency == .idempotent, body == nil, headers.isEmpty else {
       return try await performUncoalesced(
         path: path, query: query, method: method, body: body, timeout: timeout,
         idempotency: idempotency, retry: retry, followsRedirects: followsRedirects,
-        longPoll: longPoll, isConnectionProbe: isConnectionProbe, server: server
+        longPoll: longPoll, isConnectionProbe: isConnectionProbe, headers: headers, server: server
       )
     }
     @Dependency(\.serverLink) var link
@@ -340,6 +342,7 @@ nonisolated extension OpenCodeClient {
     followsRedirects: Bool,
     longPoll: Bool,
     isConnectionProbe: Bool,
+    headers: [String: String] = [:],
     server: OpenCodeServer
   ) async throws(OpenCodeClientError) -> MeasuredResponse {
     guard let url = server.endpoint(path: path, query: query) else {
@@ -371,7 +374,7 @@ nonisolated extension OpenCodeClient {
           return try await performOnce(
             url: url, path: path, method: method, body: body, timeout: timeout,
             followsRedirects: followsRedirects, longPoll: longPoll, isConnectionProbe: isConnectionProbe,
-            interruptibleSince: interruptible ? epoch : nil, server: target
+            interruptibleSince: interruptible ? epoch : nil, headers: headers, server: target
           )
         } catch {
           // The address in use didn't answer: the next attempt races again.
@@ -406,6 +409,7 @@ nonisolated extension OpenCodeClient {
     longPoll: Bool = false,
     isConnectionProbe: Bool = false,
     interruptibleSince epoch: ServerLinkEpoch? = nil,
+    headers: [String: String] = [:],
     server: OpenCodeServer
   ) async throws(OpenCodeClientError) -> MeasuredResponse {
 
@@ -431,6 +435,9 @@ nonisolated extension OpenCodeClient {
       request.httpMethod = method
       request.timeoutInterval = timeout
       request.setValue("application/json", forHTTPHeaderField: "Accept")
+      for (field, value) in headers {
+        request.setValue(value, forHTTPHeaderField: field)
+      }
       if let body {
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -499,7 +506,12 @@ nonisolated extension OpenCodeClient {
       }
       ServerContact.shared.heard(from: server.persistenceID, at: response.url)
       link.noteAnswer(isConnectionProbe ? nil : server.persistenceID)
-      return MeasuredResponse(data: data, requestID: requestID, correlation: correlation)
+      return MeasuredResponse(
+        data: data,
+        requestID: requestID,
+        correlation: correlation,
+        etag: http?.value(forHTTPHeaderField: "ETag")
+      )
     } catch let error as OpenCodeClientError {
       throw error
     } catch {

@@ -914,7 +914,6 @@ extension TranscriptCPUBenchmarkTests {
           Reduce<HomeFeature.State, HomeFeature.Action> { state, action in
             switch action {
             case .task,
-                 .notificationSettingsRequested,
                  .systemPublishRequested,
                  .sessionDetail(.presented(.task)):
               return .none
@@ -1161,7 +1160,6 @@ extension TranscriptCPUBenchmarkTests {
       Reduce<HomeFeature.State, HomeFeature.Action> { state, action in
         switch action {
         case .task,
-             .notificationSettingsRequested,
              .systemPublishRequested,
              .sessionDetail(.presented(.task)):
           return .none

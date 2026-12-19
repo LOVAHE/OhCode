@@ -68,7 +68,6 @@ extension HomeFeature {
       )
 
     case let .contentBatch(sessionID, events):
-      noteSessionActivityStep(&state, sessionID: sessionID, events: events)
       // A cached session's copy goes stale until it's opened; a background
       // read on its way predates the live event and is dropped.
       let refresh = markCachedTranscriptStale(&state, sessionID: sessionID)

@@ -143,6 +143,12 @@ extension HomeFeature.State {
     }
   }
 
+  mutating func pushPendingSubagent(reason: String? = nil, now: @autoclosure () -> Date = Date()) {
+    guard let child = pendingSubagentPush, child.parentID == sessionDetail?.session?.id else { return }
+    pendingSubagentPush = nil
+    pushSubagent(child, reason: reason, now: now())
+  }
+
   /// Pushes `session`, a subagent of the screen on top, over it. Its first
   /// frame comes from what the parent already knows (its transcript, its
   /// own subagents, their requests), so nothing new is read to show it.
@@ -239,6 +245,14 @@ extension HomeFeature.State {
     markTopScreen()
   }
 
+  mutating func clearSessionCovers() {
+    sessionDetail?.clearNavigationCovers()
+    for id in subagentStack.ids {
+      subagentStack[id: id]?.clearNavigationCovers()
+    }
+    syncTranscriptCover()
+  }
+
   /// Shared by the selected detail and Catch Up's inert next-card preview.
   func seedSessionSnapshot(into detail: inout SessionFeature.State) {
     guard let session = detail.session, let snapshot = sessionSnapshots[session.id],
@@ -265,5 +279,14 @@ extension HomeFeature.State {
     }
     detail.isSceneActive = old.isSceneActive
     detail.adoptDictation(carried)
+  }
+}
+
+private extension SessionFeature.State {
+  mutating func clearNavigationCovers() {
+    browser.close()
+    activePicker = nil
+    folderBrowser = nil
+    shellOutput = nil
   }
 }

@@ -135,7 +135,8 @@ extension SessionFeature {
     var effects: [Effect<Action>] = []
     applySessionComposerWatches(from: old, into: &state, effects: &effects)
     if old.sendModel != state.sendModel {
-      state.sessionSheet?.pendingModel = state.pendingModel
+      let model = state.pendingModel
+      state.sessionSheet?.pendingModel = model
     }
     return effects.isEmpty ? .none : .merge(effects)
   }

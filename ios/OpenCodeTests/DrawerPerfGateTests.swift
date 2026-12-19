@@ -427,7 +427,7 @@ struct DrawerPerfGateTests {
     let store = Store(initialState: state) {
       Reduce<HomeFeature.State, HomeFeature.Action> { state, action in
         switch action {
-        case .task, .notificationSettingsRequested, .systemPublishRequested: return .none
+        case .task, .systemPublishRequested: return .none
         default:
           _ = feature._reduce(into: &state, action: action)
           return .none

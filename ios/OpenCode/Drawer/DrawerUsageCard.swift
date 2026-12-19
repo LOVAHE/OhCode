@@ -114,7 +114,7 @@ struct DrawerUsageCard: View {
             .foregroundStyle(.secondary)
         }
         ForEach(usage.reports.indices, id: \.self) { index in
-          DrawerUsageReportSection(report: usage.reports[index], now: now)
+          DrawerUsageReportSection(report: usage.reports[index], forecast: store.forecast, now: now)
         }
         footer(usage)
       }
@@ -147,6 +147,7 @@ struct DrawerUsageCard: View {
 
 private struct DrawerUsageReportSection: View {
   let report: OMPUsageReport
+  let forecast: OMPUsageForecast?
   let now: Date
   @ScaledMetric(relativeTo: .subheadline) private var iconSize: CGFloat = 16
 
@@ -170,7 +171,11 @@ private struct DrawerUsageReportSection: View {
       .accessibilityElement(children: .combine)
       .accessibilityAddTraits(.isHeader)
       ForEach(report.limits) { limit in
-        DrawerUsageLimitRow(limit: limit, now: now)
+        DrawerUsageLimitRow(
+          limit: limit,
+          window: forecast?.window(provider: report.provider, limitID: limit.id),
+          now: now
+        )
       }
     }
   }
@@ -178,7 +183,10 @@ private struct DrawerUsageReportSection: View {
 
 private struct DrawerUsageLimitRow: View {
   let limit: OMPUsageLimit
+  let window: OMPUsageForecast.Window?
   let now: Date
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var isExpanded = false
 
   var body: some View {
     let fraction = limit.usedFraction.map { min(max($0, 0), 1) }
@@ -186,35 +194,77 @@ private struct DrawerUsageLimitRow: View {
     let percent = fraction.map { DrawerUsageText.percent($0) }
     let reset = DrawerUsageText.reset(limit.resetDate, now: now)
     let state: String? = fraction == nil ? stateText(tone) : nil
-    VStack(alignment: .leading, spacing: 5) {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text(limit.label)
-          .font(.footnote)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        if let percent {
-          Text(percent)
-            .font(.footnote.weight(.semibold).monospacedDigit())
-            .foregroundStyle(tone.color)
-        } else if let state {
-          Text(state)
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(tone.color)
+    let runway = window.flatMap { UsageRunway(window: $0, resetsAt: limit.resetDate) }
+    let forecast = runway == nil ? nil : window?.forecast
+    let resetsAt = window?.resetDate ?? limit.resetDate
+    let summary = forecast.flatMap { UsageRunwayText.accessibilitySummary($0, resetsAt: resetsAt, now: now) }
+    if let runway, let forecast {
+      Button {
+        withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { isExpanded.toggle() }
+      } label: {
+        VStack(alignment: .leading, spacing: 5) {
+          summaryRows(fraction: fraction, tone: tone, percent: percent, state: state, reset: reset)
+          DrawerUsageRunwaySection(
+            runway: runway,
+            forecast: forecast,
+            resetsAt: resetsAt,
+            tone: tone.color,
+            isExpanded: isExpanded,
+            now: now
+          )
+          .padding(.top, 3)
         }
+        .contentShape(.rect)
       }
-      if let fraction {
-        ProgressView(value: fraction)
-          .progressViewStyle(.linear)
-          .tint(tone.color)
+      .buttonStyle(.plain)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(limit.label)
+      .accessibilityValue(accessibilityValue(percent: percent, state: state, reset: reset, forecast: summary))
+      .accessibilityHint(isExpanded ? "Shows a smaller forecast" : "Shows a larger forecast")
+      .accessibilityAddTraits(.isButton)
+      .accessibilityIdentifier("drawer-usage-runway-\(limit.id)")
+    } else {
+      VStack(alignment: .leading, spacing: 5) {
+        summaryRows(fraction: fraction, tone: tone, percent: percent, state: state, reset: reset)
       }
-      if let reset {
-        Text(reset)
-          .font(.caption)
-          .foregroundStyle(.secondary)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(limit.label)
+      .accessibilityValue(accessibilityValue(percent: percent, state: state, reset: reset, forecast: nil))
+    }
+  }
+
+  @ViewBuilder
+  private func summaryRows(
+    fraction: Double?,
+    tone: DrawerUsageTone,
+    percent: String?,
+    state: String?,
+    reset: String?
+  ) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Text(limit.label)
+        .font(.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if let percent {
+        Text(percent)
+          .font(.footnote.weight(.semibold).monospacedDigit())
+          .foregroundStyle(tone.color)
+      } else if let state {
+        Text(state)
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(tone.color)
       }
     }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(limit.label)
-    .accessibilityValue(accessibilityValue(percent: percent, state: state, reset: reset))
+    if let fraction {
+      ProgressView(value: fraction)
+        .progressViewStyle(.linear)
+        .tint(tone.color)
+    }
+    if let reset {
+      Text(reset)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
   }
 
   private func stateText(_ tone: DrawerUsageTone) -> String? {
@@ -225,7 +275,61 @@ private struct DrawerUsageLimitRow: View {
     }
   }
 
-  private func accessibilityValue(percent: String?, state: String?, reset: String?) -> String {
-    [percent.map { "\($0) used" }, state, reset].compactMap { $0 }.joined(separator: ", ")
+  private func accessibilityValue(percent: String?, state: String?, reset: String?, forecast: String?) -> String {
+    [percent.map { "\($0) used" }, state, reset, forecast].compactMap { $0 }.joined(separator: ", ")
+  }
+}
+
+private struct DrawerUsageRunwaySection: View {
+  let runway: UsageRunway
+  let forecast: OMPUsageForecast.Projection
+  let resetsAt: Date?
+  let tone: Color
+  let isExpanded: Bool
+  let now: Date
+  @ScaledMetric(relativeTo: .caption) private var chevronSize: CGFloat = 11
+
+  var body: some View {
+    let caption = UsageRunwayText.caption(forecast, resetsAt: resetsAt, now: now)
+    let runsOut = UsageRunwayText.runsOut(forecast, resetsAt: resetsAt)
+    let note = UsageRunwayText.confidenceNote(forecast)
+    let reasons = UsageRunwayText.reasons(forecast)
+    let pace = isExpanded ? UsageRunwayText.pace(forecast) : nil
+    VStack(alignment: .leading, spacing: 4) {
+      UsageRunwayChart(runway: runway, tone: tone, size: isExpanded ? .detail : .compact)
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        captionText(caption, runsOut: runsOut, note: note)
+          .font(.caption)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        Image(systemName: "chevron.down")
+          .font(.system(size: chevronSize, weight: .semibold))
+          .foregroundStyle(.tertiary)
+          .rotationEffect(.degrees(isExpanded ? 180 : 0))
+          .accessibilityHidden(true)
+      }
+      if let reasons {
+        Text(reasons)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(isExpanded ? nil : 1)
+          .fixedSize(horizontal: false, vertical: isExpanded)
+      }
+      if let pace {
+        Text(pace)
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
+  private func captionText(_ caption: String?, runsOut: Bool, note: String?) -> Text {
+    let lead = Text(caption ?? "")
+      .foregroundStyle(runsOut ? DrawerUsageTone.warning.color : Color.secondary)
+      .fontWeight(runsOut ? .semibold : .regular)
+    guard let note else { return lead }
+    let tail = Text(caption == nil ? note : " · \(note)").foregroundStyle(Color.secondary)
+    return Text("\(lead)\(tail)")
   }
 }

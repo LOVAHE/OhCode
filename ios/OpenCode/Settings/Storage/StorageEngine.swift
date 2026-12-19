@@ -29,6 +29,7 @@ nonisolated struct StorageRoots: Equatable, Sendable {
         caches.appending(component: "home-snapshots.json"),
         caches.appending(component: "home-snapshot.json"),
         caches.appending(component: "AgentImageSizes.json"),
+        caches.appending(component: OMPUsageCache.fileName),
         MediaReferenceLoader.liveDirectory.appending(component: "sizes.json"),
       ],
       temporary: FileManager.default.temporaryDirectory,

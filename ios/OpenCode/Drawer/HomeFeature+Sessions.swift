@@ -147,7 +147,7 @@ extension HomeFeature {
         state.isSettingsShown = false
         state.pendingDeletion = nil
         state.pendingRename = nil
-        state.clearSessionCovers(session.id)
+        state.clearSessionCovers()
         if let index = state.sessions.firstIndex(where: { $0.id == session.id }) {
           // The event stream may have listed it before its model was set.
           if let model = session.model { state.sessions[index].model = model }

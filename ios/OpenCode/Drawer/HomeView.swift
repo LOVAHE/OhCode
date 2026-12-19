@@ -66,7 +66,7 @@ struct HomeView: View {
   @State private var settingsFocusesServers = false
   @State private var settingsCover = SettingsCover()
 
-  // The body is three pieces so each type-checks quickly: as one chain of
+  // The body is split so each piece type-checks quickly: as one chain of
   // modifiers it took the type checker over fifteen seconds.
   private var homeLayout: some View {
     GeometryReader { geometry in
@@ -76,35 +76,39 @@ struct HomeView: View {
       let usesSidebar = geometry.size.width >= SidebarMetrics.minimumWindowWidth
       // Three quarters of a phone; on an iPad's wider window, no wider than
       // a sidebar.
-      let drawerWidth = usesSidebar ? SidebarMetrics.width : min(geometry.size.width * 0.75, 400)
+      let drawerWidth: CGFloat = usesSidebar ? SidebarMetrics.width : min(geometry.size.width * 0.75, 400)
       if let sessionStore = store.scope(\.sessionDetail, action: \.sessionDetail.presented) {
+        let sidebarShown: Bool? = usesSidebar ? isSidebarShown : nil
+        let drawerPresented: Binding<Bool> = usesSidebar ? .constant(false) : $isSessionDrawerPresented
+        let onCatchUpOpen: (() -> Void)? = store.catchUp == nil ? nil : { _ = store.send(.catchUpOpenTapped) }
+        let sessionContent = SessionView(
+          store: sessionStore,
+          onOpenSessions: {
+            if usesSidebar {
+              store.send(.settings(.sidebarToggled))
+            } else {
+              setSessionDrawerPresented(true)
+            }
+          },
+          onNoticeTapped: { (target: InAppNotice.Target) in
+            // Several sessions: the drawer lists them all.
+            if target == .drawer, !usesSidebar {
+              setSessionDrawerPresented(true)
+            }
+            store.send(.inAppNoticeTapped)
+          },
+          onCatchUpOpen: onCatchUpOpen,
+          listContext: openSessionContext,
+          onConnectionAction: serverConnectionAction,
+          sidebarShown: sidebarShown,
+          tabBar: sessionTabBar
+        )
         SessionDrawerContainer(
-          isPresented: usesSidebar ? .constant(false) : $isSessionDrawerPresented,
+          isPresented: drawerPresented,
           width: drawerWidth,
-          sidebarShown: usesSidebar ? isSidebarShown : nil,
+          sidebarShown: sidebarShown,
           reducedMotion: reducedMotion,
-          content: SessionView(
-            store: sessionStore,
-            onOpenSessions: {
-              if usesSidebar {
-                store.send(.settings(.sidebarToggled))
-              } else {
-                setSessionDrawerPresented(true)
-              }
-            },
-            onNoticeTapped: { target in
-              // Several sessions: the drawer lists them all.
-              if target == .drawer, !usesSidebar {
-                setSessionDrawerPresented(true)
-              }
-              store.send(.inAppNoticeTapped)
-            },
-            onCatchUpOpen: store.catchUp == nil ? nil : { store.send(.catchUpOpenTapped) },
-            listContext: openSessionContext,
-            onConnectionAction: serverConnectionAction,
-            sidebarShown: usesSidebar ? isSidebarShown : nil,
-            tabBar: sessionTabBar
-          ),
+          content: sessionContent,
           drawer: DeferredDrawerContent {
             sessionDrawer(width: drawerWidth, insets: drawerInsets(geometry.safeAreaInsets))
               // The sidebar's edge against the session.
@@ -140,10 +144,7 @@ struct HomeView: View {
             if drawerWindowBottom != bottom { drawerWindowBottom = bottom }
           },
           contentSessionID: DrawerKeyboard.closingSession(chosen: chosenSessionID, shown: selectedSessionID),
-          pages: stackPages(
-            root: sessionStore,
-            sidebarShown: usesSidebar ? isSidebarShown : nil
-          ).map(\.page),
+          pages: stackPages(root: sessionStore, sidebarShown: sidebarShown).map(\.page),
           isCovered: store.isSettingsShown,
           settingsCover: settingsCover,
           onPagesPopped: { depth in
@@ -191,8 +192,9 @@ struct HomeView: View {
     return EdgeInsets(top: insets.top, leading: insets.leading, bottom: drawerWindowBottom, trailing: insets.trailing)
   }
 
-  private var homeLifecycle: some View {
-    homeLayout
+  private var homePresentation: some View {
+    let sessionID: String? = store.topDetail?.session?.id
+    return homeLayout
     // The drawer's insets never include the keyboard: its bottom inset pads
     // New Session and Settings, which raised them with the keyboard (and,
     // when that inset went stale, left them in the middle of the drawer).
@@ -201,16 +203,19 @@ struct HomeView: View {
     // so they win while they're up.
     .screenName(visibleScreenName)
     .screenContext("server", store.server.friendlyName)
-    .screenContext("session", store.topDetail?.session?.id)
+    .screenContext("session", sessionID)
     .modifier(SettingsPresentation(store: store, focusesServers: settingsFocusesServers, cover: settingsCover))
     // Keyed by the server: a switch from the drawer swaps Home's state in
     // place, and the new server's Home starts here like a fresh one.
     .task(id: store.server.persistenceID) {
       store.send(.task)
-      store.send(.notificationSettingsRequested)
     }
+  }
+
+  private var drawerLifecycle: some View {
+    homePresentation
     // Search belongs to one visit to the drawer on one server.
-    .onChange(of: isSessionDrawerPresented) { _, open in
+    .onChange(of: isSessionDrawerPresented) { (_: Bool, open: Bool) in
       if !open {
         pinDrag.cancelDrag(immediate: true)
         endSearch()
@@ -218,35 +223,39 @@ struct HomeView: View {
       // A new visit to the drawer starts from the session on screen.
       if open { chosenSessionID = nil }
     }
-    .onChange(of: isDrawerVisible) { _, visible in
+    .onChange(of: isDrawerVisible) { (_: Bool, visible: Bool) in
       if !visible {
         pinDrag.cancelDrag(immediate: true)
         shortcutMotion.drawerDidHide()
       }
     }
-    .onChange(of: store.isSidebarShown) { _, shown in
+    .onChange(of: store.isSidebarShown) { (_: Bool, shown: Bool) in
       if !shown {
         endSearch()
       }
     }
-    .onChange(of: selectedSessionID) { _, shown in
+    .onChange(of: selectedSessionID) { (_: String?, shown: String?) in
       if shown == chosenSessionID { chosenSessionID = nil }
     }
     .onChange(of: store.server.persistenceID) {
       pinDrag.cancelDrag(immediate: true)
       endSearch()
     }
-    .onChange(of: store.isSettingsShown) { _, shown in
+    .onChange(of: store.isSettingsShown) { (_: Bool, shown: Bool) in
       if shown { pinDrag.cancelDrag(immediate: true) }
       if !shown { settingsFocusesServers = false }
     }
     .onChange(of: store.drawerCloseRequests) { closeSessionDrawer() }
 #if !APP_STORE
-    .onChange(of: composerPlaygroundBridge?.drawerRequestGeneration) { _, _ in
+    .onChange(of: composerPlaygroundBridge?.drawerRequestGeneration) { (_: Int?, _: Int?) in
       guard let open = composerPlaygroundBridge?.requestedDrawerOpen else { return }
       setSessionDrawerPresented(open)
     }
 #endif
+  }
+
+  private var homeLifecycle: some View {
+    drawerLifecycle
     // The tuning panel lists what's on screen.
     .tuningContext(tuningContext)
     .task(id: store.server.persistenceID) {
@@ -260,7 +269,7 @@ struct HomeView: View {
       store: store,
       search: search,
       isBlockedByAppOverlay: isBlockedByAppOverlay,
-      onSelectSession: { selectSessionFromShortcut($0) },
+      onSelectSession: { (id: String) in selectSessionFromShortcut(id) },
       onFocusSearch: { focusDrawerSearchFromShortcut() },
       onStartNewSession: { startNewSessionFromDrawer() }
     ))
@@ -270,9 +279,10 @@ struct HomeView: View {
     #if DEBUG
     let _ = { if DrawerPerfProbe.isEnabled { DrawerPerfProbe.homeBodyEvaluations += 1 } }()
     #endif
+    let deletionTitle: String = store.pendingDeletion.map { "Delete “\($0.title)”?" } ?? "Delete session?"
     homeLifecycle
     .confirmationDialog(
-      store.pendingDeletion.map { "Delete “" + $0.title + "”?" } ?? "Delete session?",
+      deletionTitle,
       isPresented: Binding(
         get: { store.pendingDeletion != nil },
         set: { if !$0 { store.send(.deleteSessionCancelled) } }
@@ -289,11 +299,10 @@ struct HomeView: View {
       onCancel: { store.send(.renameSessionCancelled) },
       onRename: { store.send(.renameSessionSubmitted(sessionID: $0, title: $1)) }
     )
-    .onChange(of: scenePhase) { oldPhase, phase in
+    .onChange(of: scenePhase) { (oldPhase: ScenePhase, phase: ScenePhase) in
       DiagnosticsRecorder.shared.recordMark("app_\(String(describing: phase))", sessionID: nil)
       if phase == .active {
         store.send(.sceneBecameActive)
-        store.send(.notificationSettingsRequested)
       } else {
         pinDrag.cancelDrag(immediate: true)
         if oldPhase == .background, phase == .inactive {

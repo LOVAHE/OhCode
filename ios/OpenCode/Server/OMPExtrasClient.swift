@@ -1,7 +1,7 @@
 import ComposableArchitecture
 import Foundation
 
-nonisolated struct OMPUsageLimit: Decodable, Equatable, Sendable, Identifiable {
+nonisolated struct OMPUsageLimit: Codable, Equatable, Sendable, Identifiable {
   let id: String
   let label: String
   let window: String?
@@ -12,13 +12,13 @@ nonisolated struct OMPUsageLimit: Decodable, Equatable, Sendable, Identifiable {
   var resetDate: Date? { resetsAt.map { Date(timeIntervalSince1970: $0 / 1000) } }
 }
 
-nonisolated struct OMPUsageReport: Decodable, Equatable, Sendable {
+nonisolated struct OMPUsageReport: Codable, Equatable, Sendable {
   let provider: String
   let plan: String?
   let limits: [OMPUsageLimit]
 }
 
-nonisolated struct OMPUsage: Decodable, Equatable, Sendable {
+nonisolated struct OMPUsage: Codable, Equatable, Sendable {
   let generatedAt: Double
   let reports: [OMPUsageReport]
 
@@ -46,6 +46,11 @@ nonisolated struct OMPBilling: Decodable, Equatable, Sendable {
 
 nonisolated struct OMPExtrasClient: Sendable {
   var usage: @Sendable (_ server: OpenCodeServer, _ refresh: Bool) async throws(OpenCodeClientError) -> OMPUsage
+  var usageForecast: @Sendable (
+    _ server: OpenCodeServer, _ request: OMPUsageForecastRequest
+  ) async throws(OpenCodeClientError) -> OMPUsageForecastFetch = { _, _ throws(OpenCodeClientError) in
+    throw OpenCodeClientError(message: "Unstubbed")
+  }
   var billing: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> OMPBilling
   var transcribe: @Sendable (
     _ server: OpenCodeServer, _ audio: Data, _ mime: String, _ language: String?
@@ -64,6 +69,25 @@ nonisolated extension OMPExtrasClient: DependencyKey, TestDependencyKey {
         server: server
       )
       return payload.data
+    },
+    usageForecast: { server, request throws(OpenCodeClientError) in
+      do throws(OpenCodeClientError) {
+        let response = try await OpenCodeClient.perform(
+          path: "/api/omp/usage/forecast",
+          query: request.since.map { [URLQueryItem(name: "since", value: String(Int64($0)))] } ?? [],
+          timeout: 30,
+          headers: request.etag.map { ["If-None-Match": $0] } ?? [:],
+          server: server
+        )
+        let payload: OpenCodeClient.DataPayload<OMPUsageForecast> = try OpenCodeClient.decoded(from: response)
+        return .updated(payload.data, etag: response.etag)
+      } catch {
+        if error.statusCode == 304 { return .notModified }
+        if error.isUnsupported || error.statusCode.map(OpenCodeClient.missingRouteStatuses.contains) == true {
+          return .unsupported
+        }
+        throw error
+      }
     },
     billing: { server, sessionID throws(OpenCodeClientError) in
       let payload: OpenCodeClient.DataPayload<OMPBilling> = try await OpenCodeClient.request(

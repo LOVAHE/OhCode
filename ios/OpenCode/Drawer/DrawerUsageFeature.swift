@@ -2,9 +2,9 @@ import ComposableArchitecture
 import Sharing
 import SwiftUI
 
-extension SharedKey where Self == InMemoryKey<[String: OMPUsage]>.Default {
-  nonisolated static var ompUsageByServer: Self {
-    Self[.inMemory("omp-usage-by-server"), default: [:]]
+extension SharedKey where Self == BackgroundFileStorageKey<[String: OMPUsageCache]>.Default {
+  nonisolated static var ompUsageCache: Self {
+    Self[BackgroundFileStorageKey(.cachesDirectory.appending(component: OMPUsageCache.fileName)), default: [:]]
   }
 }
 
@@ -15,12 +15,16 @@ struct DrawerUsageFeature {
     var serverID: String?
     var isLoading = false
     var failed = false
-    @Shared(.ompUsageByServer) var usageByServer: [String: OMPUsage]
+    @Shared(.ompUsageCache) var cacheByServer: [String: OMPUsageCache]
 
     init() {}
 
     var usage: OMPUsage? {
-      serverID.flatMap { usageByServer[$0] }
+      serverID.flatMap { cacheByServer[$0]?.usage }
+    }
+
+    var forecast: OMPUsageForecast? {
+      serverID.flatMap { cacheByServer[$0]?.forecast }
     }
   }
 
@@ -28,9 +32,11 @@ struct DrawerUsageFeature {
     case opened(OpenCodeServer)
     case refreshTapped(OpenCodeServer)
     case loaded(serverID: String, Result<OMPUsage, OpenCodeClientError>)
+    case forecastLoaded(serverID: String, Result<OMPUsageForecastFetch, OpenCodeClientError>)
   }
 
   @Dependency(\.ompExtras) var ompExtras
+  @Dependency(\.date.now) var now
 
   nonisolated private enum CancelID { case load }
 
@@ -38,6 +44,11 @@ struct DrawerUsageFeature {
     Reduce { state, action in
       switch action {
       case let .opened(server):
+        select(&state, serverID: server.persistenceID)
+        if state.cacheByServer[server.persistenceID]?.isFresh(at: now) == true {
+          state.isLoading = false
+          return .none
+        }
         return load(&state, server: server, refresh: false)
 
       case let .refreshTapped(server):
@@ -47,8 +58,10 @@ struct DrawerUsageFeature {
         guard serverID == state.serverID else { return .none }
         state.isLoading = false
         state.failed = false
-        if state.usageByServer[serverID] != usage {
-          state.$usageByServer.withLock { $0[serverID] = usage }
+        state.$cacheByServer.withLock { caches in
+          var cache = caches[serverID] ?? OMPUsageCache()
+          cache.storeUsage(usage, at: now)
+          caches[serverID] = cache
         }
         return .none
 
@@ -57,22 +70,45 @@ struct DrawerUsageFeature {
         state.isLoading = false
         state.failed = true
         return .none
+
+      case let .forecastLoaded(serverID, .success(fetch)):
+        guard serverID == state.serverID else { return .none }
+        state.$cacheByServer.withLock { caches in
+          var cache = caches[serverID] ?? OMPUsageCache()
+          cache.storeForecast(fetch, at: now)
+          caches[serverID] = cache
+        }
+        return .none
+
+      case .forecastLoaded(_, .failure):
+        return .none
       }
     }
   }
 
+  private func select(_ state: inout State, serverID: String) {
+    guard state.serverID != serverID else { return }
+    state.serverID = serverID
+    state.failed = false
+  }
+
   private func load(_ state: inout State, server: OpenCodeServer, refresh: Bool) -> Effect<Action> {
     let serverID = server.persistenceID
-    if state.serverID != serverID {
-      state.serverID = serverID
-      state.failed = false
-    }
+    select(&state, serverID: serverID)
     state.isLoading = true
+    let request = state.cacheByServer[serverID]?.forecastRequest ?? OMPUsageForecastRequest()
     return .run { [ompExtras] send in
       do throws(OpenCodeClientError) {
-        await send(.loaded(serverID: serverID, .success(try await ompExtras.usage(server, refresh))))
+        let usage = try await ompExtras.usage(server, refresh)
+        await send(.loaded(serverID: serverID, .success(usage)))
       } catch {
         await send(.loaded(serverID: serverID, .failure(error)))
+        return
+      }
+      do throws(OpenCodeClientError) {
+        await send(.forecastLoaded(serverID: serverID, .success(try await ompExtras.usageForecast(server, request))))
+      } catch {
+        await send(.forecastLoaded(serverID: serverID, .failure(error)))
       }
     }
     .cancellable(id: CancelID.load, cancelInFlight: true)
