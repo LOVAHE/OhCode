@@ -103,11 +103,9 @@ jobs:
             -c "Add :com.apple.security.application-groups:0 string group.ai.opencode.mobilecode" \
             app-group.entitlements
           codesign --force --deep --sign - "$app"
-          for ext in OpenCodeShare OpenCodeNotifications; do
-            codesign --force --sign - --entitlements app-group.entitlements "$app/PlugIns/$ext.appex"
-          done
+          codesign --force --sign - --entitlements app-group.entitlements "$app/PlugIns/OpenCodeShare.appex"
           codesign --force --sign - --entitlements app-group.entitlements "$app"
-          for bundle in "$app" "$app/PlugIns/OpenCodeShare.appex" "$app/PlugIns/OpenCodeNotifications.appex"; do
+          for bundle in "$app" "$app/PlugIns/OpenCodeShare.appex"; do
             codesign -d --entitlements - --xml "$bundle" | grep -q "group.ai.opencode.mobilecode" || { echo "::error::$bundle lacks the App Group"; exit 1; }
           done
 
