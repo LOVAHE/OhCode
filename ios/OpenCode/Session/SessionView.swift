@@ -628,6 +628,7 @@ struct SessionView: View {
     let _ = OnePickerPerfProbe.count(&OnePickerPerfProbe.sessionBodyEvaluations)
     #endif
     sessionWatchers
+    .overlay { ComposerGeometryScope { photoPickerLayer } }
     .alert("Couldn’t Share Location", isPresented: Binding(
       get: { store.locationError != nil },
       set: { if !$0 { store.send(.locationErrorDismissed) } }

@@ -1080,6 +1080,8 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     cardView.transform = CGAffineTransform(translationX: offset, y: 0)
     cardView.layer.cornerRadius = DrawerCorner.radius(isMoving: isCardMoving, offset: offset, display: displayCornerRadius)
     dimmingView.alpha = progress
+    let dimmingHidden = progress == 0 && UIView.inheritedAnimationDuration == 0
+    if dimmingView.isHidden != dimmingHidden { dimmingView.isHidden = dimmingHidden }
     let scale = DrawerDepth.scale(progress: progress, reducedMotion: reducedMotion || !recedes)
     drawerHost.view.transform = CGAffineTransform(scaleX: scale, y: scale)
     drawerDimView.alpha = sidebarShown != nil ? 0 : DrawerDim.alpha(progress: progress, maximum: DrawerDim.maximum(for: traitCollection))

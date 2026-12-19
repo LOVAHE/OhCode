@@ -41,12 +41,7 @@ final class PhotoSheetPresentation {
   var restingComposer: CGRect?
   var focusReturn: SessionFeature.State.TaskIdentity?
   var pickerGeneration = 0
-}
-
-private struct PhotoSheetContentKey: Hashable {
-  var isExpanded: Bool
-  var allowsVideos: Bool
-  var pickerGeneration: Int
+  var pickerFrame = CGRect.zero
 }
 
 extension SessionView {
@@ -130,17 +125,29 @@ extension SessionView {
 
   private var photoSheetContent: some View {
     PlusPhotoSheetContent(
-      selection: photoSelection,
-      allowsVideos: store.supportsFileUploads,
       camera: plusCamera,
       isExpanded: photoSheetDetent.isExpanded,
+      onPickerFrame: { [photoSheetPresentation] frame in
+        if photoSheetPresentation.pickerFrame != frame { photoSheetPresentation.pickerFrame = frame }
+      },
       onDrag: dragPhotoSheet,
       onDragEnded: { settlePhotoSheet(predicted: $0, velocity: $1) },
       onDragCancelled: { settlePhotoSheet(predicted: nil, velocity: 0) },
       onToggleExpand: togglePhotoSheetExpand,
       onDismiss: { closePhotoSheet(restoresFocus: false) }
     )
-    .id(photoSheetPresentation.pickerGeneration)
+  }
+
+  var photoPickerLayer: some View {
+    PlusPhotoPickerLayer(
+      selection: photoSelection,
+      morph: photoSheet,
+      camera: plusCamera,
+      frame: photoSheetPresentation.pickerFrame,
+      allowsVideos: store.supportsFileUploads,
+      generation: photoSheetPresentation.pickerGeneration,
+      onDismiss: { closePhotoSheet(restoresFocus: false) }
+    )
   }
 
   /// No menu, sheet or camera up: nothing in the + menu's overlay is there to read.
@@ -184,11 +191,7 @@ extension SessionView {
           top: top, column: wide ? column : nil, screen: screen, keyboardTop: keyboardTop, ceiling: ceiling
         )
       },
-      contentKey: AnyHashable(PhotoSheetContentKey(
-        isExpanded: photoSheetDetent.isExpanded,
-        allowsVideos: store.supportsFileUploads,
-        pickerGeneration: photoSheetPresentation.pickerGeneration
-      )),
+      contentKey: AnyHashable(photoSheetDetent.isExpanded),
       traceName: band ? "photo-band" : "photo-sheet",
       foot: band ? nil : AnyView(PlusPhotoSheetFoot(
         selection: photoSelection,

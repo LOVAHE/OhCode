@@ -143,19 +143,24 @@ struct PlusPhotoSheetDetent: Equatable, Sendable {
   }
 }
 
-/// The photo sheet's content: Apple's photo picker, inline, under the
-/// grabber's band. It runs out of process, so the app never reads the
-/// library and never asks for access. Selection is continuous: each photo
-/// tapped reaches the composer at once (`InlinePhotoSelection`), and tapping
-/// it again takes its attachment back out. Back, the camera and All Photos /
-/// Add sit along the sheet's foot (`PlusPhotoSheetFoot`), below the picker.
-/// It's laid out once where the sheet rests and revealed by the sheet's
-/// glass (`ComposerMorphSurface`), so nothing reflows as it grows.
+/// The photo sheet's content: the grabber's band, then a plain stand-in
+/// for Apple's photo picker that reports where it is. The picker itself
+/// (`PlusPhotoPickerLayer`) runs out of process, so the app never reads the
+/// library and never asks for access, and it takes no touch while anything
+/// draws over it or changes how it looks (an opacity, a blur, a mask, a
+/// clip, a transform). So it isn't in the sheet's glass: it's drawn over
+/// the whole session at the stand-in's frame, unclipped, only once the
+/// sheet has settled open, and goes the moment the sheet starts to fold or
+/// the camera takes over. Its selection is continuous: each photo tapped
+/// reaches the composer at once (`InlinePhotoSelection`), and tapping it
+/// again takes its attachment back out. Back, the camera and All Photos /
+/// Add sit along the sheet's foot (`PlusPhotoSheetFoot`), below it. The
+/// content is laid out once where the sheet rests and revealed by the
+/// sheet's glass (`ComposerMorphSurface`), so nothing reflows as it grows.
 struct PlusPhotoSheetContent: View {
-  @Bindable var selection: InlinePhotoSelection
-  var allowsVideos = true
   let camera: PlusCameraPresentation
   var isExpanded = false
+  var onPickerFrame: (CGRect) -> Void = { _ in }
   var onDrag: (CGFloat) -> Void = { _ in }
   var onDragEnded: (_ predictedTranslation: CGFloat, _ velocity: CGFloat) -> Void = { _, _ in }
   var onDragCancelled: () -> Void = {}
@@ -165,8 +170,7 @@ struct PlusPhotoSheetContent: View {
   @GestureState private var isDraggingGrabber = false
   @State private var grabberDragEnded = false
 
-  static let grabberHeight: CGFloat = 28
-  static let pickerRadius: CGFloat = 14
+  static let grabberHeight: CGFloat = 32
 
   var body: some View {
     #if DEBUG
@@ -175,23 +179,13 @@ struct PlusPhotoSheetContent: View {
     let inset = PlusMenuTunables.gridInset.value
     VStack(spacing: 0) {
       grabber
-      PhotosPicker(
-        selection: $selection.items,
-        maxSelectionCount: AttachmentPickerButton.maxPhotoSelection,
-        selectionBehavior: .continuousAndOrdered,
-        matching: allowsVideos ? .any(of: [.images, .videos]) : .images,
-        photoLibrary: .shared()
-      ) {
-        Label("Photos", systemImage: "photo.on.rectangle")
-      }
-      .photosPickerStyle(.inline)
-      .photosPickerAccessoryVisibility(.hidden, edges: .all)
-      .photosPickerDisabledCapabilities(.selectionActions)
-      .ignoresSafeArea()
-      .clipShape(.rect(cornerRadius: Self.pickerRadius, style: .continuous))
-      .accessibilityIdentifier("plus-photo-grid")
-      .padding(.horizontal, inset)
-      .padding(.bottom, PlusPhotoSheetFoot.height + PlusPhotoSheetFoot.inset * 2)
+      Color(.systemBackground)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+          onPickerFrame(frame)
+        }
+        .accessibilityHidden(true)
+        .padding(.horizontal, inset)
+        .padding(.bottom, PlusPhotoSheetFoot.height + PlusPhotoSheetFoot.inset * 2)
     }
     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
       camera.viewport = frame
@@ -230,6 +224,49 @@ struct PlusPhotoSheetContent: View {
       .accessibilityAddTraits(.isButton)
       .accessibilityAction { onToggleExpand() }
       .accessibilityIdentifier("plus-photo-grabber")
+  }
+}
+
+struct PlusPhotoPickerLayer: View {
+  @Bindable var selection: InlinePhotoSelection
+  let morph: ComposerMorph
+  let camera: PlusCameraPresentation
+  let frame: CGRect
+  var allowsVideos = true
+  var generation = 0
+  let onDismiss: () -> Void
+
+  private var isLive: Bool {
+    morph.isSettled && morph.isOpen && !morph.foldPending && !camera.expanded
+      && frame.width > 0 && frame.height > 0
+  }
+
+  var body: some View {
+    GeometryReader { proxy in
+      if isLive {
+        let origin = proxy.frame(in: .global).origin
+        PhotosPicker(
+          selection: $selection.items,
+          maxSelectionCount: AttachmentPickerButton.maxPhotoSelection,
+          selectionBehavior: .continuousAndOrdered,
+          matching: allowsVideos ? .any(of: [.images, .videos]) : .images,
+          photoLibrary: .shared()
+        ) {
+          Label("Photos", systemImage: "photo.on.rectangle")
+        }
+        .photosPickerStyle(.inline)
+        .photosPickerAccessoryVisibility(.hidden, edges: .all)
+        .photosPickerDisabledCapabilities(.selectionActions)
+        .ignoresSafeArea()
+        .frame(width: frame.width, height: frame.height)
+        .position(x: frame.midX - origin.x, y: frame.midY - origin.y)
+        .id(generation)
+        .transition(.identity)
+        .accessibilityIdentifier("plus-photo-grid")
+        .accessibilityAction(.escape, onDismiss)
+      }
+    }
+    .ignoresSafeArea()
   }
 }
 

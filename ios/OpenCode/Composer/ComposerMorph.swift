@@ -127,6 +127,7 @@ final class ComposerMorph {
   @ObservationIgnored private(set) var generation = 0
   /// Open, its fold starting on the next turn (`launchThenFold`).
   private(set) var foldPending = false
+  private(set) var isSettled = false
 
   var isOpen: Bool { phase == .open }
   /// Drawn: armed, open, or shrinking back into its source.
@@ -140,6 +141,7 @@ final class ComposerMorph {
     phase = .open
     bottomOpen = true
     content = 1
+    isSettled = true
   }
 
   /// Wall-clock seconds for `seconds` of animation time, under slow motion too.
@@ -158,6 +160,7 @@ final class ComposerMorph {
 
   /// Opens on `animation`, its bottom edge on `edge` if given.
   private func open(_ animation: Animation, edge: Animation?, contentDelay: Double? = nil) {
+    if isSettled { isSettled = false }
     withAnimation(Self.scaled(animation)) {
       generation += 1
       phase = .open
@@ -168,7 +171,11 @@ final class ComposerMorph {
     // same role (under Reduce Motion the glass's own fade shows it instead).
     let delay = contentDelay ?? Motion.contentDelay.value
     let arrival = Self.scaled(Motion.panelOpen.animation(reduceMotion: false), delay: delay)
-    withAnimation(arrival) { content = 1 }
+    let opening = generation
+    withAnimation(arrival, completionCriteria: .logicallyComplete) { content = 1 } completion: { [weak self] in
+      guard let self, self.generation == opening, self.phase == .open, !self.foldPending else { return }
+      self.isSettled = true
+    }
   }
 
   /// Opens in two steps. In the tap it stands on its source while `prepare`
@@ -194,7 +201,10 @@ final class ComposerMorph {
     // Where it stands and rests is set, not animated from where it was.
     var still = Transaction()
     still.disablesAnimations = true
-    withTransaction(still) { phase = .armed }
+    withTransaction(still) {
+      phase = .armed
+      isSettled = false
+    }
     prepare()
     after(.milliseconds(1)) { [weak self] in
       guard let self, self.phase == .armed else { return }
@@ -210,6 +220,7 @@ final class ComposerMorph {
   /// footer fading before the return spring receives the phase change.
   func fold(_ animation: Animation, edge: Animation? = nil, reduceMotion: Bool, contentFollowsFold: Bool = false, completion: @escaping () -> Void = {}) {
     foldPending = false
+    if isSettled { isSettled = false }
     if phase == .open, content > 0, !contentFollowsFold {
       withAnimation(Self.scaled(Motion.panelClose.animation(reduceMotion: false))) { content = 0 }
     }
@@ -241,6 +252,7 @@ final class ComposerMorph {
       return close(reduceMotion: reduceMotion)
     }
     generation += 1
+    isSettled = false
     withAnimation(Self.scaled(Motion.panelClose.animation(reduceMotion: false))) {
       foldPending = true
       content = 0
@@ -273,6 +285,7 @@ final class ComposerMorph {
     if phase == .armed { return reset() }
     guard phase == .open else { return }
     generation += 1
+    isSettled = false
     // Its pending fold's turn is dropped by the bump above: the flag goes too.
     foldPending = false
     phase = .closing
@@ -302,6 +315,7 @@ final class ComposerMorph {
   func reset() {
     generation += 1
     foldPending = false
+    if isSettled { isSettled = false }
     guard phase != .closed || bottomOpen || content != 0 || drag != 0 else { return }
     phase = .closed
     bottomOpen = false

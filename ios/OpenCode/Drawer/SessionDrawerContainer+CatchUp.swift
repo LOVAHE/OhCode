@@ -538,6 +538,7 @@ extension SessionDrawerViewController {
     }
     isCardMoving = true
     let target = drawerWidth
+    dimmingView.isHidden = false
     let animator = Motion.surface.propertyAnimator(reduceMotion: false)
     animator.addAnimations { [weak self] in
       guard let self else { return }
