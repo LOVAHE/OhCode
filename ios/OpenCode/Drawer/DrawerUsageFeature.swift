@@ -135,10 +135,22 @@ enum DrawerUsageText {
     fraction.formatted(.percent.precision(.fractionLength(0)))
   }
 
-  static func reset(_ date: Date?, now: Date) -> String? {
+  static func reset(_ date: Date?, now: Date, calendar: Calendar = .current) -> String? {
     guard let date else { return nil }
     guard date > now else { return "Resets soon" }
-    return "Resets \(date.formatted(.relative(presentation: .numeric, unitsStyle: .wide)))"
+    let seconds = max(60, date.timeIntervalSince(now).rounded(.up))
+    let left = Duration.seconds(seconds).formatted(
+      .units(allowed: [.days, .hours, .minutes], width: .narrow, maximumUnitCount: 2, fractionalPart: .hide)
+    )
+    let at: String
+    if calendar.isDate(date, inSameDayAs: now) {
+      at = date.formatted(date: .omitted, time: .shortened)
+    } else if date.timeIntervalSince(now) < 6 * 86_400 {
+      at = date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+    } else {
+      at = date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    }
+    return "Resets in \(left) · \(at)"
   }
 
   static func updated(_ date: Date) -> String {

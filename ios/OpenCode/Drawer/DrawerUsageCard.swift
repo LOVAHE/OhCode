@@ -45,18 +45,19 @@ private struct DrawerUsageCard: View {
   private static let estimatedHeight: CGFloat = 120
 
   var body: some View {
-    let now = Date()
     let usage = store.usage
     let height = contentHeight ?? Self.estimatedHeight
     VStack(alignment: .leading, spacing: 0) {
       header(hasUsage: usage != nil)
       ScrollView {
-        content(usage: usage, now: now)
-          .padding(.horizontal, 16)
-          .padding(.top, 4)
-          .padding(.bottom, 16)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { contentHeight = $0 }
+        TimelineView(.everyMinute) { context in
+          content(usage: usage, now: context.date)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { contentHeight = $0 }
       }
       .scrollBounceBehavior(.basedOnSize)
       .frame(idealHeight: height, maxHeight: height)
