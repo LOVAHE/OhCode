@@ -399,8 +399,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
   }
 
   private func todoPanelWidth(_ todo: TodoRoot, in proxy: GeometryProxy) -> (leading: CGFloat, width: CGFloat) {
-    let margin = max(todo.rows.minX, ComposerTunables.horizontalMargin.value)
-    return (margin, proxy.size.width - 2 * margin)
+    (todo.rows.minX, proxy.size.width - 2 * todo.rows.minX)
   }
 
   private func panelFrames(
@@ -490,6 +489,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
         items: todos, pill: todo.pill, trailingGap: todo.rows.maxX - todo.pill.maxX,
         morphs: section == .todo && store.showsTodoProgress, namespace: glassNamespace, transcript: transcript
       ) {
+        onToggle()
         section = .todo
         isPresented.toggle()
       }
