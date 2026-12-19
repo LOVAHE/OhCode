@@ -386,7 +386,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
         .hiddenUnderComposerPanel(isCovered)
       }
     }
-    .frame(width: proxy.size.width, height: proxy.size.height)
+    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
     .background { DrawnProbe { isDrawn = $0 } }
     }
   }
