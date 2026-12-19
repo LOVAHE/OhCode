@@ -468,8 +468,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
       .clipShape(shape)
       .glassEffect(.regular.interactive(), in: shape)
       .glassEffectID("background-work", in: glassNamespace)
-      // Arriving or leaving with the work, or under the todo list's panel,
-      // it materializes in place.
+      // Arriving or leaving with the work, it materializes in place.
       .glassEffectTransition(reducedMotion || !hasWork || section == .todo ? .materialize : .matchedGeometry)
       .padding(.vertical, BackgroundWorkMotion.capsuleInset)
       // Touches only: a VoiceOver shape here left the capsule unhittable
