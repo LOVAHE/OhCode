@@ -86,6 +86,7 @@ final class ConnectionScopeRenderer: NSObject, MTKViewDelegate, DotScopeMetalRen
   }
 
   func draw(in view: MTKView) {
+    PerfRecording.redraw("ConnectionScope", kind: "metal")
     guard let monitor, let grid = buffers.prepareGrid(in: view) else { return }
 
     let now = CACurrentMediaTime()

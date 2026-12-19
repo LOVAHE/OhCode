@@ -54,6 +54,7 @@ struct MarkLoadingView: View {
     let timing = MarkLoadingTiming(start: loadingSince)
     let paused = Self.isPaused(loadingSince: loadingSince, isHidden: isHidden, settled: settled, reducedMotion: isReduced)
     TimelineView(.animation(minimumInterval: AmbientRate.foreground.minimumInterval, paused: paused)) { context in
+      let _ = PerfRecording.redraw("MarkLoadingView.shimmer")
       let now = AnimationTimeScale.shared.referenceNow(at: context.date.timeIntervalSinceReferenceDate)
       let elapsed = loadingSince.map { now - $0 - timing.delay }
       Image(systemName: "bubble.left.and.bubble.right")

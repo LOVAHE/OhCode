@@ -2,9 +2,9 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
-/// Photos picked in the New Plus Menu (OC-354) fly into the composer: each
-/// leaves its tile in the sheet (or the strip a hold on + shows), shrinks and
-/// rounds on Kit's spring, and lands exactly on its attachment's thumbnail,
+/// Photos taken with the New Plus Menu's camera (OC-354) fly into the
+/// composer: each leaves the viewfinder, shrinks and rounds on Kit's
+/// spring, and lands exactly on its attachment's thumbnail,
 /// which shows in the same frame the flight goes. Purely visual: the
 /// attachments are the composer's as ever; a flight only hides one until it
 /// lands.
@@ -66,14 +66,12 @@ final class PhotoFlights {
     var radius: CGFloat
     var ring: CGFloat = 0
     var image: UIImage?
-    var isSheet = false
     /// One-off sources (like a captured camera photo) are retired once their
     /// flight lands or is cancelled.
     var isEphemeral = false
   }
 
   @ObservationIgnored private var sources: [String: Source] = [:]
-  @ObservationIgnored var sheetViewport: CGRect = .zero
   /// Each thumbnail's laid-out frame (window points), by attachment.
   @ObservationIgnored private var slots: [UUID: CGRect] = [:]
   /// Each reserved attachment's owning import batch.
@@ -116,7 +114,6 @@ final class PhotoFlights {
   static let slotSpacing: CGFloat = 8
 
   func hidesAttachment(_ id: UUID) -> Bool { hiddenAttachments.contains(id) }
-  func hidesPhoto(_ id: String) -> Bool { hiddenPhotos.contains(id) }
 
   // MARK: Reports from the views
 
@@ -265,8 +262,7 @@ final class PhotoFlights {
     var photosToHide = hiddenPhotos
     for pick in picks {
       guard let source = sources[pick.photo], source.frame.width > 0,
-            windowBounds.contains(source.frame),
-            !source.isSheet || sheetViewport.contains(source.frame) else {
+            windowBounds.contains(source.frame) else {
         if sources[pick.photo]?.isEphemeral == true {
           sources.removeValue(forKey: pick.photo)
         }

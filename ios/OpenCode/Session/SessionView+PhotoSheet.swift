@@ -40,9 +40,13 @@ final class PhotoSheetPresentation {
   var menuTakesBack = false
   var restingComposer: CGRect?
   var focusReturn: SessionFeature.State.TaskIdentity?
-  /// Opened with the keyboard up: the sheet takes the shape it has with the
-  /// keyboard down, drawn over the keys, which stay up underneath.
-  var coversKeys = false
+  var pickerGeneration = 0
+}
+
+private struct PhotoSheetContentKey: Hashable {
+  var isExpanded: Bool
+  var allowsVideos: Bool
+  var pickerGeneration: Int
 }
 
 extension SessionView {
@@ -83,46 +87,24 @@ extension SessionView {
     get { photoSheetPresentation.focusReturn }
     nonmutating set { photoSheetPresentation.focusReturn = newValue }
   }
-  var photoSheetCoversKeys: Bool {
-    get { photoSheetPresentation.coversKeys }
-    nonmutating set { photoSheetPresentation.coversKeys = newValue }
-  }
 
   // MARK: Photo sheet (New Plus Menu)
 
-  /// Photos as a sheet the menu's glass grows into (ChatGPT's), the same
-  /// shape with the keyboard up, over its keys: the newest photos, the camera
-  /// first, with Back and Add along its foot. The menu's rows blur out as its content blurs in.
+  /// Photos as a sheet the menu's glass grows into (ChatGPT's): Apple's
+  /// photo picker inline, with Back, the camera and Add along its foot. The
+  /// menu's rows blur out as its content blurs in. With the keyboard up it
+  /// rests on the keys, in the app's window: the picker runs out of process
+  /// and can't be drawn on the keys' own window.
   var photoSheetSurface: some View {
-    Group {
-      if photoSheetDrawsOnKeys {
-        // Drawn on the keys' window (`photoSheetKeyboardBand`); outside
-        // taps that reach the app still dismiss it.
-        Color.clear
-          .contentShape(.rect)
-          .onTapGesture { if photoSheet.isOpen { closePhotoSheet(restoresFocus: false) } }
-          .allowsHitTesting(photoSheet.isOpen)
-          .excludedFromDrawerPan(isEnabled: photoSheet.isOpen)
-          .accessibilityHidden(true)
-          .ignoresSafeArea()
-      } else {
-        photoSheetMorph(inKeyboardBand: false) { photoSheetContent }
-      }
-    }
+    photoSheetMorph(inKeyboardBand: false) { photoSheetContent }
     .photosPicker(
       isPresented: $showsAllPhotos,
-      selection: Binding(get: { allPhotosSelection }, set: receiveAllPhotos),
+      selection: Binding(get: { photoSelection.items }, set: receiveAllPhotos),
       maxSelectionCount: AttachmentPickerButton.maxPhotoSelection,
       selectionBehavior: .ordered,
       matching: store.supportsFileUploads ? .any(of: [.images, .videos]) : .images,
       photoLibrary: .shared()
     )
-#if !APP_STORE
-    // PhotoKit waits for a touch on + or the menu (`attachmentMenuOpened`), not the screen.
-    .onAppear { plusPhotos.useClient(playgroundPhotoLibrary) }
-#endif
-    .onDisappear { plusPhotos.stop() }
-    .onChange(of: store.supportsFileUploads, initial: true) { _, supports in plusPhotos.showsVideos(supports) }
     .onGeometryChange(for: CGSize.self) { $0.size } action: { oldSize, newSize in
       guard photoSheet.isOpening, oldSize != .zero, oldSize != newSize else { return }
       let compactTop = photoSheetCompactTop(composer: attachmentMenuAnchors.composer)
@@ -134,8 +116,6 @@ extension SessionView {
     .onChange(of: photoSheet.isShown) { _, shown in
       // Folded away: the menu's place is its own again.
       if !shown {
-        plusPhotos.clearPicks()
-        plusPhotos.resetClosingPicks()
         photoSheetKeepsMenu = false
         photoSheetMenuTakesBack = false
         photoSheetFoldsToComposer = false
@@ -150,64 +130,31 @@ extension SessionView {
 
   private var photoSheetContent: some View {
     PlusPhotoSheetContent(
-      library: plusPhotos,
-      flights: photoFlights,
+      selection: photoSelection,
+      allowsVideos: store.supportsFileUploads,
       camera: plusCamera,
       isExpanded: photoSheetDetent.isExpanded,
       onDrag: dragPhotoSheet,
       onDragEnded: { settlePhotoSheet(predicted: $0, velocity: $1) },
       onDragCancelled: { settlePhotoSheet(predicted: nil, velocity: 0) },
       onToggleExpand: togglePhotoSheetExpand,
-      onCamera: {
-        guard photoSheet.isOpen else { return }
-        withAnimation(Motion.panelOpen.animation(reduceMotion: reducedMotion)) {
-          plusCamera.expanded = true
-        }
-      },
       onDismiss: { closePhotoSheet(restoresFocus: false) }
     )
+    .id(photoSheetPresentation.pickerGeneration)
   }
 
-  /// Kit: “It doesn't hide the keyboard, it draws over the keyboard.” Opened
-  /// with the keyboard up, the sheet (and its camera) draws on the keys' own
-  /// window, over the keys, which stay up untouched.
-  var photoSheetDrawsOnKeys: Bool {
-    photoSheetCoversKeys && photoSheet.isShown
-  }
-
-  /// No menu, sheet, camera or recent-photo peek up: nothing in the + menu's
-  /// overlay is there to read.
+  /// No menu, sheet or camera up: nothing in the + menu's overlay is there to read.
   var plusMenuRests: Bool {
-    attachmentMenu == .closed && !photoSheet.isShown && !recentPeek.isShown && !plusCamera.expanded
+    attachmentMenu == .closed && !photoSheet.isShown && !plusCamera.expanded
   }
 
   /// The sheet's morph where the keyboard covers it: the same springs on the
   /// keyboard's own surface, for the menu's rows and glass that cross into
   /// the keys as the sheet grows out of the menu and folds back onto it
-  /// (Kit: “the menu is cut off and then it kind of appears”). Drawn over the
-  /// keys, it's the whole sheet there instead.
+  /// (Kit: “the menu is cut off and then it kind of appears”).
   var photoSheetKeyboardBand: some View {
-    KeyboardBandSurface(
-      isActive: attachmentMenu == .menu || photoSheet.isShown, drawsWhole: photoSheetDrawsOnKeys,
-      takesTouches: photoSheet.isOpen
-    ) {
-      if photoSheetDrawsOnKeys {
-        ZStack {
-          photoSheetMorph(inKeyboardBand: false) { photoSheetContent }
-            .allowsHitTesting(!plusCamera.expanded)
-            .accessibilityHidden(plusCamera.expanded)
-          PlusCameraSurface(presentation: plusCamera, sheet: photoSheet) { data in
-            captureCameraPhoto(data)
-          }
-        }
-      } else {
-        photoSheetMorph(inKeyboardBand: true) { EmptyView() }
-      }
-    }
-    // Something took the keyboard (Apple's picker): the sheet goes back to
-    // the app's window and rests on the keys if they return.
-    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-      if photoSheetCoversKeys { photoSheetCoversKeys = false }
+    KeyboardBandSurface(isActive: attachmentMenu == .menu || photoSheet.isShown, takesTouches: false) {
+      photoSheetMorph(inKeyboardBand: true) { EmptyView() }
     }
   }
 
@@ -223,40 +170,34 @@ extension SessionView {
       : (attachmentMenuAnchors.menu == .zero ? photoSheetSource : attachmentMenuAnchors.menu)
     let seed = tracksSource ? attachmentMenuAnchors.seed : .zero
     let column = attachmentMenuAnchors.composer
-    // Kit: “fill to the edge of the screen following the corner radius.”
-    // Over the keys it meets the screen's edges, its foot on the display's
-    // corners; with the keyboard down it keeps its inset.
-    let edgeToEdge = photoSheetCoversKeys
-    let window = scrollEdgeBridge.sendTransition.input?.window
-    let displayRadius = window.map {
-      DrawerCorner.displayRadius(
-        screen: $0.screen.bounds.size, hasHomeIndicator: $0.safeAreaInsets.bottom > 0, idiom: $0.traitCollection.userInterfaceIdiom
-      )
-    } ?? 0
     return ComposerMorphSurface(
       morph: photoSheet,
       source: menuSource,
       openedFrom: photoSheetSource == .zero ? nil : photoSheetSource,
       landsOn: photoSheetLandsOn,
       sourceRadius: AttachmentMenuMetrics.cornerRadius,
-      bottomRadius: edgeToEdge && displayRadius > 0 ? displayRadius : nil,
-      contentHasKeyboard: !photoSheetCoversKeys,
+      contentHasKeyboard: true,
       keyboardStaysAsItFolds: true,
       target: { screen, keyboardTop in
         let wide = screen.width > 600
         return ComposerMorphGeometry.sheet(
-          top: top, column: wide ? column : nil, screen: screen, keyboardTop: keyboardTop, ceiling: ceiling,
-          edgeToEdge: edgeToEdge && !wide
+          top: top, column: wide ? column : nil, screen: screen, keyboardTop: keyboardTop, ceiling: ceiling
         )
       },
-      contentKey: AnyHashable(photoSheetDetent.isExpanded),
+      contentKey: AnyHashable(PhotoSheetContentKey(
+        isExpanded: photoSheetDetent.isExpanded,
+        allowsVideos: store.supportsFileUploads,
+        pickerGeneration: photoSheetPresentation.pickerGeneration
+      )),
       traceName: band ? "photo-band" : "photo-sheet",
       foot: band ? nil : AnyView(PlusPhotoSheetFoot(
-        library: plusPhotos,
+        selection: photoSelection,
+        camera: plusCamera,
         isExpanded: photoSheetDetent.isExpanded,
         onBack: backFromPhotoSheet,
+        onCamera: openPlusCamera,
         onAllPhotos: openAllPhotos,
-        onAdd: { addLibraryPhotos(plusPhotos.takePicks()) }
+        onAdd: addPickedPhotos
       )),
       outgoing: photoSheetMenuRows,
       outgoingKey: AnyHashable(attachmentMenuItems),
@@ -277,49 +218,41 @@ extension SessionView {
 
   private func openAllPhotos() {
     guard photoSheet.isOpen else { return }
-    allPhotosSeedIDs = Set(plusPhotos.picks)
-    allPhotosSelection = plusPhotos.picks.map { PhotosPickerItem(itemIdentifier: $0) }
     showsAllPhotos = true
   }
 
-  /// Ordered selection publishes on Add, not on every tap. The sheet stays
-  /// underneath Apple's modal, so Cancel/interactive dismissal preserves it.
+  /// Ordered selection publishes on Add, not on every tap: the whole
+  /// selection, which the composer then follows (`syncPickedPhotos`). The
+  /// sheet stays underneath Apple's modal, so Cancel/interactive dismissal
+  /// preserves it.
   private func receiveAllPhotos(_ items: [PhotosPickerItem]) {
-    allPhotosSelection = items
+    photoSelection.items = items
+    photoSheetPresentation.pickerGeneration += 1
     guard !items.isEmpty, photoSheet.isOpen else { return }
     showsAllPhotos = false
-    let library = plusPhotos
-    let seeds = allPhotosSeedIDs
-    // Preselected identifiers have no representation. Load those through
-    // PhotoKit; newly granted picker items must use their transferable so
-    // limited-library access never blocks a user-authorized selection.
-    func seed(_ item: PhotosPickerItem) -> String? {
-      guard let id = item.itemIdentifier, seeds.contains(id), item.supportedContentTypes.isEmpty else { return nil }
-      return id
-    }
-    let isVideo = { (item: PhotosPickerItem) in
-      seed(item).map(library.isVideo) ?? InlinePhotoSelection.isVideo(item)
-    }
-    let sources: [ComposerImageSource] = items.filter { !isVideo($0) }.map { item in
-      if let id = seed(item) {
-        return .loader({ await library.imageData(id) }, attachmentID: UUID())
-      }
-      return .photosPickerItem(item, attachmentID: UUID())
-    }
-    let videos: [ComposerFileSource] = items.filter(isVideo).map { item in
-      seed(item).map { library.videoSource($0) } ?? .photosPickerItem(item, id: UUID())
-    }
     closePhotoSheet()
-    if !sources.isEmpty { startImageImport(sources) }
-    if !videos.isEmpty { startFileImport(videos) }
-    allPhotosSelection = []
-    allPhotosSeedIDs = []
+  }
+
+  /// Add: the picked photos are already in the composer, so the sheet goes,
+  /// handing the keyboard back if it was up.
+  func addPickedPhotos() {
+    guard photoSheet.isOpen else { return }
+    attachmentMenuPress.addPressed()
+    closePhotoSheet()
+  }
+
+  private func openPlusCamera() {
+    guard photoSheet.isOpen else { return }
+    if scrollEdgeBridge.sendTransition.input?.isFirstResponder == true { dismissComposerKeyboard() }
+    withAnimation(Motion.panelOpen.animation(reduceMotion: reducedMotion)) {
+      plusCamera.expanded = true
+    }
   }
 
   /// The sheet's resting top: the composer's (`composerSheetTop`), or
   /// higher for `pickers.photos.height`, never above the header.
   func photoSheetCompactTop(composer: CGRect) -> CGFloat {
-    let base = photoSheetCoversKeys ? keyboardDownSheetTop(composer: composer) : composerSheetTop(composer: composer)
+    let base = composerSheetTop(composer: composer)
     let share = PickerTunables.photoHeight.value
     guard share > 0, let window = scrollEdgeBridge.sendTransition.input?.window else { return base }
     let ceiling = headerHeight + ModelPickerTunables.headerGap.value
@@ -338,17 +271,6 @@ extension SessionView {
     let lift = software ? keyboard - (window?.safeAreaInsets.bottom ?? 0) : minLift
     let bar = messageFieldFocused ? max(keyboard - (window?.safeAreaInsets.bottom ?? 0), 0) : 0
     return composer.minY - max(lift - bar, 0)
-  }
-
-  /// Where `composerSheetTop` puts it with the keyboard down, for a sheet over
-  /// the keys: the composer as it rests at the bottom, lifted the same.
-  private func keyboardDownSheetTop(composer: CGRect) -> CGFloat {
-    let keyboard = DockedKeyboard.frameInScreen?.height ?? 0
-    let safeBottom = scrollEdgeBridge.sendTransition.input?.window?.safeAreaInsets.bottom ?? 0
-    let gap = ComposerTunables.keyboardGap.value - ComposerTunables.restingBottomGap(windowBottom: composerSafeBottom ?? safeBottom)
-    let resting = composer.offsetBy(dx: 0, dy: max(keyboard - safeBottom + gap, 0))
-    let lift = max(ComposerMorphTunables.leastLift.value, ModelPickerTunables.mediumMax.value - max(resting.height, 56))
-    return resting.minY - lift
   }
 
   private var photoSheetMenuRows: AnyView {
@@ -379,16 +301,10 @@ extension SessionView {
   func openPhotoSheet() {
     let menu = attachmentMenuAnchors.menu
     guard menu != .zero else { return }
-    plusPhotos.resetClosingPicks()
     photoSheetMenuTakesBack = false
     photoFlights.cancelAll()
     let composer = attachmentMenuAnchors.composer
     let hadKeyboard = messageFieldFocused || attachmentMenuRestoresFocus || scrollEdgeBridge.sendTransition.input?.isFirstResponder == true
-    if !photoSheet.isOpening {
-      let window = scrollEdgeBridge.sendTransition.input?.window
-      photoSheetCoversKeys = hadKeyboard && (DockedKeyboard.frameInScreen?.height ?? 0) > 120
-        && KeyboardBandSurface<EmptyView>.canDrawWhole(on: window?.screen)
-    }
     let compactTop = photoSheetCompactTop(composer: composer)
     let ceiling = headerHeight + ModelPickerTunables.headerGap.value
     var still = Transaction()
@@ -402,8 +318,8 @@ extension SessionView {
     }
     photoFocusReturn = nil
     photoSheetRestoresFocus = hadKeyboard
-    // Where the composer rests with the keyboard up: photos added from the
-    // sheet fly to their places in it as the keyboard comes back.
+    // Where the composer rests with the keyboard up: a photo taken with the
+    // sheet's camera flies to its place in it as the keyboard comes back.
     photoSheetRestingComposer = hadKeyboard && scrollEdgeBridge.composerFrame != .zero ? scrollEdgeBridge.composerFrame : nil
     // The menu itself doesn't give the keyboard back: the sheet does.
     attachmentMenuRestoresFocus = false
@@ -411,8 +327,8 @@ extension SessionView {
     ComposerMorphTrace.begin("photo-sheet", phase: "open")
     #endif
     // The keyboard stays up (Kit: “When the keyboard is up and you open the
-    // photo picker, it puts the keyboard down. Why would it do that?”),
-    // under the sheet, or the sheet rests on it where the keys can't fade.
+    // photo picker, it puts the keyboard down. Why would it do that?”), and
+    // the sheet rests on it.
     let openAnimation = Motion.panelOpen.animation(reduceMotion: reducedMotion)
     photoSheet.armThenOpen(
       openAnimation,
@@ -485,7 +401,6 @@ extension SessionView {
     #if DEBUG
     ComposerMorphTrace.begin("photo-sheet", phase: "close")
     #endif
-    plusPhotos.setAsidePicks()
     let restores = photoSheetRestoresFocus
     photoFocusReturn = restores ? store.taskIdentity : nil
     photoSheetRestoresFocus = false
@@ -537,7 +452,7 @@ extension SessionView {
 
   /// Dismisses the sheet and the menu (Add, the ×, a tap outside, or dragging
   /// down): the sheet scales into the + and fades, keeping its content sharp.
-  func closePhotoSheet(restoresFocus: Bool = true, velocity: CGFloat = 0, keepsSelection: Bool = false, completion: @escaping () -> Void = {}) {
+  func closePhotoSheet(restoresFocus: Bool = true, velocity: CGFloat = 0, completion: @escaping () -> Void = {}) {
     guard photoSheet.isOpening else { return }
     #if DEBUG
     ComposerMorphTrace.begin("photo-sheet", phase: "close")
@@ -559,7 +474,6 @@ extension SessionView {
       to: attachmentMenuAnchors.seed.minY
     )
     attachmentMenuRestoresFocus = false
-    if !keepsSelection { plusPhotos.clearPicks() }
     var still = Transaction()
     still.disablesAnimations = true
     withTransaction(still) {
@@ -594,7 +508,6 @@ extension SessionView {
   func foldPhotoSheet() {
     photoFocusReturn = nil
     photoSheetRestoresFocus = false
-    plusPhotos.clearPicks()
     var still = Transaction()
     still.disablesAnimations = true
     withTransaction(still) {
@@ -612,24 +525,17 @@ extension SessionView {
   func resetPhotoSheet() {
     photoFocusReturn = nil
     showsAllPhotos = false
-    allPhotosSelection = []
-    allPhotosSeedIDs = []
     var still = Transaction()
     still.disablesAnimations = true
     withTransaction(still) {
       photoSheet.reset()
       photoSheetDetent = PlusPhotoSheetDetent()
       photoSheetFoldsToComposer = false
-      photoSheetCoversKeys = false
       plusCamera.expanded = false
-      recentPeek.hide()
     }
     photoFlights.cancelAll()
     photoSheetRestoresFocus = false
     photoSheetKeepsMenu = false
-    plusPhotos.clearPicks()
-    plusPhotos.resetClosingPicks()
-    plusPhotos.resetSavedScrollPosition()
   }
 
   /// The hidden composer can reject the first responder handoff during the
@@ -666,14 +572,6 @@ extension SessionView {
       messageFieldFocused = true
     }
     return true
-  }
-
-  /// A hold on +: the newest photos over the composer, if the library is
-  /// readable and the menu isn't up.
-  func showRecentPhotos() -> Bool {
-    guard attachmentMenu == .closed, plusPhotos.canRead, !plusPhotos.photos.isEmpty else { return false }
-    recentPeek.show(plusPhotos.photos.map(\.id), above: attachmentMenuAnchors.composer)
-    return recentPeek.isShown
   }
 
   func captureCameraPhoto(_ data: Data, in containerFrame: CGRect? = nil) {
@@ -744,55 +642,6 @@ extension SessionView {
       ?? windows.first { !$0.isHidden && $0.windowLevel == .normal }
   }
 
-  /// Photos from the library, attached as images. Each flies from its tile
-  /// into its thumbnail as the sheet folds away (a cross-fade under Reduce
-  /// Motion); its attachment's ID is chosen now so the flight knows it.
-  /// Videos upload their movie and land as file chips, as All Photos's do.
-  func addLibraryPhotos(_ ids: [String]) {
-    let batchID = UUID()
-    let library = plusPhotos
-    let all = Array(ids.prefix(AttachmentPickerButton.maxPhotoSelection)).map { (photo: $0, attachment: UUID()) }
-    let imports = library.imports(for: all)
-    let picks = all.filter { !library.isVideo($0.photo) }
-    let flies = !reducedMotion && !picks.isEmpty
-    let rest = photoSheet.isOpening && photoSheetRestoresFocus ? photoSheetRestingComposer : nil
-    let arrival: Animation = flies ? PhotoFlightTunables.rowAnimation : Motion.layout.animation(reduceMotion: reducedMotion)
-    if !imports.videos.isEmpty { startFileImport(imports.videos) }
-    guard !picks.isEmpty else {
-      if photoSheet.isOpening { closePhotoSheet() }
-      return
-    }
-    imageImporter.cancel()
-    // Responder acquisition synchronously lays out SwiftUI. Complete it before
-    // changing attachment membership, otherwise UIKit consumes the row's new
-    // height while its insertion transaction is still waiting to commit.
-    if photoSheet.isOpening { closePhotoSheet() }
-    // Reserve the 76×76 attachment slots on Frame 0 so the composer grows
-    // immediately with the folding sheet instead of exploding upward after
-    // async JPEG encoding finishes. A row that isn't showing yet mounts
-    // collapsed and opens on the next frame, so its spring starts on a
-    // drawn frame rather than inside the stall the mount causes.
-    let holdsRow = flies && store.pendingAttachments.isEmpty && store.pendingFiles.isEmpty
-      && photoFlights.reservedAttachments.isEmpty
-    withAnimation(arrival) {
-      photoFlights.reserve(picks.map(\.attachment), batch: batchID, holdingRow: holdsRow)
-    }
-    photoFlights.revealHeldRow(arrival)
-    if flies {
-      photoFlights.anchor = scrollEdgeBridge.sendTransition.input
-      // From the sheet with the keyboard coming back: to where the
-      // composer will rest, not where it waits under the sheet.
-      photoFlights.launch(picks, batch: batchID, restingComposer: rest)
-      #if DEBUG
-      PhotoReturnTrace.mark("flights-started")
-      #endif
-    }
-    // The overlay is above the keyboard: there is no need to wait for the
-    // photos to clear it. Start the fold and focus handoff with the flights,
-    // rather than interrupting their travel with a delayed keyboard stall.
-    startImageImport(imports.images, batch: batchID, arrival: arrival, quiet: true)
-  }
-
   func pasteAttachments(_ providers: [NSItemProvider]) {
     attachmentMenuRestoresFocus = true
     startImageImport(providers.map(ComposerImageSource.itemProvider))
@@ -803,18 +652,19 @@ extension SessionView {
   /// videos as uploads. Deselecting removes the attachment.
   func syncPickedPhotos() {
     let change = photoSelection.reconcile()
+    let landed = composerAttachmentIDs
     change.removed.forEach(removeComposerAttachment)
-    guard !change.added.isEmpty else { return }
-    attachmentMenuRestoresFocus = true
     for video in change.added where video.isVideo {
       startFileImport([.photosPickerItem(video.item, id: video.id)], onFailed: {
         photoSelection.drop([video.id])
       })
     }
-    guard change.added.contains(where: { !$0.isVideo }) else { return }
+    let droppedLoading = imageImporter.isLoading && change.removed.contains { !landed.contains($0) }
+    guard droppedLoading || change.added.contains(where: { !$0.isVideo }) else { return }
     // One import at a time: restart it with every selected image still loading.
     let present = composerAttachmentIDs
     let images = photoSelection.selectedImages.filter { !present.contains($0.id) }
+    guard !images.isEmpty else { return imageImporter.cancel() }
     startImageImport(images.map { .photosPickerItem($0.item, attachmentID: $0.id) })
   }
 

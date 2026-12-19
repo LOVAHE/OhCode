@@ -115,6 +115,7 @@ struct VoiceCallReplayView: View {
 
   private var timeline: some View {
     TimelineView(.animation(minimumInterval: AmbientRate.foreground.minimumInterval, paused: !playing)) { context in
+      let _ = PerfRecording.redraw("VoiceCallLog.waveform")
       let now = currentTime(at: context.date)
       HStack(spacing: 0) {
         VStack(alignment: .leading, spacing: 0) {
@@ -185,6 +186,7 @@ struct VoiceCallReplayView: View {
 
   private var controls: some View {
     TimelineView(.animation(minimumInterval: 0.25, paused: !playing)) { context in
+      let _ = PerfRecording.redraw("VoiceCallLog.progress")
       let now = currentTime(at: context.date)
       HStack(spacing: 12) {
         Button {
@@ -259,6 +261,7 @@ struct VoiceCallReplayView: View {
 
   private var events: some View {
     TimelineView(.animation(minimumInterval: 0.25, paused: !playing)) { context in
+      let _ = PerfRecording.redraw("VoiceCallLog.events")
       let now = currentTime(at: context.date)
       let shown = allEvents.filter { $0.t <= now }
       ScrollViewReader { proxy in

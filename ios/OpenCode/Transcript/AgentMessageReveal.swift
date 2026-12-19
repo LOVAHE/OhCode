@@ -167,6 +167,7 @@ struct AgentMessageRevealClock<Content: View>: View {
     let ends = arrival.map { $0 + AgentMessageReveal.duration * scale }
     let active = ends.map { AnimationTimeScale.shared.referenceNow() < $0 } ?? false
     TimelineView(.animation(paused: !active)) { context in
+      let _ = PerfRecording.redraw("AgentMessageReveal")
       let now = AnimationTimeScale.shared.referenceNow(at: context.date.timeIntervalSinceReferenceDate)
       content(active ? AgentMessageReveal.frame(
         at: (now - (arrival ?? 0)) / scale, reduceMotion: reduceMotion

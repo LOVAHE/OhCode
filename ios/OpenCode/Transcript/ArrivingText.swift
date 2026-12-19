@@ -447,6 +447,7 @@ private struct StreamSweepOverlay<Styled: View>: View {
     // between chunks so they popped in whole. It only exists while a chunk
     // arrives (under a second).
     TimelineView(.animation(minimumInterval: 1.0 / 60)) { context in
+      let _ = PerfRecording.redraw("ArrivingText.sweep")
       let now = AnimationTimeScale.shared.referenceNow(at: context.date.timeIntervalSinceReferenceDate)
       styled(text).textRenderer(StreamSweepRenderer(
         progress: chunks.map { min(1, max(0, (now - $0.time) / max(0.01, $0.duration))) },

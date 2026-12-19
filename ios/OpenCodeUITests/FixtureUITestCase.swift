@@ -201,9 +201,9 @@ class FixtureUITestCase: XCTestCase {
 
   // MARK: Attachments
 
-  /// The system photo picker shown inline in the attachment card. It runs
+  /// The system photo picker shown inline in the photo sheet. It runs
   /// out of process, but XCUITest reaches its grid through accessibility.
-  var inlinePhotoPicker: XCUIElement { app.otherElements["inline-photo-picker"] }
+  var inlinePhotoPicker: XCUIElement { app.descendants(matching: .any)["plus-photo-grid"] }
 
   /// One grid cell, newest first, for its label and selection state. The
   /// remote grid reports unreliable cell frames: tap with `tapPickerItem`.
@@ -216,15 +216,36 @@ class FixtureUITestCase: XCTestCase {
     inlinePhotoPicker.images.matching(NSPredicate(format: "selected == true")).count
   }
 
-  /// + → Photos. The menu morphs into the picker card.
+  /// + → Photos. The menu morphs into the photo sheet.
   func openInlinePhotoPicker(file: StaticString = #filePath, line: UInt = #line) {
     tap(app.buttons["Add attachment"], file: file, line: line)
     tap(app.buttons["Photos"], file: file, line: line)
     XCTAssertTrue(inlinePhotoPicker.waitForExistence(timeout: 5), file: file, line: line)
     XCTAssertTrue(pickerItem(1).waitForExistence(timeout: 10), "The simulator must contain sample photos", file: file, line: line)
-    // The picker explains limited access once per install, over its grid.
     let notice = inlinePhotoPicker.buttons["OK"]
     if notice.waitForExistence(timeout: 1) { notice.tap() }
+  }
+
+  func attachCameraPhotos(_ count: Int = 1, file: StaticString = #filePath, line: UInt = #line) async throws {
+    let menu = app.descendants(matching: .any)["attachment-menu"]
+    let camera = app.buttons["plus-photo-camera"]
+    let shutter = app.buttons["Take photo"]
+    let removes = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'remove-pending-attachment-'"))
+    let before = removes.count
+    for shot in 0..<count {
+      if shot > 0 { try await waitUntil(timeout: 10) { removes.count >= before + shot } }
+      tap(app.buttons["attachment-menu-button"], file: file, line: line)
+      XCTAssertTrue(menu.waitForExistence(timeout: 5), file: file, line: line)
+      try await waitUntilStill([menu], file: file, line: line)
+      tap(app.buttons["Photos"], file: file, line: line)
+      XCTAssertTrue(camera.waitForExistence(timeout: 5), file: file, line: line)
+      try await waitUntilStill([camera], file: file, line: line)
+      tap(camera, file: file, line: line)
+      XCTAssertTrue(shutter.waitForExistence(timeout: 5), file: file, line: line)
+      try await waitUntil(timeout: 5) { shutter.isEnabled }
+      tap(shutter, file: file, line: line)
+      try await waitUntil(timeout: 5) { !camera.exists && !shutter.exists }
+    }
   }
 
   /// Taps a cell of the picker's default three-column grid, scrolled to
@@ -311,7 +332,7 @@ class FixtureUITestCase: XCTestCase {
     let input = element.elementType == .textView && element.label == "Message"
     let model = element.elementType == .button && element.label == "Choose model"
     guard input || model, !menu.exists,
-          !app.buttons["plus-photo-all-photos"].exists, !app.descendants(matching: .any)["model-list"].exists
+          !app.descendants(matching: .any)["plus-photo-grid"].exists, !app.descendants(matching: .any)["model-list"].exists
     else { return false }
     let keyboard = app.keyboards.firstMatch
     return !keyboard.exists || !keyboard.frame.intersects(element.frame)

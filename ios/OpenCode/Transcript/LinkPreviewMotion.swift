@@ -86,6 +86,7 @@ private struct LinkPreviewMaterialisation: View {
 
   var body: some View {
     TimelineView(.animation(paused: finished)) { _ in
+      let _ = PerfRecording.redraw("LinkPreviewMotion")
       let p = change.progress
       LinkPreviewEntry(preview: change.preview, change: change, progress: p)
         .onChange(of: p >= 1, initial: true) { _, done in finished = done }

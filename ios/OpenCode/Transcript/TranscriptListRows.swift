@@ -401,6 +401,7 @@ struct TranscriptEmptyView: View {
       // Never paused on `scenePhase`: transcript rows are `UIHostingConfiguration`
       // cells where `scenePhase` reads `.background`.
       TimelineView(.animation(paused: !isMoving)) { context in
+        let _ = PerfRecording.redraw("TranscriptListRows.motion")
         let now = AnimationTimeScale.shared.referenceNow(at: context.date.timeIntervalSinceReferenceDate)
         let currentMotion = hasInitialized
           ? motion

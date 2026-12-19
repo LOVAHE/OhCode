@@ -136,6 +136,7 @@ struct FloatingCallTranscript: View {
     Color.clear
       .overlay(alignment: .bottom) {
         TimelineView(.animation(paused: isPaused)) { context in
+          let _ = PerfRecording.redraw("FloatingCallStage")
           // A paused timeline's date is stale; settled drawing needs the real time.
           let now = isPaused ? Date.timeIntervalSinceReferenceDate : context.date.timeIntervalSinceReferenceDate
           column(now: now)

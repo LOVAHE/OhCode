@@ -26,9 +26,7 @@ nonisolated enum PhotoPillTunables {
 /// fire, the dismissal first, so Add found no picks (phone, Oct 21).
 struct PlusPhotoPillControl: View {
   let count: Int
-  let isLimited: Bool
   let onAllPhotos: () -> Void
-  let onSelectMore: () -> Void
   let onAdd: () -> Void
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -38,8 +36,7 @@ struct PlusPhotoPillControl: View {
     let metrics = PhotoPillMetrics(category: UIContentSizeCategory(dynamicTypeSize))
     let padding = PlusMenuTunables.allPhotosPadding.value
     let action = { count > 0 ? onAdd() : onAllPhotos() }
-    PlusPhotoPillUIKit(count: count, isLimited: isLimited, onAllPhotos: onAllPhotos,
-                       onSelectMore: onSelectMore, onTap: action)
+    PlusPhotoPillUIKit(count: count, onAllPhotos: onAllPhotos, onTap: action)
       .contentShape(PhotoPillHitRect(width: metrics.pillWidth(for: count, padding: padding, scale: displayScale),
                                      height: PlusPhotoSheetFoot.height))
       .onTapGesture(perform: action)
@@ -105,9 +102,7 @@ struct PhotoPillMetrics {
 
 struct PlusPhotoPillUIKit: UIViewRepresentable {
   let count: Int
-  let isLimited: Bool
   let onAllPhotos: () -> Void
-  let onSelectMore: () -> Void
   let onTap: () -> Void
 
   func makeUIView(context: Context) -> PhotoPillView {
@@ -118,15 +113,9 @@ struct PlusPhotoPillUIKit: UIViewRepresentable {
 
   func updateUIView(_ view: PhotoPillView, context: Context) {
     view.onTap = onTap
-    view.menuItems = { [count, isLimited, onAllPhotos, onSelectMore] in
-      var items: [UIMenuElement] = []
-      if count > 0 {
-        items.append(UIAction(title: "All Photos", image: UIImage(systemName: "photo.on.rectangle")) { _ in onAllPhotos() })
-      }
-      if isLimited {
-        items.append(UIAction(title: "Select More Photos…", image: UIImage(systemName: "photo.badge.plus")) { _ in onSelectMore() })
-      }
-      return items
+    view.menuItems = { [count, onAllPhotos] in
+      guard count > 0 else { return [] }
+      return [UIAction(title: "All Photos", image: UIImage(systemName: "photo.on.rectangle")) { _ in onAllPhotos() }]
     }
     view.padding = PlusMenuTunables.allPhotosPadding.value
     view.setCount(count, animated: view.window != nil)

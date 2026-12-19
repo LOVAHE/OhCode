@@ -478,6 +478,8 @@ struct AppFeature {
   var body: some Reducer<State, Action> {
     Reduce { state, action in
       let reduce = bodyCache.reduce ?? bodyCache.install { builtBody }
+      guard let perfStart = PerfRecording.begin() else { return reduce(&state, action) }
+      defer { PerfRecording.action(action, start: perfStart) }
       return reduce(&state, action)
     }
   }

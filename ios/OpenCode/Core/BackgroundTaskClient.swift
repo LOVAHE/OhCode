@@ -27,8 +27,11 @@ nonisolated extension DependencyValues {
 @MainActor
 final class BackgroundTaskAssertion {
   private var id = UIBackgroundTaskIdentifier.invalid
+  private let name: String
+  private let perfStart = PerfRecording.begin()
 
   init(name: String) {
+    self.name = name
     id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
       MainActor.assumeIsolated { self?.end() }
     }
@@ -38,5 +41,6 @@ final class BackgroundTaskAssertion {
     guard id != .invalid else { return }
     UIApplication.shared.endBackgroundTask(id)
     id = .invalid
+    if let perfStart { PerfRecording.backgroundTaskEnded(name, began: perfStart) }
   }
 }

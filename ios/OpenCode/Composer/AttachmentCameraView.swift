@@ -45,7 +45,7 @@ struct AttachmentCameraView: View {
       }
 
       #if DEBUG || PERF
-      if isEmbeddedInSheet, PhotoLibraryClient.isLabFixture {
+      if isEmbeddedInSheet, LabPhotoFixture.isEnabled {
         LinearGradient(
           colors: [Color(red: 0.24, green: 0.30, blue: 0.38), Color(red: 0.09, green: 0.11, blue: 0.14)],
           startPoint: .topLeading,
@@ -124,7 +124,7 @@ struct AttachmentCameraView: View {
 
   private func updateActivity() {
     #if DEBUG || PERF
-    let labFixture = isEmbeddedInSheet && PhotoLibraryClient.isLabFixture
+    let labFixture = isEmbeddedInSheet && LabPhotoFixture.isEnabled
     camera.usesLabFixture = labFixture
     #else
     let labFixture = false
@@ -473,7 +473,7 @@ final class AttachmentCameraState {
     guard canCapture, let generation else { return }
     #if DEBUG || PERF
     if usesLabFixture {
-      guard let data = PhotoLibraryClient.renderLabCameraCapture() else { return }
+      guard let data = LabPhotoFixture.cameraCapture() else { return }
       onCapture?(data)
       return
     }

@@ -127,6 +127,7 @@ struct InlineRowPulse: ViewModifier {
     if isActive, !reduceMotion {
       let paused = timelineGate?.isPaused == true
       TimelineView(.animation(minimumInterval: AmbientRate.foreground.minimumInterval, paused: paused)) { context in
+        let _ = PerfRecording.redraw("TranscriptEntryView.pulse")
         content.opacity(0.45 + 0.55 * Self.level(at: context.date))
       }
       .id(idleRevision)

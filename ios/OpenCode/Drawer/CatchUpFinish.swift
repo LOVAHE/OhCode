@@ -256,6 +256,7 @@ struct DrawerCatchUpFinishedLabel: View {
   var body: some View {
     let timeline = CatchUpFinishTimeline.current(reducedMotion: reducedMotion)
     TimelineView(.animation(paused: start == nil || isSettled)) { context in
+      let _ = PerfRecording.redraw("CatchUpFinish")
       let elapsed = start.map { CatchUpFinishTimeline.elapsed(since: $0, at: context.date) } ?? 0
       label(timeline.frame(at: elapsed - timeline.landDelay), timeline: timeline)
     }

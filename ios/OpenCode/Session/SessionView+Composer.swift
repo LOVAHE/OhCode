@@ -26,7 +26,6 @@ extension SessionView {
     let horizontalMargin = onCatchUpOpen == nil ? ComposerTunables.horizontalMargin.value : CatchUpMetrics.composerClearance.left
     return VStack(spacing: pillGap) {
       composerPills
-        .composerPillRowsAnchor()
         .hiddenUnderComposerPanel(composerPanelCovers)
       if let error = store.settledRequestLoadError {
         ComposerBanner(
@@ -166,7 +165,6 @@ extension SessionView {
     attachmentMenu: AttachmentMenuPhase = .closed,
     attachmentMenuTouching: Bool = false,
     photoSheetShown: Bool = false,
-    recentPeekShown: Bool = false,
     plusCameraExpanded: Bool = false,
     showsBackgroundWork: Bool = false,
     autocompleteShown: Bool = false,
@@ -176,7 +174,7 @@ extension SessionView {
     controlFrames: [CGRect] = []
   ) -> Bool {
     let covered = dictationHold != nil || attachmentMenu != .closed || attachmentMenuTouching
-      || photoSheetShown || recentPeekShown || plusCameraExpanded
+      || photoSheetShown || plusCameraExpanded
       || showsBackgroundWork || autocompleteShown
       || requestPanelTracking
     guard !covered else { return true }
@@ -194,7 +192,6 @@ extension SessionView {
       attachmentMenu: attachmentMenu,
       attachmentMenuTouching: attachmentMenuPress.isTouching,
       photoSheetShown: photoSheet.isShown,
-      recentPeekShown: recentPeek.isShown,
       plusCameraExpanded: plusCamera.expanded,
       showsBackgroundWork: showsBackgroundWork && backgroundWorkSection == .work,
       autocompleteShown: autocompleteController.isShown,
@@ -217,42 +214,41 @@ extension SessionView {
 
   /// The pill rows' layout and where Jump to latest stands: `ComposerPillRows`.
   @ViewBuilder private var composerPillStack: some View {
-    let hasActivity = store.hasBackgroundWork
+    let hasWork = store.hasBackgroundWork
     let hasQueued = !queuedMessages.isEmpty
     let hasTodo = store.showsTodoProgress
     let callStatus = callCapsuleStatus
-    if hasActivity || hasQueued || hasTodo || callStatus != nil {
+    if hasWork || hasQueued || hasTodo || callStatus != nil {
       ComposerPillRows(
-        hasActivity: hasActivity,
+        hasActivity: hasWork || hasTodo,
         hasCall: callStatus != nil,
-        hasQueued: hasQueued || hasTodo,
-        activity: { backgroundActivity },
-        activityProbe: { BackgroundWorkCapsuleSpace(
-          agents: store.activeSubagents.count, shells: store.backgroundShells.count, scripts: store.backgroundScripts.count
-        ) },
+        hasQueued: hasQueued,
+        activity: {
+          HStack(spacing: 8) {
+            if hasWork { backgroundActivity }
+            if hasTodo { todoActivity }
+          }
+        },
+        activityProbe: {
+          HStack(spacing: 8) {
+            if hasWork {
+              BackgroundWorkCapsuleSpace(
+                agents: store.activeSubagents.count, shells: store.backgroundShells.count, scripts: store.backgroundScripts.count
+              )
+            }
+            if hasTodo { BackgroundWorkCapsuleSpace(content: .todoProgress(store.todoProgress)) }
+          }
+        },
         call: {
           if let callStatus {
             VoiceCallStatusCapsule(status: callStatus) { callStore?.send($0.action) }
             .motionMicroTransition()
           }
         },
-        queued: {
-          HStack(spacing: 8) {
-            if hasTodo { todoActivity }
-            if hasQueued { queuedActivity }
-          }
-        },
+        queued: { queuedActivity },
         queuedProbe: {
-          HStack(spacing: 8) {
-            if hasTodo {
-              ComposerPillLabel(title: todoPillTitle, rolls: true) { Image(systemName: "checklist") }
-                .environment(\.isRollingNumberSizingOnly, true)
-            }
-            if hasQueued {
-              ComposerPillLabel(title: "\(queuedMessages.count) queued", rolls: true) { Image(systemName: "text.bubble") }
-                .environment(\.isRollingNumberSizingOnly, true)
-            }
-          }
+          ComposerPillLabel(title: "\(queuedMessages.count) queued", rolls: true) { Image(systemName: "text.bubble") }
+            .environment(\.isRollingNumberSizingOnly, true)
         },
         rowJump: { jumpToLatestButton(isShown: showsPillJump, collapsesSlot: $0) },
         floatingJump: {
@@ -269,9 +265,9 @@ extension SessionView {
       .passesDragsToTranscript(scrollEdgeBridge, isEnabled: isShown)
   }
 
-  /// The capsule's place in the pill row. The capsule itself, its glass,
-  /// tap and accessibility, is drawn by `backgroundWork` above, in the glass
-  /// container it morphs into the panel in.
+  /// The work capsule's place in the pill row. The capsule itself, its
+  /// glass, tap and accessibility, is drawn by `backgroundWork` above, in the
+  /// glass container it morphs into the panel in.
   private var backgroundActivity: some View {
     BackgroundWorkCapsuleSpace(
       agents: store.activeSubagents.count, shells: store.backgroundShells.count, scripts: store.backgroundScripts.count
@@ -336,7 +332,7 @@ extension SessionView {
   /// Earlier sends still on their way never disable it: the outbox delivers
   /// them in order.
   var canSend: Bool {
-    store.hasPromptContent && !store.pendingFiles.contains(where: \.isFailed)
+    store.hasPromptContent && !store.hasFailedUploads
   }
 
   var wantsLocationAttachment: Bool {

@@ -488,18 +488,17 @@ final class MotionXRay {
       currentStepLabel = "3. Pick Photo #\(index + 1)"
       noteEvent(
         kind: "command", name: "pickPhoto(\(index))",
-        detail: "Toggles selection on lab-photo-\(index) in PlusPhotoLibrary",
-        tunables: ["composer.plus.tilePressScale"]
+        detail: "Attaches drawn lab photo #\(index + 1) as a picker pick would (LabPhotoFixture)",
+        tunables: []
       )
     case .commitPickedPhotos:
-      currentStepLabel = "4. Tap Add → Fold to Composer + Fly Photos"
+      currentStepLabel = "4. Tap Add → Fold to Composer"
       noteEvent(
         kind: "command", name: "commitPickedPhotos",
-        detail: "Reserves 76×76 composer slots, sets photoSheetFoldsToComposer=true (swapping outgoing to fake stand-in composer), folds sheet, and launches PhotoFlights",
+        detail: "Sets photoSheetFoldsToComposer=true (swapping outgoing to fake stand-in composer) and folds the sheet; the picked photos are already attached",
         tunables: [
           "composer.morph.photoReturn.duration", "composer.morph.photoReturn.bounce",
-          "composer.morph.close.duration", "composer.flight.duration", "composer.flight.bounce",
-          "composer.flight.stagger", "composer.flight.arc", "composer.flight.row.duration",
+          "composer.morph.close.duration",
         ]
       )
     case let .setModelList(open):

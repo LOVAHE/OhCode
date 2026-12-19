@@ -395,7 +395,6 @@ struct FullscreenViewerFeature {
     }
   }
 
-  @Dependency(\.photoLibrary) private var photos
   @Dependency(\.photoSave) private var photoSave
   @Dependency(\.imageShare) private var imageShare
   @Dependency(\.mediaReferenceClient) private var mediaReferences
@@ -703,11 +702,8 @@ struct FullscreenViewerFeature {
     }
     if page.isVideo {
       guard page.playback == nil, !page.loadFailed else { return .none }
-      return .run { @MainActor [photos] send in
-        let item: AVPlayerItem?
-        if let url = page.videoURL { item = AVPlayerItem(url: url) }
-        else if let asset = page.videoAssetID { item = await photos.playerItem(asset) }
-        else { item = nil }
+      return .run { @MainActor send in
+        let item = page.videoURL.map { AVPlayerItem(url: $0) }
         try Task.checkCancellation()
         guard let item else { await send(.fileUpdated(page.id, .failed(.unreadable), export: false)); return }
         let source = (item.asset as? AVURLAsset)?.url

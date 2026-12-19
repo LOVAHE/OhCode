@@ -76,14 +76,14 @@ struct ComposerItemProviderLoaderTests {
     #expect(imported == [1, 2, 3])
   }
 
-  /// The importer's own default (pastes, shares, quotes) is 4; the + menu
-  /// and photo sheet pass 8.
-  @Test(arguments: [4, 8])
+  /// The importer's own default (pastes, shares, quotes) is 4; the photo
+  /// sheet passes 50.
+  @Test(arguments: [4, 50])
   func imageImportEnforcesSelectionLimitOnce(limit: Int) async {
     let importer = ComposerImageImporter()
     var imported: [UInt8] = []
 
-    if limit == 8 { #expect(AttachmentPickerButton.maxPhotoSelection == 8) }
+    if limit == 50 { #expect(AttachmentPickerButton.maxPhotoSelection == 50) }
     importer.start(
       (1...(limit + 2)).map { .data(Data([UInt8($0)])) },
       process: { [self] data, id in attachment(data, id: id) },

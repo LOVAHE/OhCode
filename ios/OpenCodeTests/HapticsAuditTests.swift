@@ -53,64 +53,21 @@ struct HapticsAuditTests {
     await store.skipInFlightEffects(strict: false)
   }
 
-  /// Add answers the press with one tap; the photos it attached land
-  /// silently, not one selection each (Kit: “should only be one on Add”).
-  @Test func addingPhotosFromTheSheetIsOneHaptic() async {
+  /// Each photo picked in the sheet ticks once as it lands; Add, which only
+  /// puts the sheet away, is one tap; a quiet landing plays nothing.
+  @Test func pickedPhotosTickAsTheyLandAndAddIsOneTap() async {
     let log = LockIsolated<[String]>([])
-    let library = withDependencies {
-      $0.haptics = .recording(log)
-      $0.photoLibrary.imageData = { _ in nil }
-    } operation: { PlusPhotoLibrary() }
-    library.toggle("p1")
-    library.toggle("p2")
-    #expect(log.value == ["selection", "selection"], "One per pick")
-    log.setValue([])
-    library.addPressed()
     let store = sessionStore(nil, log)
-    for byte in [1, 2, 3] as [UInt8] {
-      await store.send(.composerAttachments(.attachmentLanded(OpenCodeOutgoingAttachment(data: Data([byte]), mime: "image/jpeg"))))
+    for byte in [1, 2] as [UInt8] {
+      await store.send(.attachmentAdded(OpenCodeOutgoingAttachment(data: Data([byte]), mime: "image/jpeg")))
     }
+    #expect(log.value == ["selection", "selection"])
+    let press = withDependencies { $0.haptics = .recording(log) } operation: { AttachmentMenuPress() }
+    press.addPressed()
+    #expect(log.value == ["selection", "selection", "tap"])
+    await store.send(.composerAttachments(.attachmentLanded(OpenCodeOutgoingAttachment(data: Data([3]), mime: "image/jpeg"))))
     #expect(store.state.pendingAttachments.count == 3)
-    #expect(log.value == ["tap"])
-    // A paste still ticks once as it lands.
-    await store.send(.attachmentAdded(OpenCodeOutgoingAttachment(data: Data([4]), mime: "image/jpeg")))
-    #expect(log.value == ["tap", "selection"])
-  }
-
-  /// Eight photos at most (Kit: “a limit of eight or something”); a tap past
-  /// it warns instead of silently doing nothing.
-  @Test func pickingPastTheLimitWarns() {
-    let log = LockIsolated<[String]>([])
-    let library = withDependencies {
-      $0.haptics = .recording(log)
-      $0.photoLibrary.imageData = { _ in nil }
-    } operation: { PlusPhotoLibrary() }
-    #expect(AttachmentPickerButton.maxPhotoSelection == 8)
-    for index in 1...8 { library.toggle("p\(index)") }
-    #expect(library.picks.count == 8)
-    log.setValue([])
-    library.toggle("p9")
-    #expect(library.picks.count == 8)
-    #expect(log.value == ["warning"])
-    library.toggle("p3")
-    library.toggle("p9")
-    #expect(library.order(of: "p9") == 8)
-  }
-
-  /// Back keeps the picks on show (pill and badges) while the sheet folds.
-  @Test func backKeepsThePicksShownWhileTheSheetFolds() {
-    let library = withDependencies {
-      $0.haptics = .recording(LockIsolated([]))
-      $0.photoLibrary.imageData = { _ in nil }
-    } operation: { PlusPhotoLibrary() }
-    library.toggle("p1")
-    library.toggle("p2")
-    library.setAsidePicks()
-    #expect(library.picks.isEmpty)
-    #expect(library.shownPickCount == 2)
-    #expect(library.order(of: "p2") == 2)
-    library.resetClosingPicks()
-    #expect(library.order(of: "p2") == nil)
+    #expect(log.value == ["selection", "selection", "tap"])
   }
 
   @Test func aFailedSendIsAnError() async {
@@ -369,7 +326,6 @@ struct HapticsAuditTests {
     let panelYieldCases: [Bool] = [
       SessionView.composerSwipeYields(attachmentMenu: .menu),
       SessionView.composerSwipeYields(photoSheetShown: true),
-      SessionView.composerSwipeYields(recentPeekShown: true),
       SessionView.composerSwipeYields(plusCameraExpanded: true),
       SessionView.composerSwipeYields(showsBackgroundWork: true),
     ]
@@ -599,9 +555,7 @@ struct LiveHapticsTests {
     let press = withDependencies { $0.haptics = .recording(log) } operation: { AttachmentMenuPress() }
     press.menuOpened()
     press.rowTapped()
-    let peek = withDependencies { $0.haptics = .recording(log) } operation: { RecentPhotoPeek() }
-    peek.show(["p1"], above: CGRect(x: 0, y: 600, width: 400, height: 60))
-    #expect(log.value == ["lightTap", "lightTap", "lightTap"])
+    #expect(log.value == ["lightTap", "lightTap"])
   }
 
   /// The drawer's call button plays nothing itself: the call's start

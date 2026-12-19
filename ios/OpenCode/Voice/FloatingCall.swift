@@ -1013,6 +1013,7 @@ struct FloatingCallDuration: View {
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 1)) { context in
+      let _ = PerfRecording.redraw("FloatingCall.clock", kind: "clock")
       Text(text(at: context.date))
         .font(.footnote.monospacedDigit())
         .foregroundStyle(.secondary)

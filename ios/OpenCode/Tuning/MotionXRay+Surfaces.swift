@@ -54,7 +54,7 @@ extension MotionXRay {
       ))
 
       emitted.append(makeMorphContentLayer(
-        morph: morph, label: "Photo Sheet · Grid Content (MorphReveal)", group: "Photo Sheet",
+        morph: morph, label: "Photo Sheet · Picker Content (MorphReveal)", group: "Photo Sheet",
         viewClass: "PlusPhotoSheetContent", accessibilityID: "plus-photo-grid", zOrder: 95,
         tunables: [
           "composer.morph.contentIn.duration", "composer.morph.contentOut.duration",

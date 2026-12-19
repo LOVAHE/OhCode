@@ -30,17 +30,7 @@ final class SentImageFlightLabTests: SessionLabUITestCase {
     let composer = app.descendants(matching: .any)["session-composer"].firstMatch
     tap(answerField(named: "Message"))
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-    tap(app.buttons["attachment-menu-button"])
-    let photos = app.buttons["Photos"]
-    XCTAssertTrue(photos.waitForExistence(timeout: 5))
-    tap(photos)
-    let grid = app.descendants(matching: .any)["plus-photo-grid"].firstMatch
-    XCTAssertTrue(grid.waitForExistence(timeout: 5))
-    try await waitUntilStill([grid])
-    for index in 0..<count {
-      app.buttons["plus-photo-lab-photo-\(index)"].tapDrawn()
-    }
-    tap(app.buttons["plus-photo-add"])
+    try await attachCameraPhotos(count)
     XCTAssertTrue(app.buttons["remove-pending-attachment-\(count - 1)"].waitForExistence(timeout: 10))
     try await waitUntilStill([composer])
     if variant == "text" { answerField(named: "Message").typeText("Photos") }
@@ -151,16 +141,21 @@ final class SentImageFlightLabTests: SessionLabUITestCase {
         try await Task.sleep(for: .seconds(1))
         continue
       }
-      press(app.buttons["attachment-menu-button"])
-      let photos = app.buttons["Photos"]
-      XCTAssertTrue(photos.waitForExistence(timeout: 5), name)
-      press(photos)
-      let grid = app.descendants(matching: .any)["plus-photo-grid"].firstMatch
-      XCTAssertTrue(grid.waitForExistence(timeout: 5), name)
-      try await waitUntilStill([grid])
-      for index in 0..<count { app.buttons["plus-photo-lab-photo-\(index)"].tapDrawn() }
-      press(app.buttons["plus-photo-add"])
-      XCTAssertTrue(app.buttons["remove-pending-attachment-\(count - 1)"].waitForExistence(timeout: 10), name)
+      for index in 0..<count {
+        press(app.buttons["attachment-menu-button"])
+        let photos = app.buttons["Photos"]
+        XCTAssertTrue(photos.waitForExistence(timeout: 5), name)
+        press(photos)
+        let camera = app.buttons["plus-photo-camera"]
+        XCTAssertTrue(camera.waitForExistence(timeout: 5), name)
+        try await waitUntilStill([camera])
+        press(camera)
+        let shutter = app.buttons["Take photo"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 5), name)
+        try await waitUntil(timeout: 5) { shutter.isEnabled }
+        press(shutter)
+        XCTAssertTrue(app.buttons["remove-pending-attachment-\(index)"].waitForExistence(timeout: 10), name)
+      }
       if viewed, app.buttons["pending-attachment-0"].exists {
         // Looked at full screen first, then put away.
         try await waitUntilStill([composer])
@@ -189,7 +184,7 @@ final class SentImageFlightLabTests: SessionLabUITestCase {
       let failedBefore = failedSends.count
       press(app.buttons["Send message"])
       let gap = try await sentRowPath(above: composer, photos: true, name: name, report: &report)
-      // The lab refuses prompts past its body cap (3 fixture photos): from then
+      // The lab refuses prompts past its body cap (3 lab photos): from then
       // on rows carry Retry or Waiting lines instead of Working beneath them.
       refusedOnce = refusedOnce || failedSends.count > failedBefore
       if LabCompare.side != "before", !refusedOnce, let text = textGaps[keyboard] {

@@ -270,6 +270,7 @@ private struct ShippedTitleBreathing: ViewModifier {
 
   func body(content: Content) -> some View {
     TimelineView(.animation(minimumInterval: AmbientRate.foreground.minimumInterval, paused: !isMoving || scenePhase != .active)) { context in
+      let _ = PerfRecording.redraw("TitleBreathing.dim")
       // Dim with opacity, not a foreground style: the title's own style
       // (inner) would win over one applied here.
       content.opacity(isMoving
@@ -347,6 +348,7 @@ private struct TitleBreathing: ViewModifier {
     } else {
       let dark: Float = colorScheme == .dark ? 1 : 0
       TimelineView(.animation(minimumInterval: AmbientRate.foreground.minimumInterval, paused: !shaderMoving || scenePhase != .active)) { context in
+        let _ = PerfRecording.redraw("TitleBreathing.shader")
         let now = AnimationTimeScale.shared.referenceNow(at: context.date.timeIntervalSinceReferenceDate)
         let intensity = Float(shaderMoving ? envelopeBreath.envelope(at: now) : (isActive ? 1 : 0))
         let elapsed = Float(max(0, now - shaderCycleStart))

@@ -180,8 +180,8 @@ final class ComposerFocusLabTests: SessionLabUITestCase {
     assertNoJumps(try await jumps())
   }
 
-  /// Adding photos from the + menu's sheet with the keyboard up: the composer
-  /// keeps its two rows and the controls stay where they are.
+  /// Adding a photo from the + menu sheet's camera with the keyboard up: the
+  /// composer keeps its two rows and the controls stay where they are.
   func testComposerHoldsStillWhenAddPhotosReturnsTheKeyboard() async throws {
     let environment = launchEnvironment
     try await startLab(arguments: ["-lab-photo-fixture"], environment: environment)
@@ -193,16 +193,17 @@ final class ComposerFocusLabTests: SessionLabUITestCase {
     XCTAssertTrue(menu.waitForExistence(timeout: 3))
     try await waitUntilStill([menu])
     tap(app.buttons["Photos"])
-    let photo = app.buttons["plus-photo-lab-photo-0"]
-    XCTAssertTrue(photo.waitForExistence(timeout: 5))
+    let camera = app.buttons["plus-photo-camera"]
+    XCTAssertTrue(camera.waitForExistence(timeout: 5))
     try await Task.sleep(for: .milliseconds(600))
-    photo.tapDrawn()
-    let add = app.buttons["plus-photo-add"]
-    XCTAssertTrue(add.waitForExistence(timeout: 3))
+    tap(camera)
+    let shutter = app.buttons["Take photo"]
+    XCTAssertTrue(shutter.waitForExistence(timeout: 3))
+    try await waitUntil(timeout: 5) { shutter.isEnabled }
     try await Task.sleep(for: .milliseconds(450))
     mark("add-return")
     try await markSyncPoint(.now)
-    tap(add)
+    tap(shutter)
     XCTAssertTrue(app.descendants(matching: .any)["pending-attachment-0"].waitForExistence(timeout: 5))
     try await Task.sleep(for: .milliseconds(1500))
     try await markSyncEnd()

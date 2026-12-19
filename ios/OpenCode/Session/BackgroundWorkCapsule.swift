@@ -1,15 +1,32 @@
 import SwiftUI
 
-/// The background-work capsule's place in the composer pill row: its size,
+/// What a background-work capsule counts: running work, or the todo list's
+/// progress. Each opens its own section of the same panel.
+enum BackgroundWorkCapsuleContent: Equatable {
+  case work(agents: Int, shells: Int, scripts: Int)
+  case todo(settled: Int, total: Int)
+
+  static func todoProgress(_ items: [TodoProgressItem]) -> Self {
+    .todo(settled: items.filter(\.isSettled).count, total: items.count)
+  }
+}
+
+/// A background-work capsule's place in the composer pill row: its size,
 /// invisible. The capsule itself is drawn, and tapped, in the presentation's
 /// glass container above, where its glass can morph into the panel's.
 struct BackgroundWorkCapsuleSpace: View {
-  let agents: Int
-  let shells: Int
-  var scripts = 0
+  let content: BackgroundWorkCapsuleContent
+
+  init(content: BackgroundWorkCapsuleContent) {
+    self.content = content
+  }
+
+  init(agents: Int, shells: Int, scripts: Int = 0) {
+    content = .work(agents: agents, shells: shells, scripts: scripts)
+  }
 
   var body: some View {
-    BackgroundWorkCapsuleLabel(agents: agents, shells: shells, scripts: scripts) { Color.clear.frame(height: 18) }
+    BackgroundWorkCapsuleLabel(content: content) { Color.clear.frame(height: 18) }
       .environment(\.isRollingNumberSizingOnly, true)
       .padding(.vertical, BackgroundWorkMotion.capsuleInset)
       .hidden()
@@ -19,30 +36,63 @@ struct BackgroundWorkCapsuleSpace: View {
 
 /// The capsule's glyph and counts, laid out like a composer pill's.
 struct BackgroundWorkCapsuleLabel<Leading: View>: View {
-  let agents: Int
-  let shells: Int
-  var scripts = 0
+  let content: BackgroundWorkCapsuleContent
   @ViewBuilder let leading: Leading
+
+  init(content: BackgroundWorkCapsuleContent, @ViewBuilder leading: () -> Leading) {
+    self.content = content
+    self.leading = leading()
+  }
+
+  init(agents: Int, shells: Int, scripts: Int = 0, @ViewBuilder leading: () -> Leading) {
+    self.init(content: .work(agents: agents, shells: shells, scripts: scripts), leading: leading)
+  }
 
   var body: some View {
     HStack(spacing: ComposerTunables.pillGlyphGap.value) {
       leading
         .font(.subheadline)
-        .frame(width: Self.glyphWidth(agents: agents, shells: shells))
+        .frame(width: Self.glyphWidth(content))
         .accessibilityHidden(true)
-      BackgroundWorkCounts(agents: agents, shells: shells, scripts: scripts)
-        .offset(y: BackgroundWorkTunables.countNudge.value)
+      counts
     }
     // The glyph's ink as far from the glass's leading edge as from its top
     // and bottom, concentric with the capsule's end (OC-477).
-    .padding(.leading, BackgroundWorkTunables.glyphLeading.value)
+    .padding(.leading, Self.glyphLeading(content))
     .padding(.trailing, ComposerTunables.pillTrailing.value)
     .frame(minHeight: 34)
+  }
+
+  @ViewBuilder private var counts: some View {
+    switch content {
+    case let .work(agents, shells, scripts):
+      BackgroundWorkCounts(agents: agents, shells: shells, scripts: scripts)
+        .offset(y: BackgroundWorkTunables.countNudge.value)
+    case let .todo(settled, total):
+      RollingNumber(
+        text: "\(settled)/\(total)",
+        font: .textStyle(.subheadline, weight: .medium, monospacedDigits: true)
+      )
+    }
   }
 
   /// One 18 pt disc, or the orb and the shell disc side by side.
   static func glyphWidth(agents: Int, shells: Int) -> CGFloat {
     agents > 0 && shells > 0 ? 36 + BackgroundWorkTunables.pairGap.value : 18
+  }
+
+  static func glyphWidth(_ content: BackgroundWorkCapsuleContent) -> CGFloat {
+    switch content {
+    case let .work(agents, shells, _): glyphWidth(agents: agents, shells: shells)
+    case .todo: 18
+    }
+  }
+
+  static func glyphLeading(_ content: BackgroundWorkCapsuleContent) -> CGFloat {
+    switch content {
+    case .work: BackgroundWorkTunables.glyphLeading.value
+    case .todo: ComposerTunables.pillGlyphLeading.value
+    }
   }
 }
 

@@ -140,7 +140,7 @@ extension SessionLabTests {
       let notice = inlinePhotoPicker.buttons["OK"]
       if notice.waitForExistence(timeout: 1) { notice.tap() }
       XCTAssertTrue(app.buttons["Back"].isHittable)
-      XCTAssertTrue(app.buttons["Show"].isHittable, "The All Photos filter floats on the card")
+      XCTAssertTrue(app.buttons["plus-photo-all-photos"].isHittable, "All Photos sits on the sheet's foot")
       try await Task.sleep(for: .milliseconds(600))
       capture("attachment-picker-\(appearance)")
 
@@ -148,8 +148,6 @@ extension SessionLabTests {
       XCTAssertTrue(app.descendants(matching: .any)["pending-attachment-0"].waitForExistence(timeout: 8))
       tapPickerItem(5)
       XCTAssertTrue(app.descendants(matching: .any)["pending-attachment-1"].waitForExistence(timeout: 8))
-      let composer = app.otherElements["session-composer"]
-      XCTAssertLessThan(inlinePhotoPicker.frame.maxY, composer.frame.minY, "The card floats above the composer")
       try await Task.sleep(for: .milliseconds(600))
       capture("attachment-picker-picked-\(appearance)")
 
@@ -238,9 +236,9 @@ extension SessionLabTests {
     try await waitUntil { !self.app.buttons["Photos"].exists && plus.label == "Add attachment" }
   }
 
-  /// The menu and the photo card float above the composer: nothing is drawn
-  /// over it, the × stays reachable, and neither the composer nor the
-  /// transcript moves. The menu's glass reads like the composer's.
+  /// The menu floats above the composer: nothing is drawn over it, the ×
+  /// stays reachable, and neither the composer nor the transcript moves.
+  /// The menu's glass reads like the composer's.
   func testAttachmentMenuAndPhotoCardFloatAboveTheComposer() async throws {
     for appearance in ["light", "dark"] {
       try await startLab("intro", launchArguments: interfaceStyleArguments(appearance))
@@ -277,32 +275,8 @@ extension SessionLabTests {
       }
       capture("float-menu-\(appearance)")
 
-      tap(app.buttons["Photos"])
-      XCTAssertTrue(inlinePhotoPicker.waitForExistence(timeout: 5))
-      XCTAssertTrue(pickerItem(1).waitForExistence(timeout: 10))
-      let notice = inlinePhotoPicker.buttons["OK"]
-      if notice.waitForExistence(timeout: 1) { notice.tap() }
-      try await Task.sleep(for: .milliseconds(800))
-      let grid = inlinePhotoPicker.frame
-      let back = app.buttons["Back"]
-      let filter = app.buttons["Show"]
-      XCTAssertLessThanOrEqual(grid.maxY, composerFrame.minY - 8, "The card floats above the composer")
-      XCTAssertGreaterThan(grid.minX, composerFrame.minX, "The grid is inset in the card")
-      XCTAssertLessThan(grid.maxX, composerFrame.maxX, "The grid is inset in the card")
-      XCTAssertGreaterThan(grid.height, app.frame.height * 0.3, "About half the screen")
-      XCTAssertLessThan(grid.maxY - back.frame.minY, app.frame.height * 0.55, "About half the screen")
-      XCTAssertLessThanOrEqual(back.frame.maxY, grid.minY, "Back sits on the card above the grid")
-      XCTAssertLessThanOrEqual(filter.frame.maxY, grid.minY, "The filter sits on the card above the grid")
-      XCTAssertGreaterThanOrEqual(back.frame.width, 44)
-      XCTAssertGreaterThanOrEqual(filter.frame.height, 44)
-      XCTAssertEqual(composer.frame, composerFrame, "The composer stays put")
-      XCTAssertEqual(reply.frame, replyFrame, "The transcript doesn't move")
-      XCTAssertTrue(plus.isHittable, "The × stays reachable")
-      XCTAssertLessThan(changedFraction(try app.rgba(in: field), fieldPixels), 0.01, "Nothing paints over the composer")
-      capture("float-photos-\(appearance)")
-
       tap(plus)
-      try await waitUntil { !back.exists && plus.label == "Add attachment" }
+      try await waitUntil { !menu.exists && plus.label == "Add attachment" }
       try await Task.sleep(for: .milliseconds(700))
       XCTAssertEqual(composer.frame, composerFrame)
       XCTAssertEqual(reply.frame, replyFrame)
@@ -329,8 +303,6 @@ extension SessionLabTests {
 
   /// Press, hold, slide onto a row, and release: the row is chosen.
   func testAttachmentMenuPressHoldDragReleaseChoosesFilesAndCamera() async throws {
-    // With access already granted, holding + opens the recent-photo peek.
-    app.resetAuthorizationStatus(for: .photos)
     try await startLab("intro")
     XCTAssertTrue(text(containing: "I found the layout issue").waitForExistence(timeout: 10))
     let (anchor, rows) = try await attachmentMenuGeometry()
@@ -354,7 +326,6 @@ extension SessionLabTests {
   /// Holding opens the menu under the finger; releasing in place or away
   /// from the rows leaves it open, and releasing on Photos opens the picker.
   func testAttachmentMenuHoldOpensAndReleaseAwayLeavesItOpen() async throws {
-    app.resetAuthorizationStatus(for: .photos)
     try await startLab("intro")
     XCTAssertTrue(text(containing: "I found the layout issue").waitForExistence(timeout: 10))
     let (anchor, rows) = try await attachmentMenuGeometry()

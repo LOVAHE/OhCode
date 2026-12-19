@@ -90,6 +90,7 @@ struct AmbientTimelineView<Content: View>: View {
 
   var body: some View {
     TimelineView(.animation(minimumInterval: rate.minimumInterval, paused: reduceMotion || !isActive || scenePhase != .active)) { context in
+      let _ = PerfRecording.redraw("AmbientTimelineView")
       content(reduceMotion ? .settled : AmbientClock.sample(at: context.date))
     }
   }

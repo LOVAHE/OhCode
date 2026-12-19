@@ -247,7 +247,8 @@ extension SessionFeature {
       // The page is read now, once: never while browsing, never for a
       // message that didn't come from it.
       let first = handle.current()
-      let attachments = first.attachments
+      var attachments = first.attachments
+      var checkedMedia = false
       let page = if let request = first.page {
         await pageReader.read(request)
       } else {
@@ -309,11 +310,12 @@ extension SessionFeature {
         await moveBackgroundWorkIfNeeded(sessionID)
         attemptStarting()
         log.info("\(sendID) posting to \(sessionID), attempt \(attempts), \(pending.delivery.rawValue)")
+        let postedAttachments = attachments
         let posted: Result<Void, OpenCodeClientError> = await PromptNotification.$callbackURL.withValue(callbackURL) {
           await PromptPageContext.$current.withValue(page) {
             await PromptAutocompleteMentions.$current.withValue(pending.mentions) {
               do throws(OpenCodeClientError) {
-                try await openCodeClient.sendPrompt(server, sessionID, pending.text, attachments, pending.files.compactMap(\.reference), pending.messageID, pending.delivery)
+                try await openCodeClient.sendPrompt(server, sessionID, pending.text, postedAttachments, pending.files.compactMap(\.reference), pending.messageID, pending.delivery)
                 return .success(())
               } catch {
                 return .failure(error)
@@ -325,6 +327,22 @@ extension SessionFeature {
         guard case let .failure(error) = posted else {
           log.info("\(sendID) admitted on attempt \(attempts) in \((ContinuousClock.now - started).logSummary)")
           return await admitted(sessionID, created, appliedModel: applied)
+        }
+        if error.statusCode == 400, !checkedMedia, attachments.contains(where: { $0.mediaHash != nil }) {
+          checkedMedia = true
+          switch await repairMissingMedia(attachments, server: server, client: openCodeClient) {
+          case .intact:
+            break
+          case let .repaired(repaired):
+            log.notice("\(sendID) attached images the server no longer had: sending them again")
+            attachments = repaired
+            skippedLastWait = false
+            handle.networkOperation.retried()
+            continue
+          case .missing:
+            failedForGood("an attached image is no longer on the server")
+            return failed(sessionID, created, OpenCodeClientError(message: OpenCodeClientError.missingMediaMessage, statusCode: 400))
+          }
         }
         // The POST may have been accepted even when its response was lost.
         // Reconcile the same client ID before trying again or offering a
@@ -343,6 +361,43 @@ extension SessionFeature {
         await NetworkRetry.$policy.withValue(.once) { await deliver(handle) }
       }
     }
+  }
+
+  nonisolated enum MediaRepair: Equatable, Sendable {
+    case intact
+    case repaired([OpenCodeOutgoingAttachment])
+    case missing
+  }
+
+  nonisolated static func repairMissingMedia(
+    _ attachments: [OpenCodeOutgoingAttachment],
+    server: OpenCodeServer,
+    client: OpenCodeClient
+  ) async -> MediaRepair {
+    var repaired = attachments
+    var changed = false
+    for (index, attachment) in attachments.enumerated() {
+      guard let hash = attachment.mediaHash, (try? await client.mediaExists(server, hash)) == false else { continue }
+      guard !attachment.data.isEmpty else { return .missing }
+      var fixed = attachment
+      fixed.mediaHash = nil
+      if let uploadMedia = client.uploadMedia, fixed.needsMediaUpload {
+        do {
+          var uploaded: OpenCodeMediaUpload?
+          for try await event in uploadMedia(server, fixed.data, fixed.mime) {
+            if case let .finished(result) = event { uploaded = result }
+          }
+          guard let uploaded else { return .missing }
+          fixed.mediaHash = uploaded.hash
+          fixed.byteCount = uploaded.bytes
+        } catch {
+          guard (error as? OpenCodeClientError)?.isUnsupported == true else { return .missing }
+        }
+      }
+      repaired[index] = fixed
+      changed = true
+    }
+    return changed ? .repaired(repaired) : .intact
   }
 
   /// Whether the session holds this message, delivered or still in its inbox.

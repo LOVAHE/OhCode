@@ -29,23 +29,11 @@ final class ComposerPhotoViewerLabTests: SessionLabUITestCase {
     try await waitUntil(timeout: 10) { self.title.label.hasPrefix("Session rendering lab") }
   }
 
-  /// Two photos from the lab library, added with the keyboard up.
+  /// Two photos from the sheet's lab camera, added with the keyboard up.
   private func addTwoPhotos() async throws {
     tap(answerField(named: "Message"))
     XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-    tap(app.buttons["attachment-menu-button"])
-    let photos = app.buttons["Photos"]
-    XCTAssertTrue(photos.waitForExistence(timeout: 3))
-    tap(photos)
-    let first = app.buttons["plus-photo-lab-photo-0"]
-    let third = app.buttons["plus-photo-lab-photo-2"]
-    XCTAssertTrue(third.waitForExistence(timeout: 5))
-    try await waitUntilStill([third])
-    first.tapDrawn()
-    third.tapDrawn()
-    let add = app.buttons["plus-photo-add"]
-    try await waitUntil(timeout: 3) { add.exists && add.label == "Add 2 Photos" }
-    tap(add)
+    try await attachCameraPhotos(2)
     XCTAssertTrue(attachment(1).waitForExistence(timeout: 8))
     try await waitUntil(timeout: 5) { self.keyboard.exists }
     try await waitUntilStill([attachment(0), attachment(1)])

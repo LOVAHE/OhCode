@@ -22,7 +22,7 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
     app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX, dy: 120)).tap()
   }
   private var keyboard: XCUIElement { app.keyboards.firstMatch }
-  private func photo(_ index: Int) -> XCUIElement { app.buttons["plus-photo-lab-photo-\(index)"] }
+  private var camera: XCUIElement { app.buttons["plus-photo-camera"] }
 
   private func save(_ name: String) { saveScreen(name, into: "picker-interactions") }
 
@@ -60,11 +60,19 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
     XCTAssertTrue(grid.waitForExistence(timeout: 3), "The grid opened (\(label))", file: file, line: line)
     try await waitUntilStill([grid])
     save(label)
-    assertSheetOverAnyKeyboard(label, file: file, line: line)
+    assertSheetRestsOnAnyKeyboard(label, file: file, line: line)
     XCTAssertFalse(modelSheet.exists, "No model sheet over it (\(label))", file: file, line: line)
-    XCTAssertTrue(photo(0).waitForExistence(timeout: 2), "Photos (\(label))", file: file, line: line)
-    XCTAssertTrue(photo(0).isHittable, "The first photo takes taps (\(label))", file: file, line: line)
-    XCTAssertGreaterThan(try app.inkFraction(in: photo(0).frame), 0.005, "Painted in front (\(label))", file: file, line: line)
+    XCTAssertTrue(camera.waitForExistence(timeout: 2), "The camera (\(label))", file: file, line: line)
+    XCTAssertTrue(camera.isHittable, "The camera takes taps (\(label))", file: file, line: line)
+    XCTAssertGreaterThan(try app.inkFraction(in: grid.frame), 0.005, "Painted in front (\(label))", file: file, line: line)
+  }
+
+  private func takeCameraPhoto() async throws {
+    tap(camera)
+    let shutter = app.buttons["Take photo"]
+    XCTAssertTrue(shutter.waitForExistence(timeout: 5))
+    try await waitUntil(timeout: 5) { shutter.isEnabled }
+    tap(shutter)
   }
 
   private func closePhotoSheet() async throws {
@@ -102,7 +110,7 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
     let before = grid.frame
     tap(app.buttons["plus-photo-all-photos"])
     let cancel = app.buttons["Cancel"].firstMatch
-    XCTAssertTrue(cancel.waitForExistence(timeout: 8), "Apple’s modal picker presents instead of expanding the custom grid")
+    XCTAssertTrue(cancel.waitForExistence(timeout: 8), "Apple’s modal picker presents")
     let collections = app.buttons["Collections"].firstMatch
     XCTAssertTrue(collections.waitForExistence(timeout: 30), "The system picker finishes loading its library and collections")
     save("all-photos-system-picker")
@@ -121,7 +129,7 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
 
   func testPhotoSheetRestoresKeyboardAfterTapDragAndAdd() async throws {
     try await start()
-    for path in ["tap", "drag", "add", "system"] {
+    for path in ["tap", "drag", "camera", "system"] {
       try await raiseKeyboard()
       try await openMenu()
       tap(app.buttons["Photos"])
@@ -135,16 +143,16 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
         XCTAssertTrue(systemPhoto.waitForExistence(timeout: 10))
         tap(systemPhoto)
         tap(app.buttons["Add"].firstMatch)
-      } else if path == "add" {
-        tap(photo(0))
-        tap(app.buttons["plus-photo-add"])
+      } else if path == "camera" {
+        try await takeCameraPhoto()
       } else if path == "drag" {
         let grabber = app.buttons["plus-photo-grabber"]
         let from = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 180)))
       } else {
         // Just above the sheet, which stands taller on the keyboard.
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: grid.frame.midX, dy: grid.frame.minY - 16)).tap()
+        let top = app.buttons["plus-photo-grabber"].frame.minY
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: grid.frame.midX, dy: top - 16)).tap()
       }
       try await waitUntil(timeout: 5) { !self.grid.exists }
       if path == "tap" {
@@ -234,88 +242,15 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
     try await assertPhotoSheetInFront("draft-keyboard-up")
   }
 
-  /// Kit: the photo picker "opens behind" or "doesn't even open". With the
-  /// real library never asked, the session screen used to raise the access
-  /// alert on its own (its PhotoKit change observer), and dismissing it left
-  /// the sheet with "Photo access is off". Nothing asks until Photos opens;
-  /// then the alert comes up over the sheet and, allowed, the photos show in
-  /// front (the simulator's sample photos).
-  func testTheRealLibraryIsAskedOnlyWhenPhotosOpens() async throws {
-    try await start(mode: "markdown", launchArguments: interfaceStyleArguments("dark"))
-    app.resetAuthorizationStatus(for: .photos)
-    try await start(mode: "markdown", launchArguments: interfaceStyleArguments("dark"))
-    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-    let alert = springboard.alerts.firstMatch
-    try await Task.sleep(for: .seconds(2))
-    save("real-before-photos")
-    XCTAssertFalse(alert.exists, "Nothing asks for photo access before Photos opens")
-
-    try await openMenu()
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(alert.waitForExistence(timeout: 5), "Opening Photos asks for access")
-    save("real-asking")
-    let allow = alert.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Full Access' OR label == 'Allow'")).firstMatch
-    XCTAssertTrue(allow.exists, alert.debugDescription)
-    allow.tap()
-    try await waitUntil(timeout: 5) { !alert.exists }
-    try await assertLibraryInFront("real-allowed")
-  }
-
-  private var libraryTile: XCUIElement {
-    app.buttons.matching(NSPredicate(
-      format: "identifier BEGINSWITH 'plus-photo-' AND NOT (identifier IN {'plus-photo-camera','plus-photo-back','plus-photo-all-photos','plus-photo-grabber','plus-photo-add'})"
-    )).firstMatch
-  }
-
   /// Photos keep the keyboard (Kit: “Why would it do that?”): the sheet rests on it.
-  /// Keyboard up or down, it takes the same shape, down to the screen's foot.
-  private func assertSheetOverAnyKeyboard(_ label: String, file: StaticString, line: UInt) {
+  /// With the keyboard down it runs down to the screen's foot.
+  private func assertSheetRestsOnAnyKeyboard(_ label: String, file: StaticString, line: UInt) {
     let back = app.buttons["plus-photo-back"]
-    XCTAssertGreaterThan(back.frame.maxY, app.windows.firstMatch.frame.maxY - 50, "The sheet reaches the foot, over any keys (\(label))", file: file, line: line)
-  }
-
-  private func assertLibraryInFront(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
-    XCTAssertTrue(grid.waitForExistence(timeout: 3), "The grid (\(label))", file: file, line: line)
-    XCTAssertTrue(libraryTile.waitForExistence(timeout: 5), "A library photo (\(label))", file: file, line: line)
-    try await waitUntilStill([grid])
-    save(label)
-    assertSheetOverAnyKeyboard(label, file: file, line: line)
-    XCTAssertTrue(libraryTile.isHittable, "A library photo takes taps (\(label))", file: file, line: line)
-  }
-
-  /// The playgrounds use their own photo fixture without `-lab-photo-fixture`
-  /// (Kit Playground launches without it): the sheet's library is made in
-  /// a view, outside the playground's dependencies, and used to read the
-  /// simulator's, so the lab showed “Photo access is off” and Add failed.
-  func testPhotosInThePlaygrounds() async throws {
-    continueAfterFailure = true
-    for playground in ["composer", "transcript"] {
-      app.terminate()
-      launch(arguments: ["-tuning-enabled", "YES", "-tuning-playground", playground])
-      let host = app.descendants(matching: .any)["playground-host-\(playground)"].firstMatch
-      XCTAssertTrue(host.waitForExistence(timeout: 8))
-      try await Task.sleep(for: .seconds(1))
-      save("playground-\(playground)-start")
-      if !plus.waitForExistence(timeout: 3) || !plus.isHittable {
-        tap(answerField(named: "Message"))
-      }
-      tap(plus)
-      XCTAssertTrue(menu.waitForExistence(timeout: 3), "Menu (\(playground))")
-      try await waitUntilStill([menu])
-      save("playground-\(playground)-menu")
-      tap(app.buttons["Photos"])
-      try await Task.sleep(for: .seconds(1))
-      save("playground-\(playground)-photos")
-      XCTAssertTrue(grid.exists, "Grid (\(playground))")
-      XCTAssertTrue(photo(0).exists && photo(0).isHittable, "Photo hittable (\(playground))")
-      tap(photo(0))
-      let add = app.buttons["plus-photo-add"]
-      XCTAssertTrue(add.waitForExistence(timeout: 2), "Add (\(playground))")
-      tap(add)
-      try await waitUntil(timeout: 3) { !self.grid.exists }
-      try await Task.sleep(for: .seconds(1))
-      save("playground-\(playground)-added")
-      XCTAssertFalse(app.alerts.firstMatch.exists, "The fixture photo is added (\(playground))")
+    let screen = app.windows.firstMatch.frame
+    if keyboard.exists, keyboard.frame.minY < screen.maxY - 120 {
+      XCTAssertLessThanOrEqual(back.frame.maxY, keyboard.frame.minY + 2, "The sheet rests on the keys (\(label))", file: file, line: line)
+    } else {
+      XCTAssertGreaterThan(back.frame.maxY, screen.maxY - 50, "The sheet reaches the foot (\(label))", file: file, line: line)
     }
   }
 
@@ -331,8 +266,7 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
     try await waitUntilStill([menu])
     tap(app.buttons["Photos"])
     try await assertPhotoSheetInFront("back-2")
-    tap(photo(0))
-    tap(app.buttons["plus-photo-add"])
+    try await takeCameraPhoto()
     try await waitUntil(timeout: 3) { !self.grid.exists && !self.menu.exists }
     try await waitUntilStill([composer], timeout: 6)
     try await openMenu()

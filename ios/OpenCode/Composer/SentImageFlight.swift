@@ -105,12 +105,17 @@ final class SentImageFlight {
     for (index, attachment) in attachments.filter(\.isImage).enumerated() {
       guard let source = sources[attachment.id]?.view else { skipped.append("source"); continue }
       guard let window = source.window else { skipped.append("window"); continue }
-      guard let image = MediaReferenceResolver.thumbnail(
-        id: attachment.id.uuidString, data: attachment.data, mediaHash: attachment.mediaHash
-      ) else { skipped.append("image"); continue }
       let frame = Self.visibleFrame(source, in: window)
       // A horizontally scrolled-away thumbnail must not fly across the screen.
       guard !frame.isEmpty, window.bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) else { skipped.append("offscreen"); continue }
+      let tile = MediaReferenceResolver.cachedThumbnail(
+        id: attachment.id.uuidString,
+        mediaHash: attachment.data.isEmpty ? attachment.mediaHash : nil,
+        maxLongEdge: ImageDownsampling.mosaicThumbnailLongEdge
+      )
+      guard let image = tile ?? MediaReferenceResolver.thumbnail(
+        id: attachment.id.uuidString, data: attachment.data, mediaHash: attachment.mediaHash
+      ) else { skipped.append("image"); continue }
       prepared.append(makeTile(index: index, image: image, frame: frame, radius: PhotoFlights.slotRadius, in: window))
     }
     didSkipAllPrepared = attachments.contains(where: \.isImage) && prepared.isEmpty

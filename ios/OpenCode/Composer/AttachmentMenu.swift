@@ -44,21 +44,13 @@ nonisolated enum PlusMenuTunables {
   static let menuBlur = Tunable<CGFloat>("composer.plusMenu.blur", "+ menu entrance blur", default: 3.5, in: 0...24, step: 0.5)
   static let menuScale = Tunable<CGFloat>("composer.plusMenu.scale", "+ menu entrance scale", default: 0.96, in: 0.7...1, step: 0.01)
   static let rowSpan = Tunable<CGFloat>("composer.plusMenu.rowSpan", "+ menu row reveal (× open)", default: 0.65, in: 0.25...1, step: 0.05)
-  static let holdDuration = Tunable<Double>("composer.plusMenu.holdDuration", "+ hold peek delay (s)", default: 0.18, in: 0.08...0.5, step: 0.01)
-  static let peekBlur = Tunable<CGFloat>("composer.plusMenu.peekBlur", "+ hold peek blur", default: 10, in: 0...30, step: 0.5)
-  static let peekDim = Tunable<CGFloat>("composer.plusMenu.peekDim", "+ hold peek dim", default: 0, in: 0...0.5, step: 0.01)
-  static let peekFeather = Tunable<CGFloat>("composer.plusMenu.peekFeather", "+ hold peek blur feather", default: 56, in: 16...160, step: 2)
+  static let holdDuration = Tunable<Double>("composer.plusMenu.holdDuration", "+ hold delay (s)", default: 0.18, in: 0.08...0.5, step: 0.01)
   static let allPhotosPadding = Tunable<CGFloat>("composer.plusMenu.allPhotosPadding", "All Photos pill padding", default: 18, in: 10...32, step: 1)
   static let videoBadgeInset = Tunable<CGFloat>("composer.plusMenu.videoBadgeInset", "Video badge inset", default: 6, in: 2...16, step: 0.5)
   static let videoBadgeRadius = Tunable<CGFloat>("composer.plusMenu.videoBadgeRadius", "Video badge corner radius", default: 6, in: 2...14, step: 0.5)
   static let videoBadgeOpacity = Tunable<Double>("composer.plusMenu.videoBadgeOpacity", "Video badge backdrop opacity", default: 0.58, in: 0.2...0.9, step: 0.02)
-  /// Liquid Glass rim inset around the photo grid inside the photo sheet.
+  /// Liquid Glass rim inset around the photo picker inside the photo sheet.
   static let gridInset = Tunable<CGFloat>("composer.plusMenu.gridInset", "Photo grid glass inset", default: 0, in: 0...20, step: 1)
-  static let selectionDim = Tunable<Double>("composer.plusMenu.selectionDim", "Selected photo dim", default: 0.18, in: 0...0.5, step: 0.01)
-  /// The unpicked photos' wash once the limit is picked.
-  static let limitDim = Tunable<Double>("composer.plusMenu.limitDim", "Photo limit reached wash", default: 0.5, in: 0...0.8, step: 0.02)
-  static let selectionBadgeSize = Tunable<CGFloat>("composer.plusMenu.selectionBadgeSize", "Photo selection badge size", default: 24, in: 18...32, step: 1)
-  static let selectionBadgeInset = Tunable<CGFloat>("composer.plusMenu.selectionBadgeInset", "Photo selection badge inset", default: 6, in: 2...16, step: 1)
   /// The menu overlaps the composer and keyboard in its own non-key window.
   static let menuDrop = Tunable<CGFloat>("composer.plusMenu.drop", "+ menu foot below the composer", default: 80, in: -40...160, step: 1)
   static let menuWidth = Tunable<CGFloat>("composer.plusMenu.width", "+ menu screen width", default: 0.63, in: 0.5...0.85, step: 0.01)

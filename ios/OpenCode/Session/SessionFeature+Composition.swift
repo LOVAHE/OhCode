@@ -175,8 +175,12 @@ extension SessionFeature {
        state.composingRetiresStarterPrompts {
       state.starterPrompts = []
     }
-    if old.persistedComposerWatch != state.persistedComposerWatch {
+    let composerWatch = state.persistedComposerWatch
+    if old.persistedComposerWatch != composerWatch {
       effects.append(reconcilePersistedComposer(from: old.persistedComposerWatch, in: &state))
+      if !composerWatch.attachments.isEmpty || !state.imageUploads.isEmpty {
+        effects.append(scheduleImageUploads(&state))
+      }
     }
     if old.persistedSessionWatch != state.persistedSessionWatch {
       effects.append(reconcilePersistedSession(from: old.persistedSessionWatch, in: &state))

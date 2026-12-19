@@ -195,6 +195,7 @@ final class LiveVoiceActivity {
   private var pendingEnd: Task<Void, Never>?
   private var stateObservation: Task<Void, Never>?
   private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+  private var backgroundTaskPerfStart: UInt64?
   /// A prestarted activity is waiting for its call's first update.
   private var awaitsCall = false
   private var prestartStarted = false
@@ -406,6 +407,7 @@ final class LiveVoiceActivity {
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Voice call activity") { [weak self] in
         self?.endBackgroundTask()
       }
+      backgroundTaskPerfStart = PerfRecording.begin()
     }
     let clock = system.clock
     pendingEnd = Task { [weak self] in
@@ -452,6 +454,8 @@ final class LiveVoiceActivity {
     guard backgroundTask != .invalid else { return }
     UIApplication.shared.endBackgroundTask(backgroundTask)
     backgroundTask = .invalid
+    if let start = backgroundTaskPerfStart { PerfRecording.backgroundTaskEnded("Voice call activity", began: start) }
+    backgroundTaskPerfStart = nil
   }
 
   private func endEverything() async {
@@ -526,6 +530,7 @@ final class LiveActivityRunner {
       while !Task.isCancelled {
         try? await clock.sleep(for: LiveVoiceActivity.heartbeatInterval)
         guard !Task.isCancelled, let self else { return }
+        PerfRecording.fire("liveActivity.heartbeat")
         await self.enqueue(refresh)
       }
     }

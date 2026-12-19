@@ -26,7 +26,9 @@ private struct GrowingAttachmentImage: View, Animatable {
     Color.clear
       .frame(width: width, height: height)
       .overlay {
-        if let image = loadedImage ?? MediaReferenceResolver.thumbnail(id: id, data: data, mediaHash: mediaHash) {
+        if let image = loadedImage ?? MediaReferenceResolver.thumbnail(
+          id: id, data: data, mediaHash: mediaHash, maxLongEdge: ImageDownsampling.mosaicThumbnailLongEdge
+        ) {
           let scale = max(width / max(image.size.width, 1), height / max(image.size.height, 1))
           Image(uiImage: image)
             .resizable()
@@ -218,7 +220,7 @@ extension SessionView {
   private func pendingVideoTile(_ file: ComposerFileAttachment, poster: Data) -> some View {
     let mediaID = ComposerPhotoViewer.mediaID(file.id)
     let viewing = ComposerPhotoViewer.isShowing(file.id)
-    let duration = file.videoDuration.map(LibraryPhoto.formatDuration)
+    let duration = file.videoDuration.map(ClockText.duration)
     return removableAttachment(
       label: file.isUploading ? "Cancel upload of \(file.name)" : "Remove \(file.name)",
       identifier: "remove-pending-file-\(file.name)",
@@ -332,13 +334,13 @@ extension SessionView {
         GrowingAttachmentImage(
           id: attachment.id.uuidString,
           data: attachment.data,
-          mediaHash: attachment.mediaHash,
+          mediaHash: attachment.data.isEmpty ? attachment.mediaHash : nil,
           server: store.server,
           height: attachmentRowHeight
         )
           .overlay(alignment: .bottomLeading) {
             if let duration = attachment.videoDuration {
-              VideoDurationBadge(duration: LibraryPhoto.formatDuration(duration))
+              VideoDurationBadge(duration: ClockText.duration(duration))
             }
           }
           .clipShape(.rect(cornerRadius: attachmentRadius, style: .continuous))
@@ -354,9 +356,20 @@ extension SessionView {
       .disabled(arriving)
       .opacity(arriving || viewing ? 0 : 1) // tap-target: ok the image waits for its flight to land (~0.3 s), or shows full screen; its remove button hides from VoiceOver meanwhile
       .accessibilityLabel(attachment.videoDuration == nil ? "Image attachment \(index + 1)" : "Video attachment \(index + 1)")
-      .accessibilityValue(attachment.videoDuration.map { LibraryPhoto.formatDuration($0) } ?? "")
+      .accessibilityValue(attachment.videoDuration.map { ClockText.duration($0) } ?? "")
       .accessibilityHint("Opens the photo full screen")
       .accessibilityIdentifier("pending-attachment-\(index)")
+      .overlay {
+        ComposerImageUploadOverlay(
+          store: store,
+          id: attachment.id,
+          byteCount: attachment.data.count,
+          cornerRadius: attachmentRadius
+        )
+        .opacity(arriving || viewing ? 0 : 1)
+        .allowsHitTesting(!(arriving || viewing))
+        .accessibilityHidden(arriving || viewing)
+      }
     }
   }
 
@@ -605,9 +618,6 @@ extension SessionView {
       focusComposer()
     }
     .onChange(of: messageFieldFocused) { _, focused in
-      // Typing comes before most holds on +: the recent strip's photos are
-      // warm by then (first focus on this screen only).
-      if focused { plusPhotos.primeOnIntent() }
       // Back from the photo sheet hands the keyboard back under the menu.
       if photoSheetKeepsMenu { return }
       // Typing takes the picker's place, like the keyboard replacing it.
@@ -660,11 +670,9 @@ extension SessionView {
     return items
   }
 
-  /// However the menu opened: its haptic and Paste row, and the newest
-  /// photos for the sheet's first frame (first time on this screen only).
+  /// However the menu opened: its haptic and Paste row.
   func attachmentMenuOpened() {
     attachmentMenuPress.menuOpened()
-    plusPhotos.primeOnIntent()
   }
 
   /// + opens the menu; the same button, now a ×, closes it (or the card).

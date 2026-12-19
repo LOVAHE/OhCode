@@ -65,7 +65,7 @@ enum ComposerPhotoViewer {
       accessories.append(MediaFlightAccessory(image: image, corner: .topTrailing, offset: removeBadgeOffset))
     }
     if let duration = videoDuration,
-       let image = render(VideoDurationBadge(duration: LibraryPhoto.formatDuration(duration))) {
+       let image = render(VideoDurationBadge(duration: ClockText.duration(duration))) {
       accessories.append(MediaFlightAccessory(image: image, corner: .bottomLeading))
     }
     return accessories
@@ -85,7 +85,8 @@ enum ComposerPhotoViewer {
       // A movie keeps its fallback poster; a cache-only draft has no reload address.
       let needsPixels = attachment.id == selected || attachment.videoDuration != nil || (attachment.data.isEmpty && server == nil)
       return MediaReferenceResolver.viewerPage(id: attachment.id.uuidString, data: attachment.data,
-                                               mediaHash: attachment.mediaHash, needsPixels: needsPixels)
+                                               mediaHash: attachment.data.isEmpty ? attachment.mediaHash : nil,
+                                               needsPixels: needsPixels)
         .map { (attachment, $0.image, $0.original) }
     }
     var pages = images.enumerated().map { index, page in

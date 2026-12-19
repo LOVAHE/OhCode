@@ -75,6 +75,7 @@ struct OpenCodeApp: App {
     AlertTextFields.install()
     if !isTesting {
       MetricKitClient.liveValue.start()
+      PerfRecording.launch()
       SessionNotifications.shared.onOpen = { destination in
         SceneWindows.store(for: destination, primary: Self.store).send(.notificationOpened(destination))
       }

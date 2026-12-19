@@ -136,7 +136,6 @@ struct PlaygroundHostView: View {
     .scrawlScreen("Playground › \(playground.title)")
     .scrawlContext("playground", playground.rawValue)
     .environment(\.composerPlaygroundBridge, host.bridge)
-    .environment(\.playgroundPhotoLibrary, host.dependencies.photoLibrary)
     .preferredColorScheme(appearance.colorScheme)
     .background { if TuningPerf.enabled { TuningPresetRenderProbe() } }
     .modifier(OptionalDynamicTypeModifier(size: textSize.dynamicTypeSize))

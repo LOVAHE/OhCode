@@ -258,6 +258,7 @@ final class LiveSessionActivity {
   private var isDeclined = false
   private var pendingEnd: Task<Void, Never>?
   private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+  private var backgroundTaskPerfStart: UInt64?
 
   func enqueue(_ request: Request) async {
     await runner.enqueue { await self.apply(request) }
@@ -333,6 +334,7 @@ final class LiveSessionActivity {
       backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Session activity") { [weak self] in
         self?.endBackgroundTask()
       }
+      backgroundTaskPerfStart = PerfRecording.begin()
     }
     pendingEnd = Task { [weak self] in
       try? await Task.sleep(for: Self.settleWindow)
@@ -369,6 +371,8 @@ final class LiveSessionActivity {
     guard backgroundTask != .invalid else { return }
     UIApplication.shared.endBackgroundTask(backgroundTask)
     backgroundTask = .invalid
+    if let start = backgroundTaskPerfStart { PerfRecording.backgroundTaskEnded("Session activity", began: start) }
+    backgroundTaskPerfStart = nil
   }
 
   private func record(_ name: String, _ detail: String) {

@@ -2,27 +2,19 @@ import ComposableArchitecture
 import SwiftUI
 import UIKit
 
-/// The bounds the panel grows out of: the background-activity capsule, the
-/// todo pill, and the composer pill rows it widens across.
+/// Each background-work capsule's bounds, so the panel can grow out of it.
 private struct BackgroundActivityAnchorKey: PreferenceKey {
-  static let defaultValue: [String: Anchor<CGRect>] = [:]
-  static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+  static let defaultValue: [BackgroundWorkSection: Anchor<CGRect>] = [:]
+  static func reduce(value: inout [BackgroundWorkSection: Anchor<CGRect>], nextValue: () -> [BackgroundWorkSection: Anchor<CGRect>]) {
     value.merge(nextValue()) { current, _ in current }
   }
 }
 
 extension View {
-  /// Marks the capsule the background-work panel anchors to.
-  func backgroundActivityAnchor() -> some View {
-    transformAnchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0["capsule"] = $1 }
-  }
-
-  func todoPillAnchor() -> some View {
-    transformAnchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0["todo"] = $1 }
-  }
-
-  func composerPillRowsAnchor() -> some View {
-    transformAnchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0["rows"] = $1 }
+  /// Marks the capsule the background-work panel anchors to: the running
+  /// work's, or the todo list's.
+  func backgroundActivityAnchor(_ section: BackgroundWorkSection = .work) -> some View {
+    transformAnchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0[section] = $1 }
   }
 
   /// The background-work panel above the composer and the shell output sheet.
@@ -133,9 +125,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
   /// rows leave the session at once; the panel closes over what it had.
   final class Retained {
     nonisolated deinit {}  // swiftlang/swift#88036; see ConnectionMonitor
-    var capsule: CGRect?
-    var todo: CGRect?
-    var pillRows: CGRect?
+    var capsules: [BackgroundWorkSection: CGRect] = [:]
     var agents: [OpenCodeSession] = []
     var shells: [OpenCodeShell] = []
     var scripts: [BackgroundScript] = []
@@ -168,8 +158,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
       .overlayPreferenceValue(BackgroundActivityAnchorKey.self) { anchors in
         GeometryReader { proxy in
           surface(
-            live: anchors["capsule"].map { proxy[$0] },
-            todo: anchors["todo"].map { proxy[$0] }, pillRows: anchors["rows"].map { proxy[$0] },
+            live: anchors.mapValues { proxy[$0] },
             active: active, hasWork: hasWork, drag: currentDrag, in: proxy
           )
         }
@@ -309,36 +298,35 @@ private struct BackgroundWorkPresentation: ViewModifier {
       }
   }
 
-  /// The capsule's frame, or while the panel is up or closing, where it last was.
-  private func capsule(_ live: CGRect?) -> CGRect? {
-    if let live { retained.capsule = live }
-    return live ?? (stage == .closed && !capsuleMounted ? nil : retained.capsule)
+  /// A capsule's frame, or while the panel is up or closing, where it last was.
+  private func capsule(_ kind: BackgroundWorkSection, live: [BackgroundWorkSection: CGRect]) -> CGRect? {
+    if let frame = live[kind] { retained.capsules[kind] = frame }
+    return live[kind] ?? (stage == .closed && !mounted(kind) ? nil : retained.capsules[kind])
   }
 
-  private typealias TodoRoot = (pill: CGRect, rows: CGRect)
+  private func mounted(_ kind: BackgroundWorkSection) -> Bool {
+    kind == .todo ? todoMounted : capsuleMounted
+  }
 
-  private func todoRoot(_ live: CGRect?, rows liveRows: CGRect?) -> TodoRoot? {
-    if let live { retained.todo = live }
-    if let liveRows { retained.pillRows = liveRows }
-    let kept = (section == .todo && stage != .closed) || todoMounted
-    guard let pill = live ?? (kept ? retained.todo : nil), let rows = liveRows ?? retained.pillRows else { return nil }
-    return (pill, rows)
+  private func shown(_ kind: BackgroundWorkSection) -> Bool {
+    kind == .todo ? todoShown : capsuleShown
   }
 
   private typealias ActiveRows = (agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript])
+  private typealias Capsules = [BackgroundWorkSection: CGRect]
 
   @ViewBuilder
-  private func surface(
-    live: CGRect?, todo liveTodo: CGRect?, pillRows: CGRect?, active: ActiveRows, hasWork: Bool, drag: BackgroundWorkDrag, in proxy: GeometryProxy
-  ) -> some View {
-    let capsule = capsule(live)
-    let todo = todoRoot(liveTodo, rows: pillRows)
+  private func surface(live: Capsules, active: ActiveRows, hasWork: Bool, drag: BackgroundWorkDrag, in proxy: GeometryProxy) -> some View {
+    let capsules = [BackgroundWorkSection.work, .todo].reduce(into: Capsules()) { result, kind in
+      result[kind] = capsule(kind, live: live)
+    }
     let isPanel = stage == .panel
     let dims = isPanel && section == .work
-    if capsule != nil || capsuleMounted || todo != nil {
+    if !capsules.isEmpty || capsuleMounted || todoMounted {
     let work = rows(active)
     let todos = todoRows()
-    let frames = panelFrames(capsule: capsule, todo: todo, agents: work.0, shells: work.1, scripts: work.2, todos: todos, in: proxy)
+    let column = panelColumn(live.isEmpty ? capsules : live, in: proxy)
+    let frames = panelFrames(capsules: capsules, column: column, agents: work.0, shells: work.1, scripts: work.2, todos: todos, in: proxy)
     #if DEBUG
     let origin = proxy.frame(in: .global).origin
     let _ = frames.map { (traced.pill = $0.pill.offsetBy(dx: origin.x, dy: origin.y), traced.panel = $0.panel.offsetBy(dx: origin.x, dy: origin.y)) }
@@ -352,36 +340,33 @@ private struct BackgroundWorkPresentation: ViewModifier {
         .onTapGesture { isPresented = false }
         .allowsHitTesting(dims && isPresented)
         .accessibilityHidden(true)
-      if section == .todo, let todo {
+      if section == .todo, let todo = capsules[.todo] {
         Color.clear
-          .frame(width: proxy.size.width, height: max(0, todo.pill.maxY + proxy.safeAreaInsets.top))
+          .frame(width: proxy.size.width, height: max(0, todo.maxY + proxy.safeAreaInsets.top))
           .contentShape(.rect)
           .offset(y: -proxy.safeAreaInsets.top)
           .onTapGesture { isPresented = false }
           .allowsHitTesting(isPanel && isPresented)
           .accessibilityHidden(true)
       }
-      // Kept while the capsule's glass leaves with the work, so it goes
-      // inside the container, never with it.
-      GlassEffectContainer {
-        ZStack(alignment: .topLeading) {
-          glass(
-            capsule: capsule, live: live != nil, todo: todo, todoLive: liveTodo != nil, work: work, todos: todos,
-            frames: frames, hasWork: hasWork, isPanel: isPanel, drag: drag, in: proxy
-          )
+      // Kept while a capsule's glass leaves with its work, so it goes
+      // inside the container, never with it. One container per capsule:
+      // side by side, their glass never merges, and each morphs only into
+      // its own section's panel.
+      ForEach([BackgroundWorkSection.work, .todo], id: \.self) { kind in
+        GlassEffectContainer {
+          ZStack(alignment: .topLeading) {
+            glass(
+              kind, capsule: capsules[kind], live: live[kind] != nil, work: work, todos: todos,
+              column: column, frames: frames, hasWork: hasWork, isPanel: isPanel, drag: drag, in: proxy
+            )
+          }
+          .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
-        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        // Like the pills it grows from, it hides under a panel grown out of
+        // the composer.
+        .hiddenUnderComposerPanel(isCovered)
       }
-      // Like the pills it grows from, it hides under a panel grown out of
-      // the composer.
-      .hiddenUnderComposerPanel(isCovered)
-      GlassEffectContainer {
-        ZStack(alignment: .topLeading) {
-          todoGlass(todo: todo, todos: todos, frames: frames, isPanel: isPanel, drag: drag, in: proxy)
-        }
-        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-      }
-      .hiddenUnderComposerPanel(isCovered)
     }
     .frame(width: proxy.size.width, height: proxy.size.height)
     .background { DrawnProbe { isDrawn = $0 } }
@@ -398,25 +383,27 @@ private struct BackgroundWorkPresentation: ViewModifier {
     section == .todo ? todoContentHeight : contentHeight
   }
 
-  private func todoPanelWidth(_ todo: TodoRoot, in proxy: GeometryProxy) -> (leading: CGFloat, width: CGFloat) {
-    (todo.rows.minX, proxy.size.width - 2 * todo.rows.minX)
+  /// The composer's column: the capsules stand at its leading edge, side
+  /// by side, and the panel spans it whichever one it grows out of.
+  private func panelColumn(_ capsules: Capsules, in proxy: GeometryProxy) -> (leading: CGFloat, width: CGFloat)? {
+    guard let leading = capsules.values.map(\.minX).min() else { return nil }
+    return (leading, proxy.size.width - 2 * leading)
   }
 
   private func panelFrames(
-    capsule: CGRect?, todo: TodoRoot?, agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript],
+    capsules: Capsules, column: (leading: CGFloat, width: CGFloat)?,
+    agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript],
     todos: [TodoProgressItem], in proxy: GeometryProxy
   ) -> PanelFrames? {
-    guard let root = section == .todo ? todo?.pill : capsule else { return nil }
+    guard let root = capsules[section] else { return nil }
     let pill = root.insetBy(dx: 0, dy: BackgroundWorkMotion.capsuleInset)
     let maxHeight = max(160, pill.maxY - proxy.safeAreaInsets.top - 72)
     let estimate = section == .todo
       ? BackgroundWorkPanel.estimatedHeight(agents: [], shells: [], todos: todos)
       : BackgroundWorkPanel.estimatedHeight(agents: agents, shells: shells, scripts: scripts)
     let height = max(pill.height, min(sectionHeight ?? estimate, maxHeight))
-    // Rooted on the capsule: its bottom and leading edges are the
-    // capsule's, and it widens across the composer's column and up. From
-    // the todo pill, it takes the same column and grows up from its bottom.
-    let column = section == .todo ? todo.map { todoPanelWidth($0, in: proxy) } : nil
+    // Rooted on its capsule: its bottom edge is the capsule's, and it
+    // widens across the composer's column and up.
     let leading = column?.leading ?? pill.minX
     let width = column?.width ?? proxy.size.width - 2 * pill.minX
     let panel = CGRect(x: leading, y: pill.maxY - height, width: max(pill.width, width), height: height)
@@ -427,81 +414,81 @@ private struct BackgroundWorkPresentation: ViewModifier {
 
   @ViewBuilder
   private func glass(
-    capsule: CGRect?, live: Bool, todo: TodoRoot?, todoLive: Bool, work: WorkRows, todos: [TodoProgressItem],
-    frames: PanelFrames?, hasWork: Bool, isPanel: Bool, drag: BackgroundWorkDrag, in proxy: GeometryProxy
+    _ kind: BackgroundWorkSection, capsule: CGRect?, live: Bool, work: WorkRows, todos: [TodoProgressItem],
+    column: (leading: CGFloat, width: CGFloat)?, frames: PanelFrames?, hasWork: Bool, isPanel: Bool,
+    drag: BackgroundWorkDrag, in proxy: GeometryProxy
   ) -> some View {
-    let (agents, shells, scripts) = work
+    let none: WorkRows = ([], [], [])
+    let (agents, shells, scripts) = kind == .todo ? none : work
+    let items = kind == .todo ? todos : []
     if let frames {
       // The panel's own gate stays mounted: a closing panel's leaving copy
       // can outlive the close (a fling holds off its removal), and with its
       // drag gesture it took every drag over the transcript (p547). Gated
       // here, live, it takes nothing from the moment any close begins.
       ZStack(alignment: .topLeading) {
-        if isPanel, section == .work {
+        if isPanel, section == kind {
           panelGlass(
-            agents: agents, shells: shells, scripts: scripts, todos: [], panel: frames.panel, pill: frames.pill,
+            agents: agents, shells: shells, scripts: scripts, todos: items, panel: frames.panel, pill: frames.pill,
             maxHeight: frames.maxHeight, drag: drag, origin: proxy.frame(in: .global).origin
           )
         }
       }
       .allowsHitTesting(isPanel && isPresented)
     }
-    if !isPanel, capsuleShown, let capsule {
-      capsuleButton(capsule: capsule, agents: agents, shells: shells, scripts: scripts, hasWork: hasWork, in: proxy)
+    if !isPanel, shown(kind), let capsule {
+      capsuleButton(
+        kind, capsule: capsule, agents: agents, shells: shells, scripts: scripts, todos: items,
+        lands: kind == .todo ? store.showsTodoProgress : hasWork, in: proxy
+      )
     }
     if !isPanel, live, let capsule {
       // Measured while the capsule shows, out of sight and touch, so
       // opening lays the panel out at its real height at once.
-      rowsView(agents: agents, shells: shells, scripts: scripts, todos: [], maxHeight: 0, isLive: false, isScrollable: false)
-        .frame(width: max(capsule.width, proxy.size.width - 2 * capsule.minX))
+      rowsView(agents: agents, shells: shells, scripts: scripts, todos: items, maxHeight: 0, isLive: false, isScrollable: false)
+        .frame(width: column?.width ?? max(capsule.width, proxy.size.width - 2 * capsule.minX))
         .fixedSize(horizontal: false, vertical: true)
         .hidden()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
-    if !isPanel, todoLive, let todo {
-      rowsView(agents: [], shells: [], scripts: [], todos: todos, maxHeight: 0, isLive: false, isScrollable: false)
-        .frame(width: todoPanelWidth(todo, in: proxy).width)
-        .fixedSize(horizontal: false, vertical: true)
-        .hidden()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
+  }
+
+  private func capsuleID(_ kind: BackgroundWorkSection) -> String {
+    kind == .todo ? "todo-progress" : "background-work"
   }
 
   @ViewBuilder
-  private func todoGlass(
-    todo: TodoRoot?, todos: [TodoProgressItem], frames: PanelFrames?, isPanel: Bool, drag: BackgroundWorkDrag, in proxy: GeometryProxy
+  private func capsuleLabel(
+    _ kind: BackgroundWorkSection, content: BackgroundWorkCapsuleContent,
+    agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript], settled: Int
   ) -> some View {
-    if let frames {
-      ZStack(alignment: .topLeading) {
-        if isPanel, section == .todo {
-          panelGlass(
-            agents: [], shells: [], scripts: [], todos: todos, panel: frames.panel, pill: frames.pill,
-            maxHeight: frames.maxHeight, drag: drag, origin: proxy.frame(in: .global).origin
-          )
-        }
+    if kind == .todo {
+      BackgroundWorkCapsuleLabel(content: content) {
+        Image(systemName: "checklist")
+          .symbolEffect(.bounce, value: settled)
       }
-      .allowsHitTesting(isPanel && isPresented)
-    }
-    if !isPanel, todoShown, let todo {
-      TodoPillGlass(
-        items: todos, pill: todo.pill, trailingGap: todo.rows.maxX - todo.pill.maxX,
-        morphs: section == .todo && store.showsTodoProgress, namespace: glassNamespace, transcript: transcript
-      ) {
-        onToggle()
-        section = .todo
-        isPresented.toggle()
+    } else {
+      BackgroundWorkCapsuleLabel(content: content) {
+        BackgroundWorkGlyph(
+          agents: agents, shells: shells, hasScripts: !scripts.isEmpty, waiting: store.waitingSessionIDs, probe: store.shellGlyphProbe, isPaused: !isDrawn
+        )
+          #if DEBUG
+          .environment(\.glyphStepTrace, GlassMorphTrace.isEnabled ? "capsule" : nil)
+          #endif
       }
     }
   }
 
-  /// The capsule: its glass shares the panel's identity, so tapping it
-  /// morphs this glass into the panel.
+  /// A capsule: its glass shares its section's panel identity, so tapping
+  /// it morphs this glass into the panel.
   private func capsuleButton(
-    capsule: CGRect, agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript], hasWork: Bool, in proxy: GeometryProxy
+    _ kind: BackgroundWorkSection, capsule: CGRect, agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript],
+    todos: [TodoProgressItem], lands: Bool, in proxy: GeometryProxy
   ) -> some View {
-    let summary = BackgroundWorkPanel.summary(agents: agents.count, shells: shells.count, scripts: scripts.count)
+    let content: BackgroundWorkCapsuleContent = kind == .todo
+      ? .todoProgress(todos)
+      : .work(agents: agents.count, shells: shells.count, scripts: scripts.count)
     let height = max(0, capsule.height - 2 * BackgroundWorkMotion.capsuleInset)
     // Keep the panel's shape type and glass identity, but give interactive
     // glass the actual end-cap radius instead of relying on path clamping.
@@ -512,41 +499,29 @@ private struct BackgroundWorkPresentation: ViewModifier {
     let room = max(capsule.width, proxy.size.width - capsule.minX)
     return Button {
       onToggle()
-      section = .work
+      section = kind
       isPresented.toggle()
     } label: {
-      BackgroundWorkCapsuleLabel(agents: agents.count, shells: shells.count, scripts: scripts.count) {
-        BackgroundWorkGlyph(
-          agents: agents, shells: shells, hasScripts: !scripts.isEmpty, waiting: store.waitingSessionIDs, probe: store.shellGlyphProbe, isPaused: !isDrawn
-        )
-          #if DEBUG
-          .environment(\.glyphStepTrace, GlassMorphTrace.isEnabled ? "capsule" : nil)
-          #endif
-      }
-      .frame(height: height)
-      // A word leaving fades where it stood; never past the glass.
-      .clipShape(shape)
-      .glassEffect(.regular.interactive(), in: shape)
-      .glassEffectID("background-work", in: glassNamespace)
-      // Arriving or leaving with the work, it materializes in place.
-      .glassEffectTransition(reducedMotion || !hasWork || section == .todo ? .materialize : .matchedGeometry)
-      .padding(.vertical, BackgroundWorkMotion.capsuleInset)
-      // Touches only: a VoiceOver shape here left the capsule unhittable
-      // once a call's captions closed over it.
-      .openCodeTapTarget(accessibility: false)
+      capsuleLabel(kind, content: content, agents: agents, shells: shells, scripts: scripts, settled: todos.filter(\.isSettled).count)
+        .frame(height: height)
+        // A word leaving fades where it stood; never past the glass.
+        .clipShape(shape)
+        .glassEffect(.regular.interactive(), in: shape)
+        .glassEffectID(capsuleID(kind), in: glassNamespace)
+        // Arriving or leaving with its work, or beside another section's panel, it materializes in place.
+        .glassEffectTransition(reducedMotion || !lands || section != kind ? .materialize : .matchedGeometry)
+        .padding(.vertical, BackgroundWorkMotion.capsuleInset)
+        // Touches only: a VoiceOver shape here left the capsule unhittable once a call's captions closed over it.
+        .openCodeTapTarget(accessibility: false)
     }
     .buttonStyle(.plain)
     // VoiceOver's frame is the button's whole 44 pt target, not the glass.
     .openCodeAccessibilityTarget()
     .modifier(CapsuleDragsTranscript(bridge: transcript))
-    .accessibilityIdentifier("background-activity")
-    .accessibilityLabel(summary)
-    // Open, the panel replaces it, so it only ever reads collapsed.
-    .accessibilityValue("Collapsed")
-    .accessibilityHint("Shows running subagents, shells and scripts")
+    .modifier(CapsuleAccessibility(content: content))
     // Counts changing: the glass resizes as the words change, on one spring
     // that a change arriving mid-flight retargets.
-    .animation(Motion.layout.animation(reduceMotion: reducedMotion), value: [agents.count, shells.count, scripts.count])
+    .animation(Motion.layout.animation(reduceMotion: reducedMotion), value: content)
     .frame(width: room, height: capsule.height, alignment: .leading)
     .position(x: capsule.minX + room / 2, y: capsule.midY)
   }
@@ -589,7 +564,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
       .frame(width: placed.width, height: placed.height, alignment: .topLeading)
       .clipShape(shape)
       .glassEffect(.regular, in: shape)
-      .glassEffectID(section == .todo ? TodoPillGlass.glassID : "background-work", in: glassNamespace)
+      .glassEffectID(capsuleID(section), in: glassNamespace)
       // With no capsule or todo pill left to land in, the panel's glass
       // leaves in place.
       .glassEffectTransition(reducedMotion || !landsInPill || isCovered ? .materialize : .matchedGeometry)
@@ -845,6 +820,29 @@ private struct BackgroundWorkPresentation: ViewModifier {
 }
 
 
+/// What VoiceOver reads for a capsule. Open, the panel replaces it, so it
+/// only ever reads collapsed.
+private struct CapsuleAccessibility: ViewModifier {
+  let content: BackgroundWorkCapsuleContent
+
+  func body(content view: Content) -> some View {
+    switch content {
+    case let .work(agents, shells, scripts):
+      view
+        .accessibilityIdentifier("background-activity")
+        .accessibilityLabel(BackgroundWorkPanel.summary(agents: agents, shells: shells, scripts: scripts))
+        .accessibilityValue("Collapsed")
+        .accessibilityHint("Shows running subagents, shells and scripts")
+    case let .todo(settled, total):
+      view
+        .accessibilityIdentifier("todo-progress")
+        .accessibilityLabel("Todo")
+        .accessibilityValue("\(settled) of \(total) done")
+        .accessibilityHint("Shows every task")
+    }
+  }
+}
+
 /// Running subagents and background shells, full width so titles never wrap.
 /// The presentation supplies its glass and frame.
 struct BackgroundWorkPanel: View {
@@ -1066,6 +1064,7 @@ struct ShellElapsedTime: View {
       label(at: .now)
     } else {
       TimelineView(.periodic(from: since, by: 1)) { context in
+        let _ = PerfRecording.redraw("BackgroundWorkPanel.elapsed", kind: "clock")
         label(at: context.date)
       }
     }

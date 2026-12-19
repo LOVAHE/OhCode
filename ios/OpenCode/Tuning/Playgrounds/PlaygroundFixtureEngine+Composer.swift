@@ -429,9 +429,9 @@ extension PlaygroundFixtureEngine {
     ])
   }
 
-  /// Opens the + menu, morphs its glass into the Photos sheet, picks 2 photos,
-  /// and taps Add so the sheet steps aside downward while the 2 photos fly into
-  /// the rising real composer's attachment strip.
+  /// Opens the + menu, morphs its glass into the Photos sheet, picks 2 photos
+  /// (drawn ones: Apple's picker can't be driven), and taps Add so the sheet
+  /// steps aside downward to the real composer's attachment strip.
   func playPlusPhotosSequence(
     in store: StoreOf<HomeFeature>,
     bridge: ComposerPlaygroundBridge,

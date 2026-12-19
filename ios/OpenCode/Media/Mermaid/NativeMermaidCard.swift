@@ -450,6 +450,7 @@ struct NativeMermaidCard: View {
           Task { await open() }
         } label: {
           TimelineView(.animation(paused: paused)) { timeline in
+            let _ = PerfRecording.redraw("MermaidCard")
             Canvas(opaque: true, rendersAsynchronously: false) { ctx, size in
               let states = paused
                 ? [:]

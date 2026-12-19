@@ -73,10 +73,6 @@ extension SessionView {
       // Its ink as far from the glass's leading edge as from its top; the
       // expanded text inset starts on the same line.
       glyphOffset: ComposerTunables.plusInkOffset.value,
-      peek: recentPeek,
-      onTouchDown: plusPhotos.primeOnIntent,
-      onHoldPeek: showRecentPhotos,
-      onPeekChoose: { addLibraryPhotos([$0]) },
       popsOnClose: attachmentMenu == .menu && !photoSheet.isShown
     )
     // Sliding from + to the rows must not open the drawer; loading, or as
@@ -460,17 +456,9 @@ extension SessionView {
     ))
   }
 
-  var todoPillTitle: String {
-    let items = store.todoProgress
-    return "\(items.filter(\.isSettled).count)/\(items.count)"
-  }
-
   var todoActivity: some View {
-    ComposerPillLabel(title: todoPillTitle, rolls: true) { Image(systemName: "checklist") }
-      .environment(\.isRollingNumberSizingOnly, true)
-      .hidden()
-      .accessibilityHidden(true)
-      .todoPillAnchor()
+    BackgroundWorkCapsuleSpace(content: .todoProgress(store.todoProgress))
+      .backgroundActivityAnchor(.todo)
       .transition(.identity)
   }
 

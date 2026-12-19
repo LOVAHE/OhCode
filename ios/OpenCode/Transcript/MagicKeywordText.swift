@@ -36,6 +36,7 @@ struct MagicKeywordText: View {
         styled(mentions, phase: 0)
       } else {
         TimelineView(.animation(minimumInterval: Self.minimumInterval, paused: timelineGate?.isPaused == true)) { context in
+          let _ = PerfRecording.redraw("MagicKeywordText")
           styled(mentions, phase: Self.phase(at: context.date))
         }
       }

@@ -61,6 +61,7 @@ struct ShellGlyph: View {
     let paused = !active || model.isResting(at: Date.timeIntervalSinceReferenceDate, shellIDs: shellIDs)
     // 60 Hz by Kit's choice, Oct 17: looks better than 30; Apple would allow lower
     TimelineView(.animation(minimumInterval: AmbientRate.foreground.minimumInterval, paused: paused)) { context in
+      let _ = PerfRecording.redraw("ShellGlyph")
       let now = context.date.timeIntervalSinceReferenceDate
       let field = model.advance(to: now, shellIDs: shellIDs, reduceMotion: still)
       #if DEBUG

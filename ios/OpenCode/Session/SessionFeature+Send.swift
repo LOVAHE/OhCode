@@ -301,13 +301,15 @@ extension SessionFeature {
       state.openProjectPicker()
       return .none
     }
-    guard !files.contains(where: \.isFailed) else {
+    let uploads = state.imageUploads
+    guard !files.contains(where: \.isFailed),
+          !attachments.contains(where: { uploads[$0.id]?.isFailed == true }) else {
       forgetSharedSend(&state)
       state.sendAfterUploads = nil
       haptics.play(.error)
       return .none
     }
-    if files.contains(where: \.isUploading) {
+    if files.contains(where: \.isUploading) || attachments.contains(where: { uploads[$0.id]?.isPending == true }) {
       // The message goes as soon as the last upload lands.
       if !isDeferred { haptics.play(.tap) }
       if attachments != state.pendingAttachments { state.pendingAttachments = attachments }

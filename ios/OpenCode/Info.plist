@@ -99,10 +99,6 @@
 	<string>Take photos to attach to messages and scan pairing codes to connect to your server.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save photos and videos you open in a session to your library.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Show recent photos inside the message composer so you can attach one.</string>
-	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
-	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Share where you are with a session when you choose Location from the + menu.</string>
 	<key>NSMicrophoneUsageDescription</key>

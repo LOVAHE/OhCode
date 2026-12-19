@@ -644,6 +644,7 @@ private final class MagicKeywordDisplayLinkTarget: NSObject {
 
   @objc func step(_ link: CADisplayLink) {
     guard let controller else { return link.invalidate() }
+    if PerfRecording.isOn { PerfRecording.displayLinkTick(link, source: "MagicKeywords") }
     controller.step()
   }
 }

@@ -189,6 +189,24 @@ nonisolated struct ComposerFileAttachment: Equatable, Identifiable, Sendable {
   }
 }
 
+nonisolated enum ComposerImageUpload: Equatable, Sendable {
+  case queued
+  case uploading
+  case failed(String)
+
+  var isPending: Bool {
+    switch self {
+    case .queued, .uploading: true
+    case .failed: false
+    }
+  }
+
+  var isFailed: Bool {
+    if case .failed = self { return true }
+    return false
+  }
+}
+
 @Reducer
 struct ComposerAttachmentsFeature {
   @ObservableState
@@ -207,11 +225,20 @@ struct ComposerAttachmentsFeature {
     var sendAfterUploads: OpenCodeDelivery?
     /// Shared files absorbed into this composer whose uploads haven't started.
     var unstartedUploadIDs: [UUID] = []
+    var imageUploads: [UUID: ComposerImageUpload] = [:]
+    var imageUploadSent: [UUID: Int64] = [:]
     /// The composer as an undo/revert left it, plus the pre-undo snapshot
     /// that Undo/Redo restores when the reverted draft is still untouched.
     var undoSnapshot: SessionFeature.State.UndoSnapshot?
 
-    var isUploadingFiles: Bool { pendingFiles.contains(where: \.isUploading) }
+    var isUploadingFiles: Bool {
+      pendingFiles.contains(where: \.isUploading)
+        || (!imageUploads.isEmpty && pendingAttachments.contains { imageUploads[$0.id]?.isPending == true })
+    }
+    var hasFailedUploads: Bool {
+      pendingFiles.contains(where: \.isFailed)
+        || (!imageUploads.isEmpty && pendingAttachments.contains { imageUploads[$0.id]?.isFailed == true })
+    }
     var isWaitingForUploads: Bool { sendAfterUploads != nil }
     var hasContent: Bool {
       !pendingAttachments.isEmpty || !pendingFiles.isEmpty || pendingLocation != nil
@@ -233,6 +260,11 @@ struct ComposerAttachmentsFeature {
     case fileUploadFinished(id: UUID, Result<String, OpenCodeClientError>)
     case fileRetryTapped(UUID)
     case fileRemoved(UUID)
+    case imageUploadProgress(id: UUID, sent: Int64)
+    case imageUploadFinished(id: UUID, Result<OpenCodeMediaUpload, OpenCodeClientError>)
+    case imageRetryTapped(UUID)
+    case imageDiscarded(OpenCodeOutgoingAttachment, wasUploading: Bool)
+    case mediaDeletionDue(hash: String, attempt: Int, settling: Bool)
     /// The + menu's Location: find the phone and attach it to the composer.
     case locationTapped
     case locationResponse(Result<SharedLocation, LocationClientError>)
@@ -246,6 +278,7 @@ struct ComposerAttachmentsFeature {
   nonisolated private enum CancelID: Hashable, Sendable {
     case location
     case upload(UUID)
+    case imageUpload(UUID)
   }
 
   @Dependency(\.location) var location
@@ -257,10 +290,18 @@ struct ComposerAttachmentsFeature {
       switch action {
       case let .attachmentRemoved(index):
         guard state.pendingAttachments.indices.contains(index) else { return .none }
-        state.pendingAttachments.remove(at: index)
+        let removed = state.pendingAttachments.remove(at: index)
         // Kit: “there should be haptics on closing these guys”.
         haptics.play(.lightTap)
-        return .none
+        state.imageUploadSent[removed.id] = nil
+        let upload = state.imageUploads.removeValue(forKey: removed.id)
+        let wasUploading = upload == .uploading
+        var effects: [Effect<Action>] = []
+        if upload != nil { effects.append(Self.cancelImageUpload(removed.id)) }
+        if removed.mediaHash != nil || wasUploading {
+          effects.append(.send(.imageDiscarded(removed, wasUploading: wasUploading)))
+        }
+        return effects.isEmpty ? .none : .merge(effects)
 
       case .locationTapped:
         guard !state.isLocating else { return .none }
@@ -319,7 +360,12 @@ struct ComposerAttachmentsFeature {
            .fileUploadProgress,
            .fileUploadFinished,
            .fileRetryTapped,
-           .fileRemoved:
+           .fileRemoved,
+           .imageUploadProgress,
+           .imageUploadFinished,
+           .imageRetryTapped,
+           .imageDiscarded,
+           .mediaDeletionDue:
         return .none
       }
     }
@@ -374,6 +420,50 @@ struct ComposerAttachmentsFeature {
       }
     }
     .cancellable(id: CancelID.upload(id), cancelInFlight: true)
+  }
+
+  static func uploadImage(
+    _ attachment: OpenCodeOutgoingAttachment,
+    server: OpenCodeServer,
+    uploadMedia: @escaping @Sendable (OpenCodeServer, Data, String) -> AsyncThrowingStream<OpenCodeMediaUploadEvent, any Error>
+  ) -> Effect<Action> {
+    let id = attachment.id
+    let data = attachment.data
+    let mime = attachment.mime
+    let step = max(Int64(data.count) / 20, 1)
+    return .run { send in
+      do {
+        var reported: Int64 = 0
+        for try await event in uploadMedia(server, data, mime) {
+          switch event {
+          case let .progress(sent):
+            guard sent - reported >= step else { continue }
+            reported = sent
+            await send(.imageUploadProgress(id: id, sent: sent))
+          case let .finished(uploaded):
+            await send(.imageUploadFinished(id: id, .success(uploaded)))
+            return
+          }
+        }
+        guard !Task.isCancelled else { return }
+        await send(.imageUploadFinished(id: id, .failure(OpenCodeClientError(message: "The upload ended early."))))
+      } catch {
+        guard !Task.isCancelled, !(error is CancellationError) else { return }
+        let failure: OpenCodeClientError
+        if let clientError = error as? OpenCodeClientError {
+          failure = clientError
+        } else {
+          AppLog.network.error("Image upload failed: \(OpenCodeClient.logDescription(error))")
+          failure = OpenCodeClientError(message: "Couldn’t upload image")
+        }
+        await send(.imageUploadFinished(id: id, .failure(failure)))
+      }
+    }
+    .cancellable(id: CancelID.imageUpload(id), cancelInFlight: true)
+  }
+
+  static func cancelImageUpload(_ id: UUID) -> Effect<Action> {
+    .cancel(id: CancelID.imageUpload(id))
   }
 
   static func cancelUpload(_ id: UUID, discardURL: URL) -> Effect<Action> {

@@ -55,10 +55,12 @@ final class PerformanceSmoothnessTests: GauntletUITestCase {
       try await Task.sleep(for: .milliseconds(500))
       self.app.buttons["Photos"].tap()
       try await Task.sleep(for: .seconds(1))
-      for index in [0, 2, 4] { self.app.buttons["plus-photo-lab-photo-\(index)"].tap() }
+      self.app.buttons["plus-photo-camera"].tap()
+      XCTAssertTrue(self.app.buttons["Take photo"].waitForExistence(timeout: 5))
+      try await Task.sleep(for: .seconds(1))
     } action: {
       try await self.perfStep("add-return")
-      self.app.buttons["plus-photo-add"].tap()
+      self.app.buttons["Take photo"].tap()
       try await Task.sleep(for: .seconds(2))
     }
   }

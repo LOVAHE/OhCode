@@ -176,6 +176,7 @@ struct ThinkingLineText: View {
             delay = 1
           }
           if next != typewriter { typewriter = next }
+          PerfRecording.redraw("ThinkingLine.typewriter", kind: "task")
           try? await Task.sleep(for: .seconds(delay))
         }
       }

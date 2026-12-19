@@ -22,9 +22,9 @@ import UIKit
 nonisolated enum Haptic: String, CaseIterable, Sendable {
   /// A control acted: Send, Copy, a mic press, a menu opening.
   case tap
-  /// A light control acted: the + menu and its recent photos opening, and
-  /// choosing one of their rows. As light as a pick (Kit: “too powerful on
-  /// those two pluses. They should be lighter”).
+  /// A light control acted: the + menu opening, and choosing one of its
+  /// rows. As light as a pick (Kit: “too powerful on those two pluses. They
+  /// should be lighter”).
   case lightTap
   /// A choice changed: a toggle, a picker, pin, mute, read, a row reached by sliding.
   case selection

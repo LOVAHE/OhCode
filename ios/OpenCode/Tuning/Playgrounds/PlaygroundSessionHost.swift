@@ -171,7 +171,6 @@ final class PlaygroundSessionHost {
     values.promptOutbox = PromptOutbox()
     values.undeliveredPrompts = UndeliveredPrompts()
     values.linkPreviewClient = LinkPreviewFixtures.immediateClient
-    values.photoLibrary = .labFixture(limited: false)
     values.systemIntegration = .testValue
     values.sessionNotifications = .testValue
     values.notificationPermission = .testValue

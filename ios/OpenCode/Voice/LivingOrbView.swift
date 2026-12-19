@@ -153,6 +153,7 @@ final class WispOrbRenderer: NSObject, MTKViewDelegate, DotScopeMetalRenderer {
   }
 
   func draw(in view: MTKView) {
+    PerfRecording.redraw("LivingOrb", kind: "metal")
     let size = view.drawableSize, scale = CGFloat(view.contentScaleFactor)
     guard size.width >= 1, size.height >= 1, scale > 0 else { return }
     let tuning = tuning.clamped()

@@ -33,6 +33,45 @@ nonisolated struct AgentActivityIdentity: Equatable, Sendable {
     return fused < 0 ? fused + 2 * .pi : fused
   }
 
+  struct Motion: Equatable, Sendable {
+    var speed: Double
+    var heading: Double?
+    var clockwise: Bool
+  }
+
+  static let speeds = 0.75...1.35
+
+  static func motion(for key: String) -> Motion {
+    let bits = spread(hash(key) ^ 0x2545_F491)
+    let position = Double(bits & 0xFFFF) / 65535
+    let heading = Double(spread(hash(key) ^ 0x5851_F42D) % 3600) / 3600 * 2 * .pi
+    return Motion(
+      speed: speeds.lowerBound * pow(speeds.upperBound / speeds.lowerBound, position),
+      heading: heading,
+      clockwise: bits >> 31 == 1
+    )
+  }
+
+  static func motion(fusing keys: [String]) -> Motion? {
+    guard let first = keys.first else { return nil }
+    if keys.count == 1 { return Self.motion(for: first) }
+    var signed = 0.0, total = 0.0, x = 0.0, y = 0.0
+    for key in keys {
+      let motion = Self.motion(for: key)
+      signed += motion.clockwise ? motion.speed : -motion.speed
+      total += motion.speed
+      if let heading = motion.heading {
+        x += cos(heading) * motion.speed; y += sin(heading) * motion.speed
+      }
+    }
+    var heading: Double?
+    if (x * x + y * y).squareRoot() > 1e-9 {
+      let fused = atan2(y, x)
+      heading = fused < 0 ? fused + 2 * .pi : fused
+    }
+    return Motion(speed: total / Double(keys.count), heading: heading, clockwise: signed >= 0)
+  }
+
   static func hash(_ key: String) -> UInt32 {
     var value: UInt32 = 5381
     for byte in key.utf8 { value = (value &* 33) ^ UInt32(byte) }

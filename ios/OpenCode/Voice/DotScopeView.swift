@@ -572,6 +572,9 @@ final class DotScopeRenderer: NSObject, MTKViewDelegate, DotScopeMetalRenderer {
 
   func draw(in view: MTKView) {
     guard let grid = field.prepareGrid(in: view) else { return }
+    #if !OPENCODE_SHARE
+    PerfRecording.redraw("DotScope", kind: "metal")
+    #endif
 
     let target: SIMD2<Float> = switch mode {
     case .preview: [DotScopeSimulation.windowInset, DotScopeSimulation.windowInset]

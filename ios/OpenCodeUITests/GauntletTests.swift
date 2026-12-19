@@ -1627,10 +1627,11 @@ final class GauntletTests: GauntletUITestCase {
     tap(app.buttons["Remove image attachment 1"])
     try await waitUntil { !first.exists && self.selectedPickerItemCount == 0 }
 
-    // Outside the card closes it and the field takes focus back.
+    // Outside the sheet closes it and the field takes focus back.
     tapPickerItem(4)
     XCTAssertTrue(first.waitForExistence(timeout: 8))
-    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 6, dy: inlinePhotoPicker.frame.midY)).tap()  // beside the tall card
+    let top = app.buttons["plus-photo-grabber"].frame.minY
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: inlinePhotoPicker.frame.midX, dy: top - 16)).tap()  // just above the sheet
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3), "The message field regains focus")
     XCTAssertFalse(inlinePhotoPicker.exists)
     XCTAssertTrue(first.exists)

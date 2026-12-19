@@ -14,9 +14,6 @@ enum ComposerFileSource {
   /// A video picked in the system photo picker. The staged file takes `id`,
   /// so the picker can find its chip again when the video is deselected.
   case photosPickerItem(PhotosPickerItem, id: UUID = UUID())
-  /// A video from the photo sheet's grid: `export` writes its movie into the
-  /// folder it's given (`PhotoLibraryClient.videoFile`), staged under `id`.
-  case libraryVideo(export: @Sendable (_ folder: URL) async -> URL?, id: UUID = UUID())
 }
 
 /// Photos hands over movies as a temporary file; copy it before it goes away.
@@ -31,9 +28,9 @@ struct ComposerMovieFile: Transferable {
 }
 
 /// A Photos video's tile: its first frame, as Photos shows it, and its
-/// length, read from the staged movie, so a video from the grid, the hold's
-/// strip or All Photos looks like a photo with a duration badge while the
-/// movie itself uploads.
+/// length, read from the staged movie, so a video picked in the photo sheet
+/// or All Photos looks like a photo with a duration badge while the movie
+/// itself uploads.
 nonisolated enum ComposerMoviePoster {
   /// Room to aspect-fill the 76 pt tile at 3×.
   static let maxPixels: CGFloat = 480
@@ -101,26 +98,7 @@ final class ComposerFileImporter {
       guard var staged = try? await item.loadTransferable(type: ComposerMovieFile.self)?.staged else { return nil }
       staged.id = id
       return await ComposerMoviePoster.adding(to: staged)
-    case let .libraryVideo(export, id):
-      guard let staged = await stage(libraryVideo: export, id: id) else { return nil }
-      return await ComposerMoviePoster.adding(to: staged)
     }
-  }
-
-  /// The movie is written into a folder of its own in the staging
-  /// directory, staged under `id`, and that folder discarded.
-  @concurrent
-  private static func stage(libraryVideo export: @Sendable (URL) async -> URL?, id: UUID) async -> ComposerStagedFile? {
-    let folder = ComposerFileStaging.directory.appending(component: UUID().uuidString, directoryHint: .isDirectory)
-    defer { ComposerFileStaging.discard(folder.appending(component: "movie")) }
-    do {
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    } catch {
-      AppLog.app.error("Couldn’t make a folder for a library video: \((error as NSError).code)")
-      return nil
-    }
-    guard let movie = await export(folder) else { return nil }
-    return try? ComposerFileStaging.stage(movie, id: id)
   }
 
   @concurrent

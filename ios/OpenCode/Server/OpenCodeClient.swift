@@ -56,6 +56,9 @@ nonisolated struct OpenCodeClient: Sendable {
   /// (`POST /api/experimental/fs/write`) and finishes with its absolute path.
   /// Cancelling the consuming task cancels the transfer.
   var uploadFile: @Sendable (_ server: OpenCodeServer, _ directory: String?, _ file: URL, _ name: String) -> AsyncThrowingStream<OpenCodeUploadEvent, any Error>
+  var uploadMedia: (@Sendable (_ server: OpenCodeServer, _ data: Data, _ mime: String) -> AsyncThrowingStream<OpenCodeMediaUploadEvent, any Error>)? = nil
+  var mediaExists: @Sendable (_ server: OpenCodeServer, _ hash: String) async throws(OpenCodeClientError) -> Bool = { _, _ in true }
+  var deleteMedia: @Sendable (_ server: OpenCodeServer, _ hash: String) async throws(OpenCodeClientError) -> Void = { _, _ in }
   var waitForIdle: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> Void
   var isSessionActive: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> Bool = { _, _ in false }
   /// One page of a session's history as a voice watch reads a run, newest
@@ -209,6 +212,9 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
       try await requestAssistantReply(server, sessionID: sessionID, afterMessageID: afterMessageID, acrossSteers: true)
     },
     uploadFile: uploadFile,
+    uploadMedia: uploadMedia,
+    mediaExists: requestMediaExists,
+    deleteMedia: requestDeleteMedia,
     waitForIdle: { server, sessionID throws(OpenCodeClientError) in
       @Dependency(\.continuousClock) var clock
       try await requestWaitForIdle(server, sessionID: sessionID, clock: clock)
@@ -287,6 +293,9 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
     client.beginTranscript = { _, _, _, _ in nil }
     client.activeSessionParents = { _, _, _ in [:] }
     client.contextUsage = { _, _ in .inconclusive }
+    client.uploadMedia = nil
+    client.mediaExists = { _, _ in true }
+    client.deleteMedia = { _, _ in }
     client.moveToBackground = { _, _ in }
     client.runningJobs = { _, _ in [] }
     client.cancelJob = { _, _ in }

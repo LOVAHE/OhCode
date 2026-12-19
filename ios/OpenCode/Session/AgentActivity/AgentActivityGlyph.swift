@@ -49,6 +49,7 @@ struct AgentActivityGlyph: View {
     // 60 Hz by Kit's choice, Oct 17: looks better than 30; Apple would allow lower
     let interval: Double? = reducedMotion && resting ? 0.5 : AmbientRate.foreground.minimumInterval
     TimelineView(.animation(minimumInterval: interval, paused: paused)) { context in
+      let _ = PerfRecording.redraw("AgentActivityGlyph.orb")
       let frame = model.advance(
         to: context.date.timeIntervalSinceReferenceDate, source: source, lab: lab, reduceMotion: reducedMotion
       )
@@ -115,6 +116,14 @@ extension AgentActivitySource {
     case .running, .session, .lab: nil
     }
   }
+
+  fileprivate var motion: AgentActivityIdentity.Motion? {
+    switch self {
+    case let .subagent(agent): agent.showsIdentity ? agent.sessionID.map(AgentActivityIdentity.motion(for:)) : nil
+    case .summary: AgentActivityIdentity.motion(fusing: hueKeys)
+    case .running, .session, .lab: nil
+    }
+  }
 }
 
 /// Visual state outlives a mounted glyph, not a reducer or its effects. A
@@ -174,16 +183,25 @@ final class AgentActivityGlyphModel {
   private var phase: Double?
   private var hues: [(key: String, hue: Double, weight: GyroValue)] = []
   private var hueTurn = 0.0
+  private var motion: AgentActivityIdentity.Motion?
+  private var speed = GyroValue(1, config: Gyro.SLOW, precision: 0.002)
+  private var mirror = GyroValue(0, config: .smooth(0.8), precision: 0.002)
+  private var course: Double?
+  private var rotation = GyroValue(0, config: Gyro.SLOW, precision: 0.002)
+  private var failing = false
+  private var cells = (rotation: 0.0, plain: GyroCell.seven, mirrored: GyroCell.seven.map { $0.turned(0, mirrored: true) })
+  private var easing = false
 
   /// Showing `activity` and still.
-  func rests(in activity: AgentActivity) -> Bool { gyro?.op == activity && gyro?.isResting == true }
+  func rests(in activity: AgentActivity) -> Bool { gyro?.op == activity && gyro?.isResting == true && !easing }
 
   func advance(to now: TimeInterval, source: AgentActivitySource, lab: AgentActivityOverride?, reduceMotion: Bool) -> Frame {
     let activity = source.activity(at: now, lab: lab)
     let counts = source.counts(at: now, lab: lab)
     let changed = source != self.source
     let phase = changed ? source.phase : self.phase
-    if gyro == nil || reduceMotion != self.reduceMotion {
+    let fresh = gyro == nil || reduceMotion != self.reduceMotion
+    if fresh {
       // First sight: the state as it stands, settled, never an entrance.
       gyro = ActivityGyro(activity, reduceMotion: reduceMotion, seed: phase ?? Double(abs(ObjectIdentifier(self).hashValue % 97)) / 13)
       self.reduceMotion = reduceMotion
@@ -201,6 +219,24 @@ final class AgentActivityGlyphModel {
       self.phase = phase
       self.source = source
       retarget(hues: source.hueKeys, immediate: reduceMotion)
+      if let motion = source.motion {
+        self.motion = motion
+        if let heading = motion.heading { course = heading - .pi }
+      }
+    }
+    let failing = activity == .failed
+    if fresh || changed || failing != self.failing {
+      self.failing = failing
+      let still = reduceMotion || motion == nil
+      let immediate = fresh || reduceMotion
+      speed.to(still ? 1 : motion?.speed ?? 1, immediate: immediate)
+      mirror.to(still ? 0 : motion?.clockwise == true ? 1 : 0, immediate: immediate)
+      if let course {
+        if fresh { rotation.set(course) }
+        let quarter = Double.pi / 2
+        let target = failing ? (rotation.value / quarter).rounded() * quarter : course
+        rotation.to(rotation.value + Gyro.wrap(target - rotation.value), immediate: immediate)
+      }
     }
     if gyro.op != activity { gyro.set(activity) }
     let new = counts.since(self.counts)
@@ -212,7 +248,18 @@ final class AgentActivityGlyphModel {
     let rawDt = min(1 / 30, max(0, now - (last ?? now))) * source.rate
     let dt = AnimationTimeScale.shared.scaledDelta(rawDt)
     last = now
-    var remaining = dt
+    speed.step(dt)
+    let mirrorMoving = mirror.step(dt)
+    let rotationMoving = rotation.step(dt)
+    if cells.rotation != rotation.value {
+      cells = (
+        rotation.value,
+        GyroCell.seven.map { $0.turned(rotation.value, mirrored: false) },
+        GyroCell.seven.map { $0.turned(rotation.value, mirrored: true) }
+      )
+    }
+    let run = dt * max(0, speed.value)
+    var remaining = run
     while remaining > 1e-6 {
       let step = min(1 / 30, remaining)
       gyro.step(step)
@@ -221,10 +268,13 @@ final class AgentActivityGlyphModel {
     var huesMoving = false
     for i in hues.indices { huesMoving = hues[i].weight.step(dt) || huesMoving }
     hues.removeAll { $0.weight.target == 0 && $0.weight.value < 1e-3 }
-    if !reduceMotion, hues.count > 1 { hueTurn = (hueTurn + dt * Self.hueSpeed).truncatingRemainder(dividingBy: Gyro.TAU) }
+    if !reduceMotion, hues.count > 1 {
+      hueTurn = (hueTurn + run * Self.hueSpeed * (2 * mirror.value - 1)).truncatingRemainder(dividingBy: Gyro.TAU)
+    }
+    easing = huesMoving || mirrorMoving || rotationMoving
     return Frame(
-      field: gyro.render(GyroCell.seven, dt: dt),
-      resting: gyro.isResting && !huesMoving,
+      field: gyro.render(cells.plain, mirrored: cells.mirrored, mirror: Gyro.clamp(mirror.value, 0, 1), dt: run),
+      resting: gyro.isResting && !easing,
       stepped: dt > 0,
       activity: activity,
       hues: blend
@@ -251,7 +301,7 @@ final class AgentActivityGlyphModel {
   private var blend: AgentActivityOrb.Hues? {
     if hues.isEmpty { return nil }
     if hues.count == 1, hues[0].weight.target == 1, hues[0].weight.value == 1 { return nil }
-    return AgentActivityOrb.Hues(members: hues.map { (hue: $0.hue, weight: max(0, $0.weight.value)) }, turn: hueTurn)
+    return AgentActivityOrb.Hues(members: hues.map { (hue: $0.hue, weight: max(0, $0.weight.value)) }, turn: hueTurn + rotation.value)
   }
 }
 

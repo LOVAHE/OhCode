@@ -443,6 +443,7 @@ final class ResonanceFieldRenderer: NSObject, MTKViewDelegate, DotScopeMetalRend
   }
 
   func draw(in view: MTKView) {
+    PerfRecording.redraw("ResonanceField", kind: "metal")
     guard let scene else { return }
     if input?.wake == nil { input?.wake = { [weak view] in (view as? DotScopeMTKView)?.isSettled = false } }
     let scale = Double(view.contentScaleFactor)

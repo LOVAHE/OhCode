@@ -1,7 +1,6 @@
 import ComposableArchitecture
 import CoreGraphics
 import Foundation
-import Photos
 import Testing
 import UIKit
 @testable import OpenCode
@@ -134,17 +133,15 @@ nonisolated private func kinds(_ samples: [PhotoFlightSample]) -> [MotionFinding
     let flights = PhotoFlights()
     defer { flights.reset() }
     let bounds = CGRect(x: 0, y: 0, width: 400, height: 900)
-    flights.sheetViewport = CGRect(x: 0, y: 500, width: 400, height: 400)
-    flights.source("above", .init(frame: CGRect(x: 0, y: 390, width: 100, height: 100), radius: 0, isSheet: true))
-    flights.source("partial", .init(frame: CGRect(x: 0, y: 450, width: 100, height: 100), radius: 0, isSheet: true))
+    flights.source("empty", .init(frame: CGRect(x: 0, y: 500, width: 0, height: 100), radius: 0))
     flights.source("outside", .init(frame: CGRect(x: 410, y: 500, width: 100, height: 100), radius: 0))
     flights.source("gone", .init(frame: CGRect(x: 0, y: 500, width: 100, height: 100), radius: 0))
     flights.source("gone", nil)
-    flights.prepare(["above", "partial", "outside", "gone"].map { (photo: $0, attachment: UUID()) }, in: bounds)
+    flights.prepare(["empty", "outside", "gone"].map { (photo: $0, attachment: UUID()) }, in: bounds)
     #expect(flights.flights.isEmpty)
     #expect(flights.hiddenAttachments.isEmpty)
     #expect(!flights.isFlying)
-    flights.source("visible", .init(frame: CGRect(x: 20, y: 520, width: 100, height: 100), radius: 0, isSheet: true))
+    flights.source("visible", .init(frame: CGRect(x: 20, y: 520, width: 100, height: 100), radius: 0))
     flights.prepare([(photo: "visible", attachment: UUID())], in: bounds)
     #expect(flights.flights.count == 1)
   }
@@ -180,81 +177,6 @@ nonisolated private func kinds(_ samples: [PhotoFlightSample]) -> [MotionFinding
     flights.reset()
     #expect(flights.source(secondPhotoID) == nil)
     #expect(flights.source("tile-1") != nil)
-  }
-
-  @MainActor @Test func photoLibraryUpgradesOpportunisticThumbnailsRespectsScaleAndInvalidatesModifiedAssets() async {
-    let modifiedDate1 = Date(timeIntervalSince1970: 1_000)
-    let modifiedDate2 = Date(timeIntervalSince1970: 2_000)
-    let currentModified = LockIsolated(modifiedDate1)
-    let currentAccess = LockIsolated<PhotoLibraryAccess>(.full)
-    let stopCachingCount = LockIsolated(0)
-    let requestedScales = LockIsolated<[CGFloat]>([])
-
-    let degradedImage = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image { ctx in
-      UIColor.gray.setFill()
-      ctx.fill(CGRect(x: 0, y: 0, width: 10, height: 10))
-    }
-    let highQuality2x = UIGraphicsImageRenderer(size: CGSize(width: 280, height: 280)).image { ctx in
-      UIColor.blue.setFill()
-      ctx.fill(CGRect(x: 0, y: 0, width: 280, height: 280))
-    }
-    let highQuality3x = UIGraphicsImageRenderer(size: CGSize(width: 420, height: 420)).image { ctx in
-      UIColor.green.setFill()
-      ctx.fill(CGRect(x: 0, y: 0, width: 420, height: 420))
-    }
-
-    await withDependencies {
-      $0.photoLibrary = PhotoLibraryClient(
-        access: { currentAccess.value },
-        requestAccess: { currentAccess.value },
-        recent: { _ in
-          [LibraryPhoto(id: "p1", created: modifiedDate1, modified: currentModified.value)]
-        },
-        thumbnail: { _, _, scale, onDegraded in
-          requestedScales.withValue { $0.append(scale) }
-          onDegraded?(degradedImage)
-          return scale >= 3 ? highQuality3x : highQuality2x
-        },
-        stopCaching: {
-          stopCachingCount.withValue { $0 += 1 }
-        },
-        imageData: { _ in nil },
-        changes: { AsyncStream { $0.finish() } },
-        manageLimitedSelection: {}
-      )
-    } operation: {
-      let library = PlusPhotoLibrary()
-      await library.load()
-      var sawDegraded = false
-      let loaded2x = await library.thumbnail("p1", side: 140, scale: 2) { preview in
-        if preview === degradedImage { sawDegraded = true }
-      }
-      #expect(sawDegraded)
-      #expect(loaded2x === highQuality2x)
-      #expect(library.cachedThumbnail("p1", side: 140, scale: 2) === highQuality2x)
-      #expect(library.cachedThumbnail("p1", side: 140, scale: 3) == nil)
-
-      let loaded3x = await library.thumbnail("p1", side: 140, scale: 3)
-      #expect(loaded3x === highQuality3x)
-      #expect(library.cachedThumbnail("p1", side: 140, scale: 3) === highQuality3x)
-
-      // Modifying the asset invalidates cached thumbnails on reload.
-      currentModified.setValue(modifiedDate2)
-      await library.load()
-      #expect(library.cachedThumbnail("p1", side: 140, scale: 2) == nil)
-      #expect(library.cachedThumbnail("p1", side: 140, scale: 3) == nil)
-
-      // Losing access or stopping tears down cached thumbnails and calls stopCaching.
-      _ = await library.thumbnail("p1", side: 140, scale: 3)
-      #expect(library.cachedThumbnail("p1", side: 140, scale: 3) === highQuality3x)
-      currentAccess.setValue(.denied)
-      await library.load()
-      #expect(library.cachedThumbnail("p1", side: 140, scale: 3) == nil)
-      #expect(stopCachingCount.value >= 1)
-
-      library.stop()
-      #expect(stopCachingCount.value >= 2)
-    }
   }
 
   @Test func supersedingImportAndSynchronousMembershipKeepLastFlightAliveAndRetireOldBatchOnly() async {
@@ -380,220 +302,6 @@ nonisolated private func kinds(_ samples: [PhotoFlightSample]) -> [MotionFinding
     #expect(errorResult == nil)
   }
 
-  @Test func degradedPreviewFollowedByNilIsNotCachedAndGenerationGuardsStopStaleWrites() async {
-    let degradedImage = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { ctx in
-      UIColor.systemOrange.setFill()
-      ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
-    }
-    let finalImage = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).image { ctx in
-      UIColor.systemTeal.setFill()
-      ctx.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
-    }
-    let terminalResult = LockIsolated<UIImage?>(nil)
-    let thumbContinuation = LockIsolated<CheckedContinuation<UIImage?, Never>?>(nil)
-
-    await withDependencies {
-      $0.photoLibrary = PhotoLibraryClient(
-        access: { .full },
-        requestAccess: { .full },
-        recent: { _ in [LibraryPhoto(id: "p1", created: Date(timeIntervalSince1970: 1_000), modified: Date(timeIntervalSince1970: 2_000))] },
-        thumbnail: { _, _, _, onDegraded in
-          onDegraded?(degradedImage)
-          if let gate = thumbContinuation.value {
-            return await withCheckedContinuation { thumbContinuation.setValue($0); gate.resume(returning: nil) }
-          }
-          return terminalResult.value
-        },
-        stopCaching: {},
-        imageData: { _ in nil },
-        changes: { AsyncStream { $0.finish() } },
-        manageLimitedSelection: {}
-      )
-    } operation: {
-      let library = PlusPhotoLibrary()
-      await library.load()
-
-      // Degraded preview followed by terminal nil must not be cached as final.
-      var sawDegraded = false
-      let failedFinal = await library.thumbnail("p1", side: 140, scale: 2) { preview in
-        if preview === degradedImage { sawDegraded = true }
-      }
-      #expect(sawDegraded)
-      #expect(failedFinal == nil)
-      #expect(library.cachedThumbnail("p1", side: 140, scale: 2) == nil)
-
-      // Generation bump during in-flight thumbnail load prevents stale cache writes.
-      var readyContinuation: CheckedContinuation<UIImage?, Never>?
-      let waitForThumbStart = Task { @MainActor in
-        await withCheckedContinuation { (cont: CheckedContinuation<UIImage?, Never>) in
-          thumbContinuation.setValue(cont)
-        }
-      }
-      let inflightThumb = Task { @MainActor in
-        await library.thumbnail("p1", side: 140, scale: 2)
-      }
-      _ = await waitForThumbStart.value
-      readyContinuation = thumbContinuation.value
-      thumbContinuation.setValue(nil)
-
-      // Purge bumps generation before the in-flight thumbnail finishes.
-      library.purgeCache()
-      readyContinuation?.resume(returning: finalImage)
-      let staleLoaded = await inflightThumb.value
-      #expect(staleLoaded == nil)
-      #expect(library.cachedThumbnail("p1", side: 140, scale: 2) == nil)
-    }
-  }
-
-  @Test func photoCacheGateSerializesCommitAndStopUnderOneLock() {
-    let events = LockIsolated<[String]>([])
-    let gate = PhotoCacheGate<String>(
-      stopAll: {
-        events.withValue { $0.append("stop") }
-      },
-      startWarmup: { assets, scale in
-        events.withValue { $0.append("start:\(assets.joined(separator: ","))@\(Int(scale))x") }
-      }
-    )
-
-    // Token captured before MainActor suspension; stopCaching before commit rejects the stale fetch.
-    let staleToken = gate.currentGeneration()
-    gate.stopCaching()
-    #expect(!gate.isCurrent(staleToken))
-    #expect(!gate.commit(expectedGeneration: staleToken, assetsByID: ["p1": "asset-1"], warmupAssets: ["asset-1"], scale: 3))
-    #expect(gate.cachedAsset("p1") == nil)
-    #expect(events.value == ["stop"])
-
-    // Current token commits atomically under the lock.
-    let validToken = gate.currentGeneration()
-    #expect(gate.commit(expectedGeneration: validToken, assetsByID: ["p1": "asset-1"], warmupAssets: ["asset-1"], scale: 3))
-    #expect(gate.cachedAsset("p1") == "asset-1")
-    #expect(events.value == ["stop", "stop", "start:asset-1@3x"])
-
-    gate.stopCaching()
-    #expect(gate.cachedAsset("p1") == nil)
-    #expect(events.value == ["stop", "stop", "start:asset-1@3x", "stop"])
-  }
-
-  @Test func deniedAccessStartsWatchingAndReloadsWhenLaterAuthorizedAndCacheKeyIsObservable() async {
-    let currentAccess = LockIsolated<PhotoLibraryAccess>(.denied)
-    let modifiedDate1 = Date(timeIntervalSince1970: 1_000)
-    let modifiedDate2 = Date(timeIntervalSince1970: 2_000)
-    let currentModified = LockIsolated<Date>(modifiedDate1)
-    let changeContinuation = LockIsolated<AsyncStream<Void>.Continuation?>(nil)
-
-    await withDependencies {
-      $0.photoLibrary = PhotoLibraryClient(
-        access: { currentAccess.value },
-        requestAccess: { currentAccess.value },
-        recent: { _ in
-          [LibraryPhoto(id: "p1", created: modifiedDate1, modified: currentModified.value)]
-        },
-        thumbnail: { _, _, _, _ in nil },
-        stopCaching: {},
-        imageData: { _ in nil },
-        changes: {
-          AsyncStream { continuation in
-            changeContinuation.setValue(continuation)
-          }
-        },
-        manageLimitedSelection: {}
-      )
-    } operation: {
-      let library = PlusPhotoLibrary()
-      await library.load()
-      #expect(library.access == .denied)
-      #expect(library.photos.isEmpty)
-      #expect(changeContinuation.value != nil)
-
-      // Later authorization change delivered over changes() reloads photos.
-      currentAccess.setValue(.full)
-      changeContinuation.value?.yield()
-      for _ in 0..<40 where library.photos.isEmpty {
-        await Task.yield()
-      }
-      #expect(library.access == .full)
-      #expect(library.photos.map(\.id) == ["p1"])
-      #expect(library.cacheKey(for: "p1", side: 64, scale: 2).modified == modifiedDate1)
-
-      // Reading cacheKey(for:side:scale:) is tracked by @Observable so RecentPhotoPeekTile restarts on modification.
-      let observedChange = LockIsolated(false)
-      withObservationTracking {
-        _ = library.cacheKey(for: "p1", side: 64, scale: 2)
-      } onChange: {
-        observedChange.setValue(true)
-      }
-
-      currentModified.setValue(modifiedDate2)
-      await library.load()
-      #expect(observedChange.value)
-      #expect(library.cacheKey(for: "p1", side: 64, scale: 2).modified == modifiedDate2)
-      library.stop()
-    }
-  }
-
-  @Test func staleAuthorizedReloadDoesNotRepublishAfterAccessLossWhileWatcherSurvives() async {
-    let currentAccess = LockIsolated<PhotoLibraryAccess>(.full)
-    let recentGate = LockIsolated<CheckedContinuation<[LibraryPhoto], Never>?>(nil)
-    let changeContinuation = LockIsolated<AsyncStream<Void>.Continuation?>(nil)
-    let freshPhoto = LibraryPhoto(id: "fresh", created: Date(timeIntervalSince1970: 1_000), modified: Date(timeIntervalSince1970: 2_000))
-    let stalePhoto = LibraryPhoto(id: "stale", created: Date(timeIntervalSince1970: 500), modified: Date(timeIntervalSince1970: 600))
-
-    await withDependencies {
-      $0.photoLibrary = PhotoLibraryClient(
-        access: { currentAccess.value },
-        requestAccess: { currentAccess.value },
-        recent: { _ in
-          if recentGate.value == nil, currentAccess.value == .full, changeContinuation.value == nil {
-            return await withCheckedContinuation { recentGate.setValue($0) }
-          }
-          return [freshPhoto]
-        },
-        thumbnail: { _, _, _, _ in nil },
-        stopCaching: {},
-        imageData: { _ in nil },
-        changes: {
-          AsyncStream { continuation in
-            changeContinuation.setValue(continuation)
-          }
-        },
-        manageLimitedSelection: {}
-      )
-    } operation: {
-      let library = PlusPhotoLibrary()
-      let staleLoadTask = Task { @MainActor in
-        await library.load()
-      }
-      for _ in 0..<40 where recentGate.value == nil {
-        await Task.yield()
-      }
-      #expect(recentGate.value != nil)
-
-      // Access is revoked while the first reload is still awaiting client.recent.
-      currentAccess.setValue(.denied)
-      await library.prime()
-      #expect(library.access == .denied)
-      #expect(library.photos.isEmpty)
-      #expect(changeContinuation.value != nil)
-
-      // Even if the older reload resumes (including if access had flipped back or stayed denied),
-      // its invalidated contentGeneration/reloadGeneration prevents republishing stale photos.
-      recentGate.value?.resume(returning: [stalePhoto])
-      await staleLoadTask.value
-      #expect(library.photos.isEmpty)
-
-      // The watcher started during the denied prime() remains active and reloads when later authorized.
-      currentAccess.setValue(.full)
-      changeContinuation.value?.yield()
-      for _ in 0..<40 where library.photos.isEmpty {
-        await Task.yield()
-      }
-      #expect(library.access == .full)
-      #expect(library.photos == [freshPhoto])
-      library.stop()
-    }
-  }
-
   @Test func morphGeometryKeepingBottomGrowsHeightAsTopRises() {
     let geometry = ComposerMorphGeometry(
       source: CGRect(x: 14, y: 480, width: 402, height: 96),
@@ -717,65 +425,31 @@ nonisolated private func kinds(_ samples: [PhotoFlightSample]) -> [MotionFinding
     #expect(kinds(samples).contains(.landingMiss))
   }
 
-  @Test func libraryPhotoDurationFormattingAndVideoMetadata() {
-    #expect(LibraryPhoto.formatDuration(-4) == "0:00")
-    #expect(LibraryPhoto.formatDuration(0) == "0:00")
-    #expect(LibraryPhoto.formatDuration(0.4) == "0:00")
-    #expect(LibraryPhoto.formatDuration(0.6) == "0:01")
-    #expect(LibraryPhoto.formatDuration(8) == "0:08")
-    #expect(LibraryPhoto.formatDuration(14.2) == "0:14")
-    #expect(LibraryPhoto.formatDuration(31) == "0:31")
-    #expect(LibraryPhoto.formatDuration(65) == "1:05")
-    #expect(LibraryPhoto.formatDuration(599.4) == "9:59")
-    #expect(LibraryPhoto.formatDuration(599.6) == "10:00")
-    #expect(LibraryPhoto.formatDuration(3_600) == "1:00:00")
-    #expect(LibraryPhoto.formatDuration(3_665) == "1:01:05")
-    #expect(LibraryPhoto.formatDuration(.infinity) == "0:00")
-    #expect(LibraryPhoto.formatDuration(.nan) == "0:00")
-
-    let still = LibraryPhoto(id: "photo-1", created: Date(timeIntervalSince1970: 1_000))
-    #expect(!still.isVideo)
-    #expect(still.videoDuration == nil)
-    #expect(still.formattedDuration == nil)
-
-    let video = LibraryPhoto(id: "video-1", created: Date(timeIntervalSince1970: 2_000), videoDuration: 14)
-    #expect(video.isVideo)
-    #expect(video.videoDuration == 14)
-    #expect(video.formattedDuration == "0:14")
+  @Test func videoDurationBadgeFormatting() {
+    #expect(ClockText.duration(-4) == "0:00")
+    #expect(ClockText.duration(0) == "0:00")
+    #expect(ClockText.duration(0.4) == "0:00")
+    #expect(ClockText.duration(0.6) == "0:01")
+    #expect(ClockText.duration(8) == "0:08")
+    #expect(ClockText.duration(14.2) == "0:14")
+    #expect(ClockText.duration(31) == "0:31")
+    #expect(ClockText.duration(65) == "1:05")
+    #expect(ClockText.duration(599.4) == "9:59")
+    #expect(ClockText.duration(599.6) == "10:00")
+    #expect(ClockText.duration(3_600) == "1:00:00")
+    #expect(ClockText.duration(3_665) == "1:01:05")
+    #expect(ClockText.duration(.infinity) == "0:00")
+    #expect(ClockText.duration(.nan) == "0:00")
   }
 
-  @Test func plusPhotoLibraryExposesVideoAssetsAndLabFixtureIncludesVideosAndCameraCapture() async {
-    let fixture = PhotoLibraryClient.labFixture(limited: false)
-    let recent = await fixture.recent(10)
-    #expect(recent.count == 10)
-    #expect(!recent[0].isVideo)
-    #expect(recent[1].isVideo)
-    #expect(recent[1].formattedDuration == "0:14")
-    #expect(!recent[2].isVideo)
-    #expect(recent[4].isVideo)
-    #expect(recent[4].formattedDuration == "0:08")
-    #expect(recent[7].isVideo)
-    #expect(recent[7].formattedDuration == "0:31")
-
-    #expect(await fixture.imageData("lab-photo-1") == nil, "A video attaches as its movie, never a frame")
-    let photoData = await fixture.imageData("lab-photo-0")
-    #expect(photoData.flatMap(UIImage.init(data:)) != nil)
-
-    let cameraCapture = PhotoLibraryClient.renderLabCameraCapture()
-    #expect(cameraCapture != nil)
-    #expect(UIImage(data: cameraCapture!) != nil)
-
-    await withDependencies {
-      $0.photoLibrary = fixture
-    } operation: {
-      let library = PlusPhotoLibrary()
-      await library.load()
-      #expect(library.photo("lab-photo-0")?.isVideo == false)
-      #expect(library.photo("lab-photo-1")?.isVideo == true)
-      #expect(library.photo("lab-photo-1")?.formattedDuration == "0:14")
-      #expect(library.photo("lab-photo-4")?.formattedDuration == "0:08")
-      library.stop()
-    }
+  @Test func labPhotosAndCameraCaptureDecode() {
+    let first = LabPhotoFixture.photo(0)
+    let second = LabPhotoFixture.photo(1)
+    #expect(first.flatMap(UIImage.init(data:)) != nil)
+    #expect(second.flatMap(UIImage.init(data:)) != nil)
+    #expect(first != second)
+    let cameraCapture = LabPhotoFixture.cameraCapture()
+    #expect(cameraCapture.flatMap(UIImage.init(data:)) != nil)
   }
 
   @Test func cameraPresentationCaptureSourceFrameUsesExpandedViewportOrTileFallback() {
@@ -799,7 +473,7 @@ nonisolated private func kinds(_ samples: [PhotoFlightSample]) -> [MotionFinding
     let flight = PhotoFlights.Flight(
       id: UUID(),
       photo: "lab-photo-0",
-      source: .init(frame: sourceRect, radius: 0, isSheet: true),
+      source: .init(frame: sourceRect, radius: 0),
       start: 0
     )
 
@@ -855,37 +529,6 @@ nonisolated private func kinds(_ samples: [PhotoFlightSample]) -> [MotionFinding
     let leavingGone = flight.closeBadgeAppearance(start: 0.2, span: 0.55, initialScale: 0.45)
     #expect(leavingGone.opacity == 0)
     #expect(abs(leavingGone.scale - 0.45) < 0.001)
-  }
-
-  @Test func takePicksHoldsClosingPickCountUntilResetOrNewPick() {
-    let library = PlusPhotoLibrary()
-    #expect(library.shownPickCount == 0)
-
-    library.toggle("lab-photo-0")
-    library.toggle("lab-photo-1")
-    #expect(library.picks == ["lab-photo-0", "lab-photo-1"])
-    // The foot shows the live picks while the sheet is open.
-    #expect(library.shownPickCount == 2)
-
-    let taken = library.takePicks()
-    #expect(taken == ["lab-photo-0", "lab-photo-1"])
-    #expect(library.picks.isEmpty)
-    #expect(library.shownPickCount == 2)
-
-    // closePhotoSheet clears picks immediately; shownPickCount stays latched
-    // while the foot dissolves with the folding sheet.
-    library.clearPicks()
-    #expect(library.shownPickCount == 2)
-
-    library.resetClosingPicks()
-    #expect(library.shownPickCount == 0)
-
-    library.toggle("lab-photo-2")
-    _ = library.takePicks()
-    #expect(library.shownPickCount == 1)
-    library.toggle("lab-photo-0")
-    // A new pick drops the latch: the foot shows the live picks again.
-    #expect(library.shownPickCount == 1)
   }
 
   @Test func photoSheetDetentExpandAndCollapseStateTransitions() {
@@ -1056,38 +699,6 @@ nonisolated private func kinds(_ samples: [PhotoFlightSample]) -> [MotionFinding
     #expect(abs(previousHeight - 448) < 0.5)
   }
 
-  @MainActor @Test func zeroLengthSingleFrameDragResetsTapSuppressionAndSecondDragCancelsPendingReset() async {
-    let suppression = PlusPhotoSheetTapSuppression()
-    #expect(!suppression.isSuppressed)
-
-    // 1. A drag that begins and ends within one frame (never firing onChange(of: isDraggingSheet))
-    // schedules its reset from onEnded so tiles and the camera do not stay dead.
-    suppression.beginDrag()
-    #expect(suppression.isSuppressed)
-    suppression.scheduleReset(after: .milliseconds(25))
-    #expect(suppression.isSuppressed)
-    try? await Task.sleep(for: .milliseconds(55))
-    #expect(!suppression.isSuppressed)
-
-    // 2. A second drag starting within the reset window cancels the first drag's pending task
-    // so tap suppression never clears mid-drag.
-    suppression.beginDrag()
-    suppression.scheduleReset(after: .milliseconds(60))
-    try? await Task.sleep(for: .milliseconds(25))
-    #expect(suppression.isSuppressed)
-
-    // Second drag starts at 25 ms (before the 60 ms reset fires).
-    suppression.beginDrag()
-    try? await Task.sleep(for: .milliseconds(55))
-    // Past the first drag's 60 ms deadline, still mid-second-drag: must still be suppressed.
-    #expect(suppression.isSuppressed)
-
-    // Second drag ends and resets cleanly after its window.
-    suppression.scheduleReset(after: .milliseconds(25))
-    try? await Task.sleep(for: .milliseconds(55))
-    #expect(!suppression.isSuppressed)
-  }
-
   @Test func photoSheetOpenFromMenuPerFrameTraceKeepsPhotosRowContinuousWithoutVanishOrJump() {
     let menuRect = CGRect(x: 12, y: 467, width: 220, height: 148)
     let sheetRect = CGRect(x: 8, y: 500, width: 386, height: 366)
@@ -1244,7 +855,7 @@ nonisolated private func kinds(_ samples: [PhotoFlightSample]) -> [MotionFinding
     #expect(previousOpacity == 1)
   }
 
-  @Test func unifiedSurfaceSeedToMenuToSheetPerFrameTraceHasZeroHandoffJumpAndPreservesScrollPosition() {
+  @Test func unifiedSurfaceSeedToMenuToSheetPerFrameTraceHasZeroHandoffJump() {
     let seedRect = CGRect(x: 24, y: 742, width: 36, height: 36)
     let menuRect = CGRect(x: 12, y: 534, width: 232, height: 244)
     let sheetRect = CGRect(x: 8, y: 500, width: 386, height: 366)
@@ -1290,15 +901,6 @@ nonisolated private func kinds(_ samples: [PhotoFlightSample]) -> [MotionFinding
     let (sheetStartRect, sheetStartTopRadius, _) = sheetGeometry.frame(progress: 0, bottom: 0, drag: 0)
     #expect(sheetStartRect == menuRect)
     #expect(sheetStartTopRadius == 26)
-
-    // 3. Saved scroll position survives close (`clearPicks` + `resetClosingPicks`) and resets on session reset.
-    let library = PlusPhotoLibrary()
-    library.savedScrollPhotoID = "lab-photo-9"
-    library.clearPicks()
-    library.resetClosingPicks()
-    #expect(library.savedScrollPhotoID == "lab-photo-9")
-    library.resetSavedScrollPosition()
-    #expect(library.savedScrollPhotoID == nil)
   }
 
   @MainActor @Test func backThenTapRowWithinClosingHoldReopensOrActsImmediatelyWithoutWaitingForSettle() {

@@ -330,14 +330,14 @@ private nonisolated final class LiveMetricKitSubscriber: NSObject, MXMetricManag
         // tree hundreds of frames deep. JSONEncoder recurses once per frame
         // and overflows the 512 KB cooperative-pool stack.
         if let payload = await LargeStack.run({ Self.makePayload(from: report) }) {
-          store.record(payload)
+          Self.deliver(payload, to: store)
         }
       }
     }
     let metricTask = Task.detached(priority: .utility) { [store] in
       for await report in manager.metricReports {
         if let payload = Self.makePayload(from: report) {
-          store.record(payload)
+          Self.deliver(payload, to: store)
         }
       }
     }
@@ -347,14 +347,19 @@ private nonisolated final class LiveMetricKitSubscriber: NSObject, MXMetricManag
 
   func didReceive(_ payloads: [MXDiagnosticPayload]) {
     for payload in payloads {
-      store.record(Self.makePayload(from: payload))
+      Self.deliver(Self.makePayload(from: payload), to: store)
     }
   }
 
   func didReceive(_ payloads: [MXMetricPayload]) {
     for payload in payloads {
-      store.record(Self.makePayload(from: payload))
+      Self.deliver(Self.makePayload(from: payload), to: store)
     }
+  }
+
+  private static func deliver(_ payload: MetricKitPayload, to store: MetricKitStore) {
+    store.record(payload)
+    PerfRecording.metricKitReceived(payload)
   }
 
   static func makePayload(from payload: MXDiagnosticPayload, receivedAt: Date = Date()) -> MetricKitPayload {

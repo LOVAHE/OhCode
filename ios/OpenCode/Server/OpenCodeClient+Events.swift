@@ -575,7 +575,10 @@ nonisolated extension OpenCodeClient {
         var httpResponse: HTTPURLResponse?
         var endedWith: (any Error)?
         var progress = DiagnosticsStreamProgress(startedAt: DiagnosticsRecorder.processElapsedSeconds())
+        var perfConnectedAt: UInt64?
+        var perfEndReason = "cancelled"
         defer {
+          PerfRecording.sseEnded(connectedAt: perfConnectedAt, reason: perfEndReason)
           if let observation {
             if let endedWith { observation.failed(endedWith, response: httpResponse) }
             else if let httpResponse { observation.received(nil, response: httpResponse) }
@@ -608,6 +611,7 @@ nonisolated extension OpenCodeClient {
           )
           observation = measured
           DiagnosticsRecorder.shared.stream(.connectStart, requestID: measured.id, correlation: measured.correlation, progress: progress)
+          PerfRecording.sseConnecting()
           @Dependency(\.openCodeTransport) var sessions
           let (bytes, response) = try await sessions.eventStream.bytes(for: measured.request, delegate: measured.delegate)
           httpResponse = response as? HTTPURLResponse
@@ -623,6 +627,7 @@ nonisolated extension OpenCodeClient {
           ServerContact.shared.heard(from: server.persistenceID)
           selfViewReceipts.streamConnected(serverID: server.persistenceID)
           progress.connectedAt = DiagnosticsRecorder.processElapsedSeconds()
+          perfConnectedAt = PerfRecording.sseConnected(status: http.statusCode)
           DiagnosticsRecorder.shared.stream(.connected, requestID: measured.id, correlation: measured.correlation,
                                             statusCode: http.statusCode, progress: progress)
           // The server frames one `data: {json}` line per event (no event:/id:
@@ -630,6 +635,7 @@ nonisolated extension OpenCodeClient {
           let decoder = JSONDecoder()
           for try await line in bytes.lines {
             watchdog.noteLine()
+            if PerfRecording.isOn { PerfRecording.sseLine(line) }
             link.noteStreamActivity(server)
             let now = DiagnosticsRecorder.processElapsedSeconds()
             if let last = progress.lastLineAt, now - last >= 30 {
@@ -656,12 +662,16 @@ nonisolated extension OpenCodeClient {
             await batches.receive(event)
           }
           await batches.flush()
+          perfEndReason = "ended"
           // Before the owner hears it ended, so its next request can't count
           // a stream that's gone as live (the defer covers cancellation).
           link.noteStreamEnded(server)
           continuation.finish(throwing: OpenCodeClientError(message: "The event stream ended."))
         } catch {
           var error = error
+          if PerfRecording.isOn {
+            perfEndReason = PerfRecording.sseEndReason(error, poolReset: poolReset.fired, watchdog: watchdog.expiry?.rawValue)
+          }
           if poolReset.fired {
             // Fresh pools: a stream on the old one may be on a dead socket.
             AppLog.stream.notice("Event stream: connections reset; reconnecting")

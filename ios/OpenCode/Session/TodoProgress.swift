@@ -46,54 +46,9 @@ extension SessionFeature.State {
   }
 }
 
-enum BackgroundWorkSection: Equatable {
+enum BackgroundWorkSection: Hashable {
   case work
   case todo
-}
-
-struct TodoPillGlass: View {
-  let items: [TodoProgressItem]
-  let pill: CGRect
-  let trailingGap: CGFloat
-  let morphs: Bool
-  let namespace: Namespace.ID
-  let transcript: SessionScrollEdgeBridge?
-  let onTap: () -> Void
-  @Environment(\.accessibilityReduceMotion) private var reducedMotion
-
-  static let glassID = "todo-progress"
-
-  var body: some View {
-    let progress = TodoProgressSection.progress(items)
-    let settled = items.filter(\.isSettled).count
-    let height = max(0, pill.height - 2 * BackgroundWorkMotion.capsuleInset)
-    let shape = RoundedRectangle(cornerRadius: GlassGeometry.radius(BackgroundWorkMotion.panelRadius, height: height), style: .continuous)
-    let room = max(pill.width, pill.maxX)
-    Button(action: onTap) {
-      ComposerPillContent(title: progress, rolls: true) {
-        Image(systemName: "checklist")
-          .symbolEffect(.bounce, value: settled)
-      }
-      .frame(height: height)
-      .clipShape(shape)
-      .glassEffect(.regular.interactive(), in: shape)
-      .glassEffectID(Self.glassID, in: namespace)
-      .glassEffectTransition(reducedMotion || !morphs ? .materialize : .matchedGeometry)
-      .padding(.vertical, BackgroundWorkMotion.capsuleInset)
-      .openCodeTapTarget(accessibility: false)
-    }
-    .buttonStyle(.plain)
-    .openCodeAccessibilityTarget()
-    .modifier(CapsuleDragsTranscript(bridge: transcript))
-    .accessibilityIdentifier("todo-progress")
-    .accessibilityLabel("Todo")
-    .accessibilityValue("\(settled) of \(items.count) done")
-    .accessibilityHint("Shows every task")
-    .animation(reducedMotion ? BackgroundWorkMotion.fade : BackgroundWorkMotion.resize, value: progress)
-    .frame(width: room, height: pill.height, alignment: .trailing)
-    .position(x: room / 2, y: pill.midY)
-    .animation(Motion.layout.animation(reduceMotion: reducedMotion), value: trailingGap)
-  }
 }
 
 struct TodoProgressSection: View {

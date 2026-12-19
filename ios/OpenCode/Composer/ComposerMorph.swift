@@ -64,15 +64,12 @@ nonisolated enum ComposerMorphTunables {
     PlusMenuTunables.collapseEnd.descriptor,
     PlusMenuTunables.plusPop.descriptor,
     PlusMenuTunables.holdDuration.descriptor,
-    PlusMenuTunables.peekBlur.descriptor, PlusMenuTunables.peekDim.descriptor, PlusMenuTunables.peekFeather.descriptor,
     PlusMenuTunables.allPhotosPadding.descriptor,
     PlusMenuTunables.videoBadgeInset.descriptor, PlusMenuTunables.videoBadgeRadius.descriptor,
     PhotoPillTunables.systemTint.descriptor,
     PhotoPillTunables.tintOpacity.descriptor, PhotoPillTunables.countRoll.descriptor,
     PlusMenuTunables.videoBadgeOpacity.descriptor,
     PlusMenuTunables.gridInset.descriptor,
-    PlusMenuTunables.selectionDim.descriptor, PlusMenuTunables.limitDim.descriptor, PlusMenuTunables.selectionBadgeSize.descriptor,
-    PlusMenuTunables.selectionBadgeInset.descriptor,
     PlusCameraTunables.captureInset.descriptor, PlusCameraTunables.captureRadius.descriptor,
   ] + ComposerTunables.plusMenuDescriptors
 
@@ -97,15 +94,10 @@ nonisolated enum ComposerMorphTunables {
     store.register(PlusMenuTunables.collapseEnd)
     store.register(PlusMenuTunables.plusPop)
     store.register(PlusMenuTunables.holdDuration)
-    store.register(
-      PlusMenuTunables.peekBlur, PlusMenuTunables.peekDim, PlusMenuTunables.peekFeather,
-      PlusMenuTunables.allPhotosPadding, PlusMenuTunables.videoBadgeInset, PlusMenuTunables.videoBadgeRadius
-    )
+    store.register(PlusMenuTunables.allPhotosPadding, PlusMenuTunables.videoBadgeInset, PlusMenuTunables.videoBadgeRadius)
     PhotoPillTunables.register(in: store)
     store.register(PlusMenuTunables.videoBadgeOpacity)
     store.register(PlusMenuTunables.gridInset)
-    store.register(PlusMenuTunables.selectionDim, PlusMenuTunables.limitDim)
-    store.register(PlusMenuTunables.selectionBadgeSize, PlusMenuTunables.selectionBadgeInset)
     store.register(PlusCameraTunables.captureInset, PlusCameraTunables.captureRadius)
     ComposerTunables.registerPlusMenu(in: store)
   }

@@ -237,6 +237,7 @@ final class SignalFieldRenderer: NSObject, MTKViewDelegate, DotScopeMetalRendere
   func resetClock() { lastFrame = nil }
 
   func draw(in view: MTKView) {
+    PerfRecording.redraw("SignalField", kind: "metal")
     guard let scene else { return }
     let scale = Double(view.contentScaleFactor)
     let size = CGSize(width: view.drawableSize.width / scale, height: view.drawableSize.height / scale)

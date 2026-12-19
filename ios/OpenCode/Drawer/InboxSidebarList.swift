@@ -23,6 +23,7 @@ struct InboxSidebarList: View {
     let archivedCount = store.state.inboxSidebarArchivedCount
     let selecting = store.inboxSidebarStatus.selection != nil
     TimelineView(InboxSidebarClock(isPaused: !isVisible)) { context in
+      let _ = PerfRecording.redraw("InboxSidebarClock", kind: "clock")
       List(selection: selection) {
         if let error = store.inboxSidebarStatus.archiveError ?? store.deletionError {
           Text(error)

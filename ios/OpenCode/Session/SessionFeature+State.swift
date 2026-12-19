@@ -554,7 +554,20 @@ extension SessionFeature.State {
     }
 
     var supportsFileUploads: Bool { !uploadUnsupportedServerIDs.contains(server.persistenceID) }
+    var supportsMediaUpload: Bool {
+      @Shared(.mediaUploadUnsupportedServerIDs) var unsupported
+      return !unsupported.contains(server.persistenceID)
+    }
+    var imageUploads: [UUID: ComposerImageUpload] {
+      get { composerAttachments.imageUploads }
+      set { composerAttachments.imageUploads = newValue }
+    }
+    var imageUploadSent: [UUID: Int64] {
+      get { composerAttachments.imageUploadSent }
+      set { composerAttachments.imageUploadSent = newValue }
+    }
     var isUploadingFiles: Bool { composerAttachments.isUploadingFiles }
+    var hasFailedUploads: Bool { composerAttachments.hasFailedUploads }
     var isWaitingForUploads: Bool { composerAttachments.isWaitingForUploads }
 
     /// Something to send: text, inline media, or files.
@@ -620,7 +633,7 @@ extension SessionFeature.State {
     /// A failed upload blocks sending until it is retried or removed. Earlier
     /// sends still on their way never do.
     var canSendPrompt: Bool {
-      !isWaitingForUploads && hasPromptContent && !pendingFiles.contains(where: \.isFailed)
+      !isWaitingForUploads && hasPromptContent && !hasFailedUploads
     }
 
     /// Whether the selected model reads `input` ("pdf", "image") natively.

@@ -89,9 +89,7 @@ final class InProcessTuneSocketServer: @unchecked Sendable {
 @MainActor
 final class PlaygroundsUITests: FixtureUITestCase {
   private var proofAppearance = "dark"
-  /// The composer playground lists recent photos: the lab library keeps the
-  /// system's Photos prompt from covering the screen on a fresh simulator.
-  override var additionalLaunchArguments: [String] { interfaceStyleArguments(proofAppearance) + ["-lab-photo-fixture"] }
+  override var additionalLaunchArguments: [String] { interfaceStyleArguments(proofAppearance) }
   private var panel: XCUIElement { app.descendants(matching: .any)["tuning-panel"].firstMatch }
   private var pill: XCUIElement { app.descendants(matching: .any)["tuning-pill"].firstMatch }
   private var tab: XCUIElement { app.descendants(matching: .any)["tuning-tab"].firstMatch }

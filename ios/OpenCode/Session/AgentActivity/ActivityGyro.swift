@@ -678,6 +678,12 @@ nonisolated struct GyroCell: Sendable {
   }
 
   static let seven = orb(7)
+
+  func turned(_ angle: Double, mirrored: Bool) -> GyroCell {
+    let c = cos(angle), s = sin(angle)
+    let x = nx * c + ny * s, y = ny * c - nx * s
+    return GyroCell(column: column, row: row, nx: x, ny: mirrored ? -y : y, nz: nz, shade: shade, size: size)
+  }
 }
 
 /// What one frame draws: per dot its light, freshness, accent and size, and
@@ -980,6 +986,21 @@ nonisolated extension ActivityGyro {
   func render(_ cells: [GyroCell], dt: Double) -> GyroField {
     var field = fill(cells)
     phosphor.apply(&field, cells: cells, dt: dt)
+    return field
+  }
+
+  func render(_ cells: [GyroCell], mirrored: [GyroCell], mirror: Double, dt: Double) -> GyroField {
+    if mirror < 1e-3 { return render(cells, dt: dt) }
+    if mirror > 1 - 1e-3 { return render(mirrored, dt: dt) }
+    var field = fill(cells)
+    let other = fill(mirrored)
+    for i in field.dots.indices where i < other.dots.count {
+      let a = field.dots[i], b = other.dots[i]
+      field.dots[i].light = a.light + (b.light - a.light) * mirror
+      field.dots[i].fresh = a.fresh + (b.fresh - a.fresh) * mirror
+      field.dots[i].accent = a.accent + (b.accent - a.accent) * mirror
+    }
+    phosphor.apply(&field, cells: mirror < 0.5 ? cells : mirrored, dt: dt)
     return field
   }
 

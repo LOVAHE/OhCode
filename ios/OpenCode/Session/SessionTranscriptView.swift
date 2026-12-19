@@ -776,6 +776,7 @@ struct WorkingIndicator: View {
       if activity.retry != nil, activity.phase == .running, !activity.needsInput {
         // The server's retry counts down once a second.
         TimelineView(.periodic(from: .now, by: 1)) { context in
+          let _ = PerfRecording.redraw("WorkingRow.clock", kind: "clock")
           if let sessionID = activity.thinkingSessionID(at: context.date) {
             ThinkingLineText(sessionID: sessionID, fallback: activity.title(at: context.date))
           } else {
@@ -816,6 +817,7 @@ struct WorkingLineRow: View {
     // One timeline throughout, so the indicator keeps its identity (and its
     // orb its pose) when the finale starts it.
     TimelineView(.animation(paused: activity.finaleStartedAt == nil || hostPaused)) { context in
+      let _ = PerfRecording.redraw("WorkingHandoff")
       let now = AnimationTimeScale.shared.referenceNow(at: context.date.timeIntervalSinceReferenceDate)
       let pose = WorkingHandoffPose(
         progress: activity.handoff(at: now), handsOffToCopy: activity.handsOffToCopy, reduceMotion: reduceMotion

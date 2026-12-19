@@ -526,6 +526,44 @@ struct AgentRevealAndOrbModelTests {
     }
   }
 
+  @MainActor @Test func eachSubagentOrbTurnsItsOwnWayAtItsOwnSpeed() {
+    let keys = (0..<128).map { "ses_motion_\($0)" }
+    let motions = keys.map(AgentActivityIdentity.motion(for:))
+    #expect(motions == keys.map(AgentActivityIdentity.motion(for:)))
+    #expect(motions.allSatisfy { AgentActivityIdentity.speeds.contains($0.speed) })
+    let clockwise = motions.filter(\.clockwise).count
+    #expect(clockwise > 32 && clockwise < 96, "About half turn each way")
+    #expect((motions.map(\.speed).max() ?? 0) - (motions.map(\.speed).min() ?? 0) > 0.4)
+    let headings = motions.compactMap(\.heading)
+    #expect(headings.count == keys.count && headings.allSatisfy { $0 >= 0 && $0 < Gyro.TAU })
+    #expect(Set(headings.map { Int($0 / (Gyro.TAU / 8)) }).count == 8, "Headings spread all the way round")
+
+    #expect(AgentActivityIdentity.motion(fusing: [keys[0]]) == motions[0])
+    let four = Array(motions[0..<4])
+    let fused = AgentActivityIdentity.motion(fusing: Array(keys[0..<4]))
+    #expect(fused?.clockwise == (four.reduce(0.0) { $0 + ($1.clockwise ? $1.speed : -$1.speed) } >= 0))
+    #expect(abs((fused?.speed ?? 0) - four.reduce(0.0) { $0 + $1.speed } / 4) < 1e-12)
+    let x = four.reduce(0.0) { $0 + cos($1.heading ?? 0) * $1.speed }, y = four.reduce(0.0) { $0 + sin($1.heading ?? 0) * $1.speed }
+    #expect(abs(Gyro.wrap((fused?.heading ?? 0) - atan2(y, x))) < 1e-9, "The speed-weighted circular mean")
+    #expect(AgentActivityIdentity.motion(fusing: []) == nil)
+
+    func lights(_ source: AgentActivitySource, reduceMotion: Bool) -> [[Double]] {
+      let model = AgentActivityGlyphModel()
+      return (0..<90).map { frame in
+        model.advance(to: 100 + Double(frame) / 60, source: source, lab: nil, reduceMotion: reduceMotion).field?.dots.map(\.light) ?? []
+      }
+    }
+    let index = motions.firstIndex { $0.clockwise && abs($0.speed - 1) > 0.1 && abs(sin($0.heading ?? 0)) > 0.5 } ?? 0
+    let agent = SubagentActivity(sessionID: keys[index], phase: .running)
+    var plain = agent
+    plain.showsIdentity = false
+    #expect(lights(.summary(subagents: [agent], shells: 0), reduceMotion: false) == lights(.subagent(agent), reduceMotion: false))
+    #expect(lights(.subagent(agent), reduceMotion: false) != lights(.subagent(plain), reduceMotion: false))
+    let still = lights(.subagent(agent), reduceMotion: true)
+    #expect(still[30] == still[89], "Reduce Motion holds still")
+    #expect(still[89] != lights(.subagent(plain), reduceMotion: true)[89], "Turned to its heading even so")
+  }
+
   // MARK: GPU shader parity
 
   @Test func metalOrbAndShellShaderMatchesReferenceAcrossAllStatesAppearancesAndSizes() {

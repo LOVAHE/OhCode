@@ -118,14 +118,12 @@ extension SessionView {
       }
     case let .pickPhoto(index):
       Task { @MainActor in
-        if plusPhotos.photos.isEmpty {
-          await plusPhotos.load()
-        }
-        let id = plusPhotos.photos.indices.contains(index) ? plusPhotos.photos[index].id : "lab-photo-\(index)"
-        plusPhotos.toggle(id)
+        guard let data = LabPhotoFixture.photo(index),
+              let attachment = await ImageAttachmentImporter.process(data) else { return }
+        _ = store.send(.attachmentAdded(attachment))
       }
     case .commitPickedPhotos:
-      addLibraryPhotos(plusPhotos.picks)
+      addPickedPhotos()
     case let .sheetStepLevel(steps):
       guard store.activePicker == .model, let model = store.currentModelInfo else { return }
       let scale = ModelLevelScale(variants: model.variants)

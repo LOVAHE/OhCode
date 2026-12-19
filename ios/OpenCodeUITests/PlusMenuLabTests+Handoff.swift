@@ -1,46 +1,36 @@
 import XCTest
 
 extension PlusMenuLabTests {
-  /// The UIKit pill's Add must attach the picks, not let the sheet's backdrop
+  /// The UIKit pill's Add must keep the picks, not let the sheet's backdrop
   /// dismiss first and clear them (phone, Oct 21).
   func addTwoPhotosWithThePill() async throws {
     tap(answerField(named: "Message"))
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     try await waitUntilStill([composer])
     try await openMenu()
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(photo(4).waitForExistence(timeout: 3))
-    try await waitUntilStill([grid])
-    // Two photos: the fixture's 2nd and 5th tiles are videos, which upload as files.
-    tap(photo(2))
-    tap(photo(3))
+    try await openPhotoSheet(timeout: 3)
+    tapPickerItem(2)
+    tapPickerItem(3)
+    XCTAssertTrue(attachment(1).waitForExistence(timeout: 8), "Picks attach as they're made")
     let add = app.buttons["plus-photo-add"]
-    XCTAssertTrue(add.waitForExistence(timeout: 2))
+    try await waitUntil(timeout: 3) { add.exists && add.label == "Add 2 Photos" }
     try await waitUntilStill([add])
     tap(add)
-    XCTAssertTrue(attachment(1).waitForExistence(timeout: 5), "Add left no attachments")
+    try await waitUntil(timeout: 4) { !self.grid.exists }
+    XCTAssertTrue(attachment(1).exists, "Add left no attachments")
   }
 
   /// Continuation of the interaction recording with two attachments already in
-  /// the composer. A cancelled grid press must not become a third selection.
+  /// the composer: one more pick, then Add.
   func recordAddWithExistingAttachments(
     capture: (String) -> Void,
     settle: () async throws -> Void
   ) async throws {
     try await openMenu()
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(photo(4).waitForExistence(timeout: 5))
-    try await waitUntilStill([grid])
+    try await openPhotoSheet()
     try await settle()
-    capture("cancel-selection")
-    try await markSyncPoint()
-    // A horizontal drag leaves the button without expanding the sheet.
-    photo(2).press(forDuration: 0.08, thenDragTo: photo(4))
-    try await settle()
-    XCTAssertTrue(app.buttons["plus-photo-all-photos"].exists)
-    capture("stop")
-    try await Task.sleep(for: .milliseconds(300))
-    photo(3).tapDrawn()
+    tapPickerItem(3)
+    XCTAssertTrue(attachment(2).waitForExistence(timeout: 8))
     try await settle()
     capture("add-existing")
     try await markSyncPoint()
@@ -62,7 +52,7 @@ extension PlusMenuLabTests {
     for _ in 0..<2 {
       try await markSyncPoint()
       tap(app.buttons["Photos"])
-      XCTAssertTrue(photo(2).waitForExistence(timeout: 5))
+      XCTAssertTrue(grid.waitForExistence(timeout: 5))
       try await waitUntilStill([grid])
       try await markSyncPoint()
       tap(app.buttons["plus-photo-back"])

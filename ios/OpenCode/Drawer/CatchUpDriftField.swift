@@ -94,6 +94,7 @@ final class CatchUpDriftRenderer: NSObject, MTKViewDelegate, DotScopeMetalRender
   }
 
   func draw(in view: MTKView) {
+    PerfRecording.redraw("CatchUpDriftField", kind: "metal")
     // UIKit puts the screen's own density back when the view moves windows
     // or traits change; set ours before reading the drawable.
     let target = Self.drawableScale(native: view.traitCollection.displayScale)

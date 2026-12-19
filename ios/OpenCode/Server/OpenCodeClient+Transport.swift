@@ -123,6 +123,7 @@ nonisolated extension OpenCodeClient {
     let delegate: LabNetworkMetricsRecorder?
     let diagnosticURL: URL
     let recordsAttempt: Bool
+    let perfStart = PerfRecording.begin()
 
     init(
       request: URLRequest, diagnosticPath: String, sendsCorrelation: Bool = true,
@@ -151,8 +152,9 @@ nonisolated extension OpenCodeClient {
     }
 
     func received(_ data: Data?, response: URLResponse) {
-      guard delegate != nil else { return }
       let http = response as? HTTPURLResponse
+      perfRecord(status: http?.statusCode, responseBytes: data?.count ?? 0, error: nil)
+      guard delegate != nil else { return }
       let failed = http.map { !(200..<300).contains($0.statusCode) } ?? true
       DiagnosticsRecorder.shared.requestEnded(
         id: id, method: request.httpMethod ?? "GET", url: diagnosticURL, statusCode: http?.statusCode,
@@ -163,8 +165,9 @@ nonisolated extension OpenCodeClient {
     }
 
     func failed(_ error: any Error, response: URLResponse? = nil) {
-      guard delegate != nil else { return }
       let status = (response as? HTTPURLResponse)?.statusCode
+      perfRecord(status: status, responseBytes: 0, error: DiagnosticsErrorCategory(error).description)
+      guard delegate != nil else { return }
       let httpFailure = status.map { !(200..<300).contains($0) } ?? false
       let category = httpFailure ? DiagnosticsErrorCategory(status: status!) : DiagnosticsErrorCategory(error)
       DiagnosticsRecorder.shared.requestEnded(
@@ -175,6 +178,14 @@ nonisolated extension OpenCodeClient {
     }
 
     func end() { DiagnosticsNetworkActivity.end() }
+
+    private func perfRecord(status: Int?, responseBytes: Int, error: String?) {
+      guard let perfStart, diagnosticURL.path != "/api/event" else { return }
+      PerfRecording.request(
+        start: perfStart, method: request.httpMethod ?? "GET", path: diagnosticURL.path, url: nil, status: status,
+        requestBytes: request.httpBody?.count ?? 0, responseBytes: responseBytes, attempt: correlation.attempt, error: error
+      )
+    }
   }
 
   @TaskLocal private static var decodeContext: DecodeIdentity?
@@ -358,6 +369,7 @@ nonisolated extension OpenCodeClient {
     let requestID = UUID().uuidString
     let correlation = NetworkRetry.correlation ?? NetworkRetry.Correlation()
     let started = ContinuousClock.now
+    let perfStart = PerfRecording.begin()
     let delegate: LabNetworkMetricsRecorder? = if collectsMetrics {
       LabNetworkMetricsRecorder(requestID: requestID, correlation: correlation, followsRedirects: followsRedirects)
     } else if !followsRedirects {
@@ -420,6 +432,12 @@ nonisolated extension OpenCodeClient {
           failurePhase: failureCategory == nil ? nil : (status == nil ? nil : .httpStatus)
         )
       }
+      if let perfStart {
+        PerfRecording.request(
+          start: perfStart, method: method, path: path, url: url, status: status, requestBytes: body?.count ?? 0,
+          responseBytes: data.count, attempt: correlation.attempt, error: failureCategory?.description
+        )
+      }
       guard let status else {
         AppLog.network.error("\(method) \(loggablePath(path)): no HTTP response after \((ContinuousClock.now - started).logSummary)")
         throw OpenCodeClientError(message: "The server returned an invalid response.")
@@ -447,6 +465,12 @@ nonisolated extension OpenCodeClient {
           errorCategory: DiagnosticsErrorCategory(error), decodedBytes: nil, contentEncoding: nil,
           correlation: correlation,
           failurePhase: DiagnosticsErrorCategory(error) == .cancelled ? .cancelled : delegate?.failurePhase
+        )
+      }
+      if let perfStart {
+        PerfRecording.request(
+          start: perfStart, method: method, path: path, url: url, status: nil, requestBytes: body?.count ?? 0,
+          responseBytes: 0, attempt: correlation.attempt, error: error is LinkChanged ? "linkChanged" : DiagnosticsErrorCategory(error).description
         )
       }
       let interrupted = error is LinkChanged && !Task.isCancelled

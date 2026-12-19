@@ -894,6 +894,7 @@ nonisolated extension DependencyValues {
 @MainActor
 private final class BackgroundSendTask {
   private var id = UIBackgroundTaskIdentifier.invalid
+  private let perfStart = PerfRecording.begin()
 
   init() {
     id = UIApplication.shared.beginBackgroundTask(withName: "Send messages") { [weak self] in
@@ -905,5 +906,6 @@ private final class BackgroundSendTask {
     guard id != .invalid else { return }
     UIApplication.shared.endBackgroundTask(id)
     id = .invalid
+    if let perfStart { PerfRecording.backgroundTaskEnded("Send messages", began: perfStart) }
   }
 }

@@ -124,6 +124,9 @@ struct SessionSettingsView: View {
           .accessibilityIdentifier("settings-notifications")
         }
       }
+      Section {
+        PerformanceSettingsRow(server: server)
+      }
 #if APP_STORE
       Section {
         ControlsAndShortcutsSettingsRow()

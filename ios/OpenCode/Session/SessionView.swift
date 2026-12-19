@@ -34,9 +34,6 @@ struct SessionView: View {
   @Environment(\.colorSchemeContrast) var colorSchemeContrast
   @Environment(\.dynamicTypeSize) var dynamicTypeSize
   @Environment(\.isTuningPlayground) var isTuningPlayground
-#if !APP_STORE
-  @Environment(\.playgroundPhotoLibrary) var playgroundPhotoLibrary
-#endif
   /// The secondary mic, which moves between the composer's leading and trailing groups.
   @Namespace var composerMicNamespace
 #if !APP_STORE
@@ -67,8 +64,6 @@ struct SessionView: View {
   @State var fileImporter = ComposerFileImporter()
   @State var showsFileImporter = false
   @State var showsAllPhotos = false
-  @State var allPhotosSelection: [PhotosPickerItem] = []
-  @State var allPhotosSeedIDs: Set<String> = []
   @State var isImageDropTargeted = false
   @State var largeUpload: LargeUpload?
   @State var messageFieldFocused = false
@@ -154,10 +149,8 @@ struct SessionView: View {
   /// The session sheet is leaving: the field can't take focus until it's gone,
   /// so a restore that fails meanwhile waits for the sheet's `onDismiss`.
   @State var sessionSheetDismissing = false
-  @State var plusPhotos = PlusPhotoLibrary()
-  /// Picked photos flying into the composer (New Plus Menu).
+  /// Camera photos flying into the composer (New Plus Menu).
   @State var photoFlights = PhotoFlights()
-  @State var recentPeek = RecentPhotoPeek()
   /// The composer's frame and column for the resting orb's room (`orbClearance`).
   @State var orbGeometry = OrbClearanceGeometry()
   /// One Picker: the composer's glass grown into the model list.
@@ -588,12 +581,9 @@ struct SessionView: View {
           .allowsHitTesting(!plusCamera.expanded)
           .accessibilityHidden(plusCamera.expanded)
         photoSheetKeyboardBand
-        if !photoSheetDrawsOnKeys {
-          PlusCameraSurface(presentation: plusCamera, sheet: photoSheet) { data in
-            captureCameraPhoto(data)
-          }
+        PlusCameraSurface(presentation: plusCamera, sheet: photoSheet) { data in
+          captureCameraPhoto(data)
         }
-        RecentPhotoPeekOverlay(peek: recentPeek, library: plusPhotos, flights: photoFlights)
         #if DEBUG
         PhotoFlightTraceProbe(flights: photoFlights)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

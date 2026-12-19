@@ -462,6 +462,7 @@ struct DictationHoldLayer: View {
     let grown = p.showsGrownCircle
     let swells = p.isHolding && p.showsHoldGuides && !p.reducedMotion
     return TimelineView(.animation(minimumInterval: AmbientRate.foreground.minimumInterval, paused: !swells || scenePhase != .active)) { context in
+      let _ = PerfRecording.redraw("DictationSwell")
       let swell = swells ? level.step(to: levels.level, at: context.date) : 0
       ZStack {
         Circle().fill(Color(.label))

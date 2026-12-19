@@ -248,6 +248,7 @@ struct BandClock<Content: View>: View {
     Group {
       if let motion, motion.start == nil || (motion.start != settled && !motion.isSettled(at: AnimationTimeScale.shared.now())) {
         TimelineView(.animation) { _ in
+          let _ = PerfRecording.redraw("TranscriptBandMotion")
           let now = AnimationTimeScale.shared.now()
           let live = self.motion ?? motion
           content().environment(\.bandReveal, reduceMotion ? live.fade(at: now) : live.drawnReveal(at: now))

@@ -60,6 +60,7 @@ final class MotionDisplayLink {
   }
 
   fileprivate func step(_ link: CADisplayLink) {
+    if PerfRecording.isOn { PerfRecording.displayLinkTick(link, source: "MotionDisplayLink." + surface, kind: "motionLink") }
     let sample = AnimationTimeScale.shared.sample(
       timestamp: link.timestamp,
       targetTimestamp: link.targetTimestamp,

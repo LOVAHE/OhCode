@@ -38,7 +38,6 @@ extension SessionView {
         // composer and hand it the keyboard.
         if photoSheet.isShown || showsAllPhotos { resetPhotoSheet() }
         if attachmentMenu != .closed { closeAttachmentMenu() }
-        recentPeek.hide()
         closeModelPanels()
         if store.autocomplete.isOpen { store.send(.autocomplete(.dismissed)) }
       }

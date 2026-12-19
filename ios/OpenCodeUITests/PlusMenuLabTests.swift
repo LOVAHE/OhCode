@@ -3,11 +3,11 @@ import CoreFoundation
 import Foundation
 import XCTest
 
-/// The New Plus Menu (OC-354, experimental) against the lab's drawn photo
-/// library (`-lab-photo-fixture`): Photos grows the menu's glass into a
-/// sheet over the keyboard's place and Back folds it onto the menu again;
-/// picks attach with Add; holding + shows recent photos and letting go on
-/// one adds it. Screenshots land in `.lab-output/plus-menu/`.
+/// The New Plus Menu (OC-354, experimental): Photos grows the menu's glass
+/// into a sheet holding Apple's picker in the keyboard's place and Back
+/// folds it onto the menu again; picks attach as they're made and Add puts
+/// the sheet away. The sheet's camera captures a drawn frame
+/// (`-lab-photo-fixture`). Screenshots land in `.lab-output/plus-menu/`.
 @MainActor
 final class PlusMenuLabTests: SessionLabUITestCase {
 
@@ -17,7 +17,6 @@ final class PlusMenuLabTests: SessionLabUITestCase {
   var grid: XCUIElement { app.descendants(matching: .any)["plus-photo-grid"] }
   var composer: XCUIElement { app.descendants(matching: .any)["session-composer"] }
   var trace: XCUIElement { app.descendants(matching: .any)["photo-sheet-trace"] }
-  func photo(_ index: Int) -> XCUIElement { app.buttons["plus-photo-lab-photo-\(index)"] }
 
   func save(_ name: String) { saveScreen(name, into: "plus-menu") }
 
@@ -41,6 +40,13 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     tap(plus)
     XCTAssertTrue(menu.waitForExistence(timeout: 3))
     try await waitUntilStill([menu])
+  }
+
+  func openPhotoSheet(timeout: TimeInterval = 5) async throws {
+    tap(app.buttons["Photos"])
+    XCTAssertTrue(grid.waitForExistence(timeout: timeout))
+    XCTAssertTrue(pickerItem(3).waitForExistence(timeout: 10), "The simulator must contain sample photos")
+    try await waitUntilStill([grid])
   }
 
   /// OC-520: real slow interactive dismissal, cancellation, rapid flicks, and
@@ -96,11 +102,7 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     try await Task.sleep(for: .seconds(1.7))
     // Photos keep their full row while the same keyboard-driven gap moves.
     tap(input)
-    try await openMenu()
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(grid.waitForExistence(timeout: 5))
-    photo(0).tapDrawn()
-    tap(app.buttons["plus-photo-add"])
+    try await attachCameraPhotos()
     XCTAssertTrue(attachment(0).waitForExistence(timeout: 5))
     try await waitUntilStill([composer])
     let withPhoto = composer.frame
@@ -166,65 +168,6 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     try await markSyncEnd()
   }
 
-  /// Kit's round 2 (R-102): the menu stands over the composer by the +, its
-  /// rows dissolve into the sheet as the grid arrives (never an empty
-  /// glass), and each photo Add attaches flies from its tile into its
-  /// thumbnail, a little after the one before, with no pop, jump or
-  /// reversal, landing exactly on it. Under Reduce Motion they cross-fade.
-  func testRecordPhotoFlights() async throws {
-    guard LabCompare.isRecording else { throw XCTSkip("Manual motion capture only") }
-    for reduceMotion in [false, true] {
-      try await start(appearance: "dark", arguments: reduceMotion ? ["-lab-reduce-motion", "YES"] : [])
-      let label = reduceMotion ? "reduce motion" : "dark"
-      let keyboard = app.keyboards.firstMatch
-      tap(answerField(named: "Message"))
-      XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-      try await waitUntilStill([composer])
-
-      try await openMenu()
-      save("menu-\(reduceMotion ? "reduced" : "dark")")
-
-      tap(app.buttons["Photos"])
-      XCTAssertTrue(grid.waitForExistence(timeout: 3))
-      try await waitUntilStill([grid])
-      if !reduceMotion {
-        try await waitUntil(timeout: 4) { (self.trace.value as? String ?? "").contains("open-outgoing: ") }
-        let opened = trace.value as? String ?? ""
-        let content = GlassMotion.shares("open-content", in: opened)
-        let outgoing = GlassMotion.shares("open-outgoing", in: opened)
-        print("PHOTOSHEET dissolve rows \(outgoing.map(\.share)) grid \(content.map(\.share))")
-      }
-
-      tap(photo(0))
-      tap(photo(2))
-      tap(photo(3))
-      tap(app.buttons["plus-photo-add"])
-      if reduceMotion {
-        XCTAssertTrue(attachment(2).waitForExistence(timeout: 5), "Attached (\(label))")
-        try await Task.sleep(for: .milliseconds(600))
-        print("PHOTOFLIGHT reduce motion: \(flightTrace.value as? String ?? "")")
-        save("flown-reduced")
-        continue
-      }
-      let batch = try await flightBatch(1)
-      try await recordLandings(batch, on: [0, 1, 2], label)
-      save("flown-dark")
-
-      // Opening the menu mid-flight: the flight carries on to its thumbnail.
-      try await openMenu()
-      tap(app.buttons["Photos"])
-      XCTAssertTrue(photo(5).waitForExistence(timeout: 3))
-      tap(photo(5))
-      tap(app.buttons["plus-photo-add"])
-      tap(plus)
-      let reopened = try await flightBatch(2)
-      // The menu stands over the ×, as ChatGPT's does: a tap away closes it.
-      if menu.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap() }
-      try await waitUntil(timeout: 3) { !self.menu.exists }
-      try await recordLandings(reopened, on: [3], label)
-    }
-  }
-
   /// Removing a photo while another flies retargets it to its new slot: it
   /// turns smoothly (a retarget, not a reversal) and still lands exactly.
   /// The flight's spring is slowed (tuned) to leave time for the tap.
@@ -234,18 +177,10 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     try await start(appearance: "dark", arguments: ["-tuning-enabled", "YES", "-tuning-overrides", "<\(slow)>"])
     tap(answerField(named: "Message"))
     try await waitUntilStill([composer])
-    try await openMenu()
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(photo(0).waitForExistence(timeout: 3))
-    tap(photo(0))
-    tap(app.buttons["plus-photo-add"])
+    try await attachCameraPhotos()
     _ = try await flightBatch(1)
 
-    try await openMenu()
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(photo(3).waitForExistence(timeout: 3))
-    tap(photo(3))
-    tap(app.buttons["plus-photo-add"])
+    try await attachCameraPhotos()
     // The first photo goes while the second is in the air.
     let remove = app.buttons["remove-pending-attachment-0"]
     XCTAssertTrue(remove.waitForExistence(timeout: 2))
@@ -257,8 +192,7 @@ final class PlusMenuLabTests: SessionLabUITestCase {
   func testPhotoPillAddAttachesPicks() async throws { try await start(appearance: "dark"); try await addTwoPhotosWithThePill() }
 
   /// For `scripts/lab-compare.sh` (R-102 round 2): the menu opening, Photos
-  /// growing it into the sheet, and three photos added. Runs unchanged on
-  /// the build before it.
+  /// growing it into the sheet, three photos picked, and Add.
   func testCompareAddingPhotos() async throws {
     guard LabCompare.isRecording else { throw XCTSkip("Recorded by scripts/lab-compare.sh") }
     try await start(appearance: "dark")
@@ -271,25 +205,20 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     try await waitUntilStill([menu])
     try await Task.sleep(for: .milliseconds(400))
     try await markSyncPoint()
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(photo(4).waitForExistence(timeout: 3))
-    try await waitUntilStill([grid])
+    try await openPhotoSheet(timeout: 3)
     try await Task.sleep(for: .milliseconds(300))
     try await markSyncPoint()
     for index in [0, 2, 3] {
-      tap(photo(index))
+      tapPickerItem(index)
     }
+    XCTAssertTrue(attachment(2).waitForExistence(timeout: 8))
     try await Task.sleep(for: .milliseconds(400))
     try await markSyncPoint()
     tap(app.buttons["plus-photo-add"])
-    XCTAssertTrue(attachment(2).waitForExistence(timeout: 5))
+    try await waitUntil(timeout: 4) { !self.grid.exists }
     try await Task.sleep(for: .milliseconds(1800))
     try await markSyncEnd()
     if trace.exists { print("RETURNTRACE \(trace.value as? String ?? "")") }
-    if flightTrace.exists, (flightTrace.value as? String ?? "").hasPrefix("batch=") {
-      let batch = try await flightBatch(1)
-      try await recordLandings(batch, on: [0, 1, 2], "compare")
-    }
   }
 
   /// Synced on tapping `Add 2 Photos` (`record-moment.sh`): the foot's `<` and
@@ -305,16 +234,12 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     tap(plus)
     XCTAssertTrue(menu.waitForExistence(timeout: 3))
     try await waitUntilStill([menu])
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(photo(1).waitForExistence(timeout: 3))
-    try await waitUntilStill([grid])
+    try await openPhotoSheet(timeout: 3)
     try await Task.sleep(for: .seconds(1.2 / LabCompare.configuredTimeScale))
-    // The generic reveal helper scrolls a transitioning photo sheet when its
-    // accessibility snapshot still says unhittable. These tiles are drawn.
-    photo(0).tapDrawn()
-    photo(2).tapDrawn()
+    tapPickerItem(0)
+    tapPickerItem(2)
     let add = app.buttons["plus-photo-add"]
-    XCTAssertTrue(add.waitForExistence(timeout: 2))
+    try await waitUntil(timeout: 3) { add.exists && add.label == "Add 2 Photos" }
     try await Task.sleep(for: .milliseconds(450))
     if profiling {
       print("PHOTO_PROFILE_READY")
@@ -373,14 +298,12 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     tap(field)
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     try await openMenu()
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(photo(4).waitForExistence(timeout: 5))
-    try await waitUntilStill([grid])
+    try await openPhotoSheet()
     try await settle()
     capture("selection")
     for index in [0, 2, 2, 0, 0, 2] {
       try await markSyncPoint()
-      photo(index).tapDrawn()
+      tapPickerItem(index)
       try await settle()
     }
     capture("stop")
@@ -438,12 +361,10 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     tap(answerField(named: "Message"))
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     try await openMenu()
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(photo(2).waitForExistence(timeout: 5))
-    try await waitUntilStill([grid])
+    try await openPhotoSheet()
     for index in [0, 1, 2, 2, 1, 0] {
       try await markSyncPoint()
-      tap(photo(index))
+      tapPickerItem(index)
       try await Task.sleep(for: .milliseconds(650))
     }
     save("pill-count-round-trip")
@@ -525,28 +446,25 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     XCTAssertGreaterThan(menu.frame.maxY, app.keyboards.firstMatch.frame.minY)
     save("tour-02-menu")
     mark("photos")
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(grid.waitForExistence(timeout: 5))
-    try await waitUntilStill([grid])
+    try await openPhotoSheet()
     save("tour-03-sheet")
     try await Task.sleep(for: .seconds(1))
     let addPhotos = app.buttons["plus-photo-add"]
     for (count, index) in [0, 2, 3].enumerated() {
       mark("pick-\(count + 1)")
-      // Like the attachment-size capture, hit the drawn tile: iOS 27's glass
-      // reports false AX hittability even though UIKit routes the tap to it.
-      photo(index).tapDrawn()
+      tapPickerItem(index)
       let expected = count == 0 ? "Add 1 Photo" : "Add \(count + 1) Photos"
       try await waitUntil(timeout: 3) { addPhotos.label == expected }
       save("tour-0\(count + 4)-pick-\(count + 1)")
       try await Task.sleep(for: .milliseconds(450))
     }
     mark("deselect")
-    photo(3).tapDrawn()
+    tapPickerItem(3)
     try await waitUntil(timeout: 3) { addPhotos.label == "Add 2 Photos" }
     save("tour-07-deselect")
     mark("add")
     tap(addPhotos)
+    try await waitUntil(timeout: 4) { !self.grid.exists }
     XCTAssertTrue(attachment(1).waitForExistence(timeout: 5))
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     try await waitUntilStill([composer])
@@ -627,20 +545,7 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     for (index, style) in ["natural-height"].enumerated() {
       try await start(appearance: "dark", arguments: ["-lab-location-fixture", "-lab-attachment-size", style])
       tap(answerField(named: "Message"))
-      try await openMenu()
-      tap(app.buttons["Photos"])
-      XCTAssertTrue(photo(3).waitForExistence(timeout: 5))
-      try await waitUntilStill([grid])
-      let grabber = app.buttons["plus-photo-grabber"]
-      if grabber.value as? String != "Full" { tap(grabber) }
-      try await waitUntilStill([grid])
-      photo(2).tapDrawn()
-      let add = app.buttons["plus-photo-add"]
-      try await waitUntil(timeout: 3) { add.exists && add.label == "Add 1 Photo" }
-      photo(3).tapDrawn()
-      try await waitUntil(timeout: 3) { add.exists && add.label == "Add 2 Photos" }
-      try await waitUntilStill([add])
-      tap(add)
+      try await attachCameraPhotos(2)
       XCTAssertTrue(attachment(1).waitForExistence(timeout: 5))
       try await waitUntilStill([composer])
       let square = attachment(0).frame
@@ -687,11 +592,9 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     try await Task.sleep(for: .milliseconds(300))
   }
 
-  /// Dark-mode showcase of D-85 Option 2 (Floating All Photos):
-  /// 1. Floating All Photos pill at bottom-centre + video duration badges in grid.
-  /// 2. Selecting a photo and a video (0:14): the photo flies into the
-  ///    composer and the video lands as its movie's file chip.
-  /// 3. Expanding the camera tile and tapping the shutter to fly the captured
+  /// Dark-mode showcase of the photo sheet's foot:
+  /// 1. Back, the camera and the All Photos pill along the foot, below the picker.
+  /// 2. Expanding the camera button and tapping the shutter to fly the captured
   ///    photo straight into the composer with no Retake / Use Photo review.
   func testPlusPhotoControlsShowcase() async throws {
     try await start(appearance: "dark")
@@ -708,77 +611,34 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     tap(app.buttons["Photos"])
     let allPhotos = app.buttons["plus-photo-all-photos"]
     XCTAssertTrue(allPhotos.waitForExistence(timeout: 3))
-    XCTAssertTrue(photo(1).waitForExistence(timeout: 3))
+    XCTAssertTrue(grid.waitForExistence(timeout: 3))
     try await waitUntilStill([grid])
-    XCTAssertEqual(
-      app.buttons["plus-photo-camera"].frame.minY, grid.frame.minY, accuracy: 2,
-      "Top row is flush with the top of the photo sheet"
-    )
+    let back = app.buttons["plus-photo-back"]
+    let cameraButton = app.buttons["plus-photo-camera"]
+    XCTAssertTrue(cameraButton.exists)
+    for (name, control) in [("Back", back), ("Camera", cameraButton), ("All Photos", allPhotos)] {
+      XCTAssertGreaterThanOrEqual(control.frame.minY, grid.frame.maxY - 1, "\(name) sits on the foot, below the picker")
+    }
+    XCTAssertGreaterThan(cameraButton.frame.minX, back.frame.maxX, "The camera follows Back")
+    XCTAssertGreaterThan(allPhotos.frame.minX, cameraButton.frame.maxX, "All Photos trails the foot")
     try await Task.sleep(for: .milliseconds(600))
 
-    tap(photo(0))
-    try await Task.sleep(for: .milliseconds(250))
-    tap(photo(1))
-    let add = app.buttons["plus-photo-add"]
-    XCTAssertTrue(add.waitForExistence(timeout: 2))
-    try await Task.sleep(for: .milliseconds(450))
-
-    tap(add)
-    XCTAssertTrue(attachment(0).waitForExistence(timeout: 5))
-    XCTAssertTrue(app.descendants(matching: .any)["pending-file-Lab Video 2.mov"].waitForExistence(timeout: 5), "The video uploads as a file")
-    XCTAssertFalse(attachment(1).exists, "Not a frame of it as an image")
-    try await waitUntilStill([composer], timeout: 6)
-    try await Task.sleep(for: .milliseconds(500))
-
-    tap(plus)
-    XCTAssertTrue(menu.waitForExistence(timeout: 3))
-    try await waitUntilStill([menu])
-    tap(app.buttons["Photos"])
-    let cameraTile = app.buttons["plus-photo-camera"]
-    XCTAssertTrue(cameraTile.waitForExistence(timeout: 3))
-    try await waitUntilStill([grid])
-    try await Task.sleep(for: .milliseconds(250))
-
-    tap(cameraTile)
+    tap(cameraButton)
     let shutter = app.buttons["Take photo"]
     XCTAssertTrue(shutter.waitForExistence(timeout: 3))
     try await Task.sleep(for: .milliseconds(550))
 
     tap(shutter)
-    XCTAssertTrue(attachment(1).waitForExistence(timeout: 5))
+    XCTAssertTrue(attachment(0).waitForExistence(timeout: 5))
+    try await waitUntil(timeout: 4) { !self.grid.exists }
     try await waitUntilStill([composer], timeout: 6)
     try await Task.sleep(for: .milliseconds(500))
 
-    let remove = app.buttons["remove-pending-attachment-1"]
+    let remove = app.buttons["remove-pending-attachment-0"]
     XCTAssertTrue(remove.waitForExistence(timeout: 2))
     tap(remove)
-    try await waitUntil(timeout: 3) { !self.attachment(1).exists }
+    try await waitUntil(timeout: 3) { !self.attachment(0).exists }
     try await Task.sleep(for: .milliseconds(450))
-  }
-
-  /// Holding + shows the newest photos; sliding to one and letting go adds
-  /// it, and letting go back on + adds nothing.
-  func testHoldingPlusShowsRecentPhotosAndReleasingAddsOne() async throws {
-    try await start(appearance: "dark")
-    tap(answerField(named: "Message"))
-    try await waitUntilStill([composer])
-    let attachment = app.descendants(matching: .any)["pending-attachment-0"]
-
-    // Held and let go where it started: nothing.
-    let start = plus.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    start.press(forDuration: 0.6, thenDragTo: start, withVelocity: .slow, thenHoldForDuration: 0.2)
-    try await Task.sleep(for: .milliseconds(500))
-    XCTAssertFalse(attachment.exists, "Let go on + adds nothing")
-    XCTAssertFalse(menu.exists, "A hold shows photos, not the menu")
-
-    // Slid to the third tile (five across the composer's width).
-    let frame = composer.frame
-    let side = (frame.width - 8 * 4) / 5
-    let third = CGVector(dx: frame.minX + 2 * (side + 8) + side / 2 - plus.frame.midX, dy: -side)
-    start.press(forDuration: 0.5, thenDragTo: start.withOffset(third), withVelocity: .slow, thenHoldForDuration: 0.4)
-    XCTAssertTrue(attachment.waitForExistence(timeout: 5), "Letting go on a photo adds it")
-    XCTAssertFalse(app.descendants(matching: .any)["pending-attachment-1"].exists, "One photo")
-    save("peek-added")
   }
 
   /// OC-445: Tapping Location in the + menu presents a single unified card
@@ -940,9 +800,9 @@ final class PlusMenuLabTests: SessionLabUITestCase {
   }
 
   /// Synced comparison for OC-354 Scrawl polish: opening + and Photos without a
-  /// white flash, dragging up to expand to all photos and dragging down back to
-  /// compact mode, picking photos as All Photos morphs into Add 2 Photos at
-  /// the bottom right, and opening the camera from the camera button.
+  /// white flash, dragging the grabber up to expand and down back to compact
+  /// mode, picking photos as All Photos morphs into Add 2 Photos at the
+  /// bottom right, and opening the camera from the camera button.
   func testComparePlusPhotoPolish() async throws {
     guard LabCompare.isRecording else { throw XCTSkip("Recorded by scripts/record-moment.sh") }
     let scale = max(0.25, LabCompare.configuredTimeScale)
@@ -973,36 +833,35 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     _ = await pulseNow.value
     XCTAssertTrue(menu.waitForExistence(timeout: 8))
     try await Task.sleep(for: .seconds(0.35 / scale))
-    tap(app.buttons["Photos"])
-    XCTAssertTrue(photo(1).waitForExistence(timeout: 8))
+    try await openPhotoSheet(timeout: 8)
     try await Task.sleep(for: .seconds(0.55 / scale))
 
-    // Drag upward on the photo grid to expand to all photos.
-    let expandStart = grid.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+    // Drag the grabber upward to expand.
+    let grabber = app.buttons["plus-photo-grabber"]
+    let expandStart = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     let expandEnd = expandStart.withOffset(CGVector(dx: 0, dy: -220))
     expandStart.press(forDuration: 0.05, thenDragTo: expandEnd)
     try await Task.sleep(for: .seconds(0.65 / scale))
 
-    // Drag downward from the top of the expanded grid to collapse back to compact mode.
-    let collapseStart = grid.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22))
+    // Drag the grabber downward to collapse back to compact mode.
+    let collapseStart = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     let collapseEnd = collapseStart.withOffset(CGVector(dx: 0, dy: 220))
     collapseStart.press(forDuration: 0.05, thenDragTo: collapseEnd)
     try await Task.sleep(for: .seconds(0.65 / scale))
 
-    // Reopen if the old build dismissed instead of collapsing.
+    // Reopen if the drag dismissed instead of collapsing.
     if !grid.exists {
       tap(plus)
       if menu.waitForExistence(timeout: 5) {
-        tap(app.buttons["Photos"])
-        _ = photo(1).waitForExistence(timeout: 5)
+        try await openPhotoSheet()
         try await Task.sleep(for: .seconds(0.45 / scale))
       }
     }
 
-    // Pick two photos so bottom-right All Photos morphs into Add 2 Photos, then attach.
-    if photo(0).exists { tap(photo(0)) }
+    // Pick two photos so bottom-right All Photos morphs into Add 2 Photos, then put the sheet away.
+    tapPickerItem(0)
     try await Task.sleep(for: .seconds(0.25 / scale))
-    if photo(2).exists { tap(photo(2)) }
+    tapPickerItem(2)
     try await Task.sleep(for: .seconds(0.4 / scale))
     if app.buttons["plus-photo-add"].exists {
       tap(app.buttons["plus-photo-add"])

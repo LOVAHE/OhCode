@@ -66,9 +66,6 @@ final class ComposerPlaygroundBridge {
 
 extension EnvironmentValues {
   @Entry var composerPlaygroundBridge: ComposerPlaygroundBridge? = nil
-  /// The playground's photo library (its fixture), for the photo sheet,
-  /// whose state is made outside the playground's dependencies.
-  @Entry var playgroundPhotoLibrary: PhotoLibraryClient? = nil
 }
 
 /// Which transcript preset scene the Transcript Playground displays.

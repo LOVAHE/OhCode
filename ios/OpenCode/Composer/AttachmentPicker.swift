@@ -19,8 +19,8 @@ struct AttachmentPickerButton: View {
     var isEnabled = true
   }
 
-  /// The + menu and the photo sheet take up to 8 photos.
-  static let maxPhotoSelection = 8
+  /// The photo sheet and All Photos take up to 50 photos.
+  static let maxPhotoSelection = 50
 
   let isLoading: Bool
   let isOpen: Bool
@@ -36,14 +36,6 @@ struct AttachmentPickerButton: View {
   /// Moves the glyph's ink inside the 44 pt target (the composer lines its
   /// + up with the placeholder's leading edge); the target stays put.
   var glyphOffset: CGFloat = 0
-  /// New Plus Menu (OC-354): a hold shows recent photos instead of the menu
-  /// when this returns true (it showed them); sliding picks one and letting
-  /// go adds it.
-  var peek: RecentPhotoPeek? = nil
-  /// A finger landed on + (the photos a hold shows start loading).
-  var onTouchDown: () -> Void = {}
-  var onHoldPeek: () -> Bool = { false }
-  var onPeekChoose: (String) -> Void = { _ in }
   /// The + menu is showing; when it collapses back into + the glyph pops.
   var popsOnClose = false
 
@@ -64,7 +56,7 @@ struct AttachmentPickerButton: View {
   @GestureState private var isPressing = false
 
   private var isDictating: Bool { dictation != nil }
-  private var showsX: Bool { isOpen || isDictating || peek?.isShown == true }
+  private var showsX: Bool { isOpen || isDictating }
   private var cancelArmed: Bool { dictation?.isCancelArmed == true }
   private var visualOffsetX: CGFloat {
     ComposerTunables.plusOffset.value - (ComposerTunables.innerHorizontal.value + 22)
@@ -167,7 +159,6 @@ struct AttachmentPickerButton: View {
         if !isTouching {
           isTouching = true
           press.began(isOpen: isOpen)
-          onTouchDown()
           if !isOpen {
             hold = Task { @MainActor in
               // motion-allow: sleep-visual-timer -- the press-and-hold threshold before the menu opens under the finger
@@ -179,20 +170,11 @@ struct AttachmentPickerButton: View {
         } else if hypot(value.translation.width, value.translation.height) > Self.dragDistance {
           openByHold()
         }
-        if let peek, peek.isShown {
-          peek.moved(to: value.location, button: button)
-        } else {
-          press.moved(to: value.location, button: button, rows: rows)
-        }
+        press.moved(to: value.location, button: button, rows: rows)
       }
       .onEnded { value in
         guard isTouching else { return }
         finishTouch()
-        if let peek, peek.isShown {
-          press.cancelled()
-          if let id = peek.ended() { onPeekChoose(id) }
-          return
-        }
         switch press.ended(at: value.location, button: anchors.button, rows: rows) {
         case .none: break
         case .toggle, .close: onToggle()
@@ -205,7 +187,7 @@ struct AttachmentPickerButton: View {
     hold?.cancel()
     hold = nil
     guard press.holdElapsed() else { return }
-    if peek == nil || !onHoldPeek() { onToggle() }
+    onToggle()
   }
 
   private func finishTouch() {
@@ -218,7 +200,6 @@ struct AttachmentPickerButton: View {
     guard isTouching else { return }
     finishTouch()
     press.cancelled()
-    peek?.hide()
   }
 }
 
@@ -318,6 +299,11 @@ final class AttachmentMenuPress {
   /// A row tapped (a slide-release ticks in `ended`).
   func rowTapped() {
     haptics.play(.lightTap)
+  }
+
+  /// The photo sheet's Add: one tap, though the photos landed one by one.
+  func addPressed() {
+    haptics.play(.tap)
   }
 
   func began(isOpen: Bool) {

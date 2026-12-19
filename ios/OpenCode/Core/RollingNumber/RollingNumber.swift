@@ -250,6 +250,7 @@ struct RollingNumber: View {
       .frame(width: max(targetWidth, 1), height: metrics.lineHeight)
       .overlay(alignment: overlayAlignment) {
         TimelineView(.animation(paused: !model.isMoving)) { timeline in
+          let _ = PerfRecording.redraw("RollingNumber")
           let frame = model.frame(
             at: timeline.date,
             metrics: metrics,
