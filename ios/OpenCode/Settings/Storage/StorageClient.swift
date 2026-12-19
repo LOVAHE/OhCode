@@ -59,9 +59,10 @@ nonisolated extension StorageClient: DependencyKey, TestDependencyKey {
     @Dependency(\.composerPersistence) var composer
     @Dependency(\.diagnostics) var diagnostics
     let engine = StorageEngine(roots: .live, transcripts: transcripts)
+    let diskChanged = media.diskChanged
     let enforce: @Sendable () async -> Void = {
       await Task.detached(priority: .utility) {
-        if await engine.enforce(policy: .current(), now: Date()) { media.diskChanged() }
+        if await engine.enforce(policy: .current(), now: Date()) { diskChanged() }
       }.value
     }
     return Self(
@@ -78,22 +79,22 @@ nonisolated extension StorageClient: DependencyKey, TestDependencyKey {
         await Task.detached(priority: .userInitiated) {
           await engine.clear(categories)
         }.value
-        if categories.contains(.images) { media.diskChanged() }
+        if categories.contains(.images) { diskChanged() }
       },
       removeItems: { items in
         await Task.detached(priority: .userInitiated) { engine.remove(items) }.value
-        if items.contains(where: { $0.kind == .image }) { media.diskChanged() }
+        if items.contains(where: { $0.kind == .image }) { diskChanged() }
       },
       removeMedia: { sessions in
         await Task.detached(priority: .userInitiated) { engine.removeMedia(sessions) }.value
-        media.diskChanged()
+        diskChanged()
       },
       enforce: enforce,
       removeServer: { serverID in
         StorageAttribution.forgetServer(serverID)
         Task.detached(priority: .utility) {
           engine.removeMedia(where: { $0?.serverID == serverID })
-          media.diskChanged()
+          diskChanged()
         }
       },
       startMaintenance: { StorageMaintenance.shared.start(enforce) }
@@ -138,10 +139,12 @@ nonisolated private final class StorageMaintenance: Sendable {
         self.state.withLock { $0.running = false }
       }
     }
-    let observer = NotificationCenter.default.addObserver(
-      forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
-    ) { _ in run() }
-    state.withLock { $0.observer = observer }
+    state.withLock { state in
+      let observer = NotificationCenter.default.addObserver(
+        forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
+      ) { _ in run() }
+      state.observer = observer
+    }
     Task.detached(priority: .utility) {
       try? await Task.sleep(for: .seconds(20))
       run()

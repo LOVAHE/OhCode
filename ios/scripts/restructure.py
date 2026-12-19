@@ -20,7 +20,7 @@ SUBSYSTEMS: tuple[str, ...] = (
 
 # Not code, or needed at OpenCode/'s root by Project.swift.
 ROOT_KEEP: frozenset[str] = frozenset({
-    "AGENTS.md", "Info.plist", "OpenCode.entitlements",
+    "AGENTS.md", "Info.plist", "OpenCode.entitlements", "OpenCode-Bridging-Header.h",
     "PrivacyInfo.xcprivacy", "Assets.xcassets", "ProviderIcons.xcassets", "Fonts",
 })
 
