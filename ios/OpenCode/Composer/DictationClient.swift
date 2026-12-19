@@ -19,7 +19,7 @@ nonisolated struct DictationClient: Sendable {
   /// actor, behind whatever the press redraws). Returns the press's token,
   /// which `start`, `stop` and `cancel` name, so a late call for one press
   /// never reaches another.
-  var begin: @Sendable (DictationInput) -> Int = { _ in 0 }
+  var begin: @Sendable (DictationInput, DictationPress) -> Int = { _, _ in 0 }
   /// Adopts `press`'s recording and streams the transcript so far: finalized
   /// text plus the current volatile tail. Each element replaces the previous.
   /// Cancelling the stream's reader stops capture, like `stop`.
@@ -43,6 +43,10 @@ nonisolated struct DictationClient: Sendable {
   /// Whether dictation is recording, finalizing, or holding the audio
   /// session: a call then starts only once `releaseHold(.call)` returns.
   var holdsAudio: @Sendable () -> Bool = { false }
+  var keyboardLanguage: @MainActor @Sendable () -> String? = { nil }
+  var routesToServer: @Sendable (_ serverID: String) -> Bool = { _ in false }
+  var notice: @Sendable (_ press: Int) -> String? = { _ in nil }
+  var languages: @Sendable () async -> [String] = { [] }
 }
 
 nonisolated extension DictationClient: DependencyKey {
@@ -82,7 +86,7 @@ nonisolated extension DictationClient: DependencyKey {
       return Self(
         prepare: {},
         // The scripted mic is live from the touch, as the live client's is.
-        begin: { _ in
+        begin: { _, _ in
           DictationLatency.mark("client_start")
           DictationLatency.mark("mic_live")
           return 0
@@ -134,16 +138,21 @@ nonisolated extension DictationClient: DependencyKey {
     }
 #endif
     @Dependency(\.dictationAudio) var audio
-    let live = LiveDictation(engine: .live(audio: audio))
+    let engine = DictationEngine.live(audio: audio)
+    let live = LiveDictation(engine: engine)
     return Self(
       prepare: { await live.prepare() },
-      begin: { live.begin(input: $0) },
+      begin: { live.begin(input: $0, press: $1) },
       start: { try await live.start($0) },
       stop: { await live.stop($0) },
       cancel: { await live.cancel($0) },
       ends: { live.ends($0, $1) },
       releaseHold: { await audio.endHoldAndWait($0) },
-      holdsAudio: { audio.isInUse }
+      holdsAudio: { audio.isInUse },
+      keyboardLanguage: { DictationKeyboard.pressLanguage() },
+      routesToServer: { DictationRoute.current(serverID: $0) == .server },
+      notice: { live.notice($0) },
+      languages: { await engine.supportedLocales().all }
     )
   }()
 
@@ -337,7 +346,14 @@ nonisolated struct DictationEngine: Sendable {
   /// claimed the session since, only dictation's own preferences go.
   var releaseSession: @Sendable (_ end: DictationEnd, _ owner: Int) -> Void
   /// A transcriber with its model installed and loaded.
-  var loadModel: @Sendable () async throws -> DictationModel
+  var loadModel: @Sendable (DictationLocale) async throws -> DictationModel
+  var resolveLocale: @Sendable (_ keyboard: String?) async throws -> DictationLocale = { _ in
+    DictationLocale(identifier: "en-US", engine: .speech)
+  }
+  var needsInstall: @Sendable (DictationLocale) async -> Bool = { _ in false }
+  var supportedLocales: @Sendable () async -> DictationLocaleSupport = {
+    DictationLocaleSupport(speech: [], dictation: [])
+  }
 }
 
 nonisolated enum DictationCaptureEvent: Sendable {
@@ -385,100 +401,167 @@ nonisolated extension DictationEngine {
         try LiveCapture.start(audio: audio, input: input, reconfiguring: reconfiguring, onEvent: onEvent)
       },
       releaseSession: { audio.release($0, owner: $1) },
-      loadModel: {
-        let loaded = try await speech.loadedModel()
+      loadModel: { locale in
+        let loaded = try await speech.loadedModel(locale)
         return DictationModel(
           start: { input, inputFormat in
             let (sequence, builder) = AsyncStream<AnalyzerInput>.makeStream()
             input.connect(converter: BufferConverter(from: inputFormat, to: loaded.format), builder: builder)
             try await loaded.analyzer.start(inputSequence: sequence)
-            return AsyncThrowingStream { continuation in
-              let task = Task {
-                do {
-                  for try await result in loaded.transcriber.results {
-                    continuation.yield(DictationResult(text: String(result.text.characters), isFinal: result.isFinal))
-                  }
-                  continuation.finish()
-                } catch {
-                  continuation.finish(throwing: error)
-                }
-              }
-              continuation.onTermination = { _ in task.cancel() }
-            }
+            return loaded.transcriber.results
           },
           finish: { try? await loaded.analyzer.finalizeAndFinishThroughEndOfInput() },
           cancel: { await loaded.analyzer.cancelAndFinishNow() }
         )
-      }
+      },
+      resolveLocale: { try await speech.resolve(keyboard: $0) },
+      needsInstall: { await speech.needsInstall($0) },
+      supportedLocales: { await speech.supported() }
     )
+  }
+}
+
+nonisolated private enum Transcriber: @unchecked Sendable {
+  case speech(SpeechTranscriber)
+  case dictation(DictationTranscriber)
+
+  init(_ locale: DictationLocale) {
+    switch locale.engine {
+    case .speech:
+      self = .speech(SpeechTranscriber(
+        locale: locale.locale,
+        transcriptionOptions: [],
+        reportingOptions: [.volatileResults, .fastResults],
+        attributeOptions: []
+      ))
+    case .dictation:
+      self = .dictation(DictationTranscriber(
+        locale: locale.locale,
+        contentHints: [],
+        transcriptionOptions: [.punctuation],
+        reportingOptions: [.volatileResults],
+        attributeOptions: []
+      ))
+    }
+  }
+
+  var module: any SpeechModule {
+    switch self {
+    case let .speech(transcriber): transcriber
+    case let .dictation(transcriber): transcriber
+    }
+  }
+
+  var results: AsyncThrowingStream<DictationResult, Error> {
+    AsyncThrowingStream { continuation in
+      let task = Task {
+        do {
+          switch self {
+          case let .speech(transcriber):
+            for try await result in transcriber.results {
+              continuation.yield(DictationResult(text: String(result.text.characters), isFinal: result.isFinal))
+            }
+          case let .dictation(transcriber):
+            for try await result in transcriber.results {
+              continuation.yield(DictationResult(text: String(result.text.characters), isFinal: result.isFinal))
+            }
+          }
+          continuation.finish()
+        } catch {
+          continuation.finish(throwing: error)
+        }
+      }
+      continuation.onTermination = { _ in task.cancel() }
+    }
   }
 }
 
 /// A transcriber and its analyzer with the model loaded, and the audio
 /// format it takes. Used by one recording's closures.
 nonisolated private final class LoadedSpeech: @unchecked Sendable {
-  let transcriber: SpeechTranscriber
+  let transcriber: Transcriber
   let analyzer: SpeechAnalyzer
   let format: AVAudioFormat
 
-  init(transcriber: SpeechTranscriber, analyzer: SpeechAnalyzer, format: AVAudioFormat) {
+  init(transcriber: Transcriber, analyzer: SpeechAnalyzer, format: AVAudioFormat) {
     self.transcriber = transcriber
     self.analyzer = analyzer
     self.format = format
   }
 }
 
-/// The speech model's locale, install and audio format, resolved once.
+/// The speech models' locales, installs and audio formats, each resolved once.
 private actor SpeechSetup {
-  /// A new analyzer with the model loaded, ready for audio.
-  func loadedModel() async throws -> LoadedSpeech {
-    let (transcriber, format) = try await setup()
-    let analyzer = SpeechAnalyzer(modules: [transcriber])
+  /// A new analyzer with `locale`'s model loaded, ready for audio.
+  func loadedModel(_ locale: DictationLocale) async throws -> LoadedSpeech {
+    let (transcriber, format) = try await setup(locale)
+    let analyzer = SpeechAnalyzer(modules: [transcriber.module])
     // Loads the model now rather than when the audio arrives.
     try await analyzer.prepareToAnalyze(in: format)
     return LoadedSpeech(transcriber: transcriber, analyzer: analyzer, format: format)
   }
 
   /// The first `supportedLocales` query alone measured ~350 ms.
-  private var locale: Locale?
-  private var format: AVAudioFormat?
-  /// One shared install: every load joins it instead of racing duplicate
-  /// AssetInventory requests and downloads. Reset on failure so a later
-  /// attempt retries.
-  private var installTask: Task<Void, Error>?
+  private var support: DictationLocaleSupport?
+  private var formats: [DictationLocale: AVAudioFormat] = [:]
+  /// One shared install per locale: every load joins it instead of racing
+  /// duplicate AssetInventory requests and downloads. Reset on failure so a
+  /// later attempt retries.
+  private var installs: [DictationLocale: Task<Void, Error>] = [:]
+  private var installed: Set<DictationLocale> = []
 
-  /// A transcriber for the cached locale, its model installed, and the
-  /// analyzer's input format.
-  func setup() async throws -> (SpeechTranscriber, AVAudioFormat) {
-    let locale: Locale
-    if let cached = self.locale {
-      locale = cached
-    } else {
-      locale = try await Self.bestLocale()
-      self.locale = locale
+  func supported() async -> DictationLocaleSupport {
+    if let support { return support }
+    async let speech = SpeechTranscriber.supportedLocales
+    async let dictation = DictationTranscriber.supportedLocales
+    let support = DictationLocaleSupport(
+      speech: await speech.map { $0.identifier(.bcp47) },
+      dictation: await dictation.map { $0.identifier(.bcp47) }
+    )
+    if !support.all.isEmpty { self.support = support }
+    return support
+  }
+
+  func resolve(keyboard: String?) async throws -> DictationLocale {
+    guard let locale = DictationSettings.resolve(keyboard: keyboard, supported: await supported()) else {
+      throw DictationError.localeUnsupported
     }
-    let transcriber = Self.makeTranscriber(locale: locale)
-    try await installIfNeeded(for: transcriber)
-    if let format { return (transcriber, format) }
-    guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+    return locale
+  }
+
+  func needsInstall(_ locale: DictationLocale) async -> Bool {
+    guard !installed.contains(locale) else { return false }
+    guard await AssetInventory.status(forModules: [Transcriber(locale).module]) == .installed else { return true }
+    installed.insert(locale)
+    return false
+  }
+
+  /// A transcriber for `locale`, its model installed, and the analyzer's
+  /// input format.
+  private func setup(_ locale: DictationLocale) async throws -> (Transcriber, AVAudioFormat) {
+    let transcriber = Transcriber(locale)
+    try await installIfNeeded(transcriber, for: locale)
+    if let format = formats[locale] { return (transcriber, format) }
+    guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber.module]) else {
       throw DictationError.audioFormatUnavailable
     }
-    self.format = format
+    formats[locale] = format
     return (transcriber, format)
   }
 
-  private func installIfNeeded(for transcriber: SpeechTranscriber) async throws {
-    let task = installTask ?? Task {
-      try await Self.makeRoomForLocale(of: transcriber)
-      if let installation = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+  private func installIfNeeded(_ transcriber: Transcriber, for locale: DictationLocale) async throws {
+    let task = installs[locale] ?? Task {
+      try await Self.makeRoom(for: locale)
+      if let installation = try await AssetInventory.assetInstallationRequest(supporting: [transcriber.module]) {
         try await installation.downloadAndInstall()
       }
     }
-    installTask = task
+    installs[locale] = task
     do {
       try await task.value
+      installed.insert(locale)
     } catch {
-      if installTask == task { installTask = nil }
+      if installs[locale] == task { installs[locale] = nil }
       throw error
     }
   }
@@ -487,39 +570,13 @@ private actor SpeechSetup {
   /// speech locales. Installing one more fails with "Too many locales,
   /// maximum 5", so when the reservations are full, release the ones the
   /// transcriber doesn't need before asking for its assets.
-  private static func makeRoomForLocale(of transcriber: SpeechTranscriber) async throws {
-    let needed = Set(transcriber.selectedLocales.map { $0.identifier(.bcp47) })
+  private static func makeRoom(for locale: DictationLocale) async throws {
+    let needed = locale.locale.identifier(.bcp47)
     let reserved = await AssetInventory.reservedLocales
     guard reserved.count >= AssetInventory.maximumReservedLocales else { return }
-    for locale in reserved where !needed.contains(locale.identifier(.bcp47)) {
-      _ = await AssetInventory.release(reservedLocale: locale)
+    for reservedLocale in reserved where reservedLocale.identifier(.bcp47) != needed {
+      _ = await AssetInventory.release(reservedLocale: reservedLocale)
     }
-  }
-
-  private static func makeTranscriber(locale: Locale) -> SpeechTranscriber {
-    SpeechTranscriber(
-      locale: locale,
-      transcriptionOptions: [],
-      // fastResults trades a little accuracy in the volatile tail for
-      // much earlier feedback; finals correct it.
-      reportingOptions: [.volatileResults, .fastResults],
-      attributeOptions: []
-    )
-  }
-
-  private static func bestLocale() async throws -> Locale {
-    let supported = await SpeechTranscriber.supportedLocales
-    let current = Locale.current
-    if supported.contains(where: { $0.identifier(.bcp47) == current.identifier(.bcp47) }) {
-      return current
-    }
-    if let sameLanguage = supported.first(where: { $0.language.languageCode == current.language.languageCode }) {
-      return sameLanguage
-    }
-    guard let english = supported.first(where: { $0.identifier(.bcp47) == "en-US" }) else {
-      throw DictationError.localeUnsupported
-    }
-    return english
   }
 }
 
@@ -549,6 +606,16 @@ nonisolated final class DictationInput: Sendable {
       deliver: { builder.yield(AnalyzerInput(buffer: $0)) },
       finish: { builder.finish() }
     )
+  }
+
+  func record(from source: AVAudioFormat) -> DictationRecordedAudio {
+    let recorded = DictationRecordedAudio()
+    stream.connect(
+      converter: DictationAudioConverter(from: source, targetFormat: DictationRecordedAudio.format),
+      deliver: { recorded.append($0) },
+      finish: { recorded.end() }
+    )
+    return recorded
   }
 
   /// The mic stopped: once connected, the analyzer's input ends.
@@ -642,6 +709,8 @@ struct DictationFeature {
 
     var phase: Phase = .idle
     var error: String?
+    var notice: String?
+    var transcribesOnServer = false
     /// What was typed before the recording, spaced for its words to follow.
     /// The engine streams only the words; they land after this.
     var base = ""
@@ -686,6 +755,8 @@ struct DictationFeature {
     }
 
     var isPreparing: Bool { phase == .preparing }
+
+    var isTranscribing: Bool { isFinishing && transcribesOnServer }
 
     var isFinishing: Bool {
       if case .finishing = phase { true } else { false }
@@ -778,14 +849,18 @@ struct DictationFeature {
     case ready
     case updated(String, recording: Int = 0)
     case stopped(errorMessage: String?, recording: Int = 0, audio: Data? = nil)
+    case noticed(String, recording: Int = 0)
+    case noticeExpired
   }
 
   nonisolated enum CancelID: Hashable, Sendable {
     case recording(Int)
+    case notice
   }
 
   @Dependency(\.dictation) var dictation
   @Dependency(\.haptics) var haptics
+  @Dependency(\.continuousClock) var clock
 
   var body: some Reducer<State, Action> {
     Reduce { state, action in
@@ -846,6 +921,19 @@ struct DictationFeature {
         }
         return .none
 
+      case let .noticed(notice, recording):
+        guard recording == state.recording else { return .none }
+        state.notice = notice
+        return .run { [clock] send in
+          try await clock.sleep(for: .seconds(4))
+          await send(.noticeExpired)
+        }
+        .cancellable(id: CancelID.notice, cancelInFlight: true)
+
+      case .noticeExpired:
+        state.notice = nil
+        return .none
+
       case .micTapped, .micPressBegan, .micPressReleased, .micPressCancelled, .updated, .stopped:
         return .none
       }
@@ -856,9 +944,12 @@ struct DictationFeature {
     _ state: inout State,
     draft: String,
     capturesAudio: Bool = false,
+    cloud: DictationCloud? = nil,
     dictation: DictationClient
   ) -> Effect<Action> {
     state.error = nil
+    state.notice = nil
+    state.transcribesOnServer = cloud != nil
     state.phase = .preparing
     // The engine streams whole-session transcripts; they land after
     // whatever was already typed. The base lives in state, not here: a
@@ -868,7 +959,7 @@ struct DictationFeature {
     // The mic starts now, from the touch: the effect below runs on the main
     // actor, after the press's redraw, and only adopts the press's recording.
     let input = DictationInput(capturesAudio: capturesAudio)
-    let press = dictation.begin(input)
+    let press = dictation.begin(input, DictationPress(keyboard: dictation.keyboardLanguage(), cloud: cloud))
     state.press = press
     return .run { send in
       DictationLatency.mark("effect_start")
@@ -880,6 +971,7 @@ struct DictationFeature {
         for try await transcript in transcripts {
           await send(.updated(transcript, recording: recording))
         }
+        if let notice = dictation.notice(press) { await send(.noticed(notice, recording: recording)) }
         await send(.stopped(errorMessage: nil, recording: recording, audio: input.takeAudio()))
       } catch is CancellationError {
         // Stopped before it reached the mic, or yielded the session to a call:
@@ -950,5 +1042,12 @@ struct DictationFeature {
       .cancel(id: CancelID.recording(discarded.recording)),
       .run { _ in await dictation.cancel(discarded.press) }
     )
+  }
+}
+
+nonisolated enum DictationLanguageChoices {
+  static func load() async -> [String] {
+    @Dependency(\.dictation) var dictation
+    return await dictation.languages()
   }
 }

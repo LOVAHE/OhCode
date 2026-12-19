@@ -464,10 +464,10 @@ nonisolated extension VoiceWorkClient: DependencyKey {
     let budgets = fullLatestReply ? latestReplyBudgets(items) : [:]
     return items.enumerated().compactMap { index, item -> String? in
       switch item {
-      case let .userText(id, text, _):
+      case let .userText(id, text, _, _):
         let content = VoiceHandoff.parse(text)?.instruction ?? text
         return "user: " + Self.excerpt(content, readMore: fullLatestReply ? id : nil)
-      case let .assistantMarkdown(id, blocks, _):
+      case let .assistantMarkdown(id, blocks, _, _):
         let text = OpenCodeMarkdownBlock.markdown(from: blocks)
         guard !text.isEmpty else { return nil }
         if let budget = budgets[index] {
@@ -507,7 +507,7 @@ nonisolated extension VoiceWorkClient: DependencyKey {
 
   private static func promptItemID(_ item: OpenCodeTranscriptItem) -> String? {
     switch item {
-    case let .userText(id, _, _), let .userImages(id, _), let .userFiles(id, _): id
+    case let .userText(id, _, _, _), let .userImages(id, _), let .userFiles(id, _): id
     default: nil
     }
   }
@@ -518,14 +518,14 @@ nonisolated extension VoiceWorkClient: DependencyKey {
 
   private static func matchesPrompt(_ item: OpenCodeTranscriptItem, id: String) -> Bool {
     switch item {
-    case let .userText(itemID, _, _): itemID == id
+    case let .userText(itemID, _, _, _): itemID == id
     case let .userImages(itemID, _), let .userFiles(itemID, _): itemID.hasPrefix(id + "-")
     default: false
     }
   }
 
   private static func replyText(_ item: OpenCodeTranscriptItem) -> String? {
-    guard case let .assistantMarkdown(_, blocks, _) = item else { return nil }
+    guard case let .assistantMarkdown(_, blocks, _, _) = item else { return nil }
     let text = OpenCodeMarkdownBlock.markdown(from: blocks).trimmingCharacters(in: .whitespacesAndNewlines)
     return text.isEmpty ? nil : text
   }
@@ -563,9 +563,9 @@ nonisolated extension VoiceWorkClient: DependencyKey {
     var parts: [String] = []
     for item in items {
       switch item {
-      case let .userText(itemID, text, _) where itemID == id:
+      case let .userText(itemID, text, _, _) where itemID == id:
         return VoiceHandoff.parse(text)?.instruction ?? text
-      case let .assistantMarkdown(itemID, blocks, _) where itemID == id || itemID.hasPrefix(id + "-text-"):
+      case let .assistantMarkdown(itemID, blocks, _, _) where itemID == id || itemID.hasPrefix(id + "-text-"):
         let text = OpenCodeMarkdownBlock.markdown(from: blocks)
         if itemID == id { return text }
         if !text.isEmpty { parts.append(text) }
@@ -609,7 +609,7 @@ nonisolated extension VoiceWorkClient: DependencyKey {
         // Prompts steered in before any text joined this run: its reply is
         // the run's, after them. Once there is text, the next prompt ends it.
         if reply != nil { return reply }
-      case let .assistantMarkdown(id, _, _):
+      case let .assistantMarkdown(id, _, _, _):
         if let text = replyText(item) { reply = Self.bounded(text, readMore: id) }
       default:
         break

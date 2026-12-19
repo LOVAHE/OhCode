@@ -385,7 +385,7 @@ struct TranscriptEntryView: View {
         copy: { send(.copyTextTapped($0)) }
       )
 
-    case let .assistantMarkdown(id, blocks, _):
+    case let .assistantMarkdown(id, blocks, _, aside):
       MarkdownBlocksView(
         // Appended PR cards belong in the finished reply's link stack.
         // Filter before layout so hidden cards leave no paragraph gaps.
@@ -399,6 +399,7 @@ struct TranscriptEntryView: View {
         selectionItemID: id
       )
       .frame(maxWidth: .infinity, alignment: .leading)
+      .modifier(TranscriptAside.Rule(isAside: aside == true))
       .environment(\.quoteText, QuoteTextHandler { [send] text in
         send(.quoteTextTapped(text))
       })
@@ -969,5 +970,29 @@ struct TranscriptTimeStamp: View {
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(TranscriptTimeStamps.accessibilityLabel(text))
     .accessibilityIdentifier("transcript-time-stamp")
+  }
+}
+
+enum TranscriptAside {
+  static let accessibilityLabel = "Side question"
+  static let ruleWidth: CGFloat = 3
+
+  struct Rule: ViewModifier {
+    var isAside: Bool
+
+    func body(content: Content) -> some View {
+      content
+        .padding(.leading, isAside ? TranscriptMetrics.standard : 0)
+        .overlay(alignment: .leading) {
+          if isAside {
+            RoundedRectangle(cornerRadius: TranscriptAside.ruleWidth / 2)
+              .fill(ThemePalette.asideTint)
+              .frame(width: TranscriptAside.ruleWidth)
+              .allowsHitTesting(false)
+              .accessibilityHidden(true)
+          }
+        }
+        .accessibilityHint(LocalizedStringKey(TranscriptAside.accessibilityLabel), isEnabled: isAside)
+    }
   }
 }

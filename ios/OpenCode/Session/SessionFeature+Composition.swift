@@ -333,13 +333,11 @@ extension SessionFeature {
     }
 
     // A run starting or settling, a request or a queued message, the
-    // stream's health: running timers move to the cadence that now fits, and
-    // a run starting or ending here or in the family reads pending work.
+    // stream's health: running timers move to the cadence that now fits.
     let newCadence = state.timedReadCadence
     if old.timedReadCadence != newCadence {
       effects.append(.merge(
         old.timedReadCadence.pendingWork != newCadence.pendingWork ? retunePendingWork(&state) : .none,
-        old.timedReadCadence.runs != newCadence.runs ? pendingWorkAfterRunChange(&state) : .none,
         old.timedReadCadence.watchdog != newCadence.watchdog && state.watchdogSchedule != nil ? watchdog(&state) : .none
       ))
     }

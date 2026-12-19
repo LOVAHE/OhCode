@@ -700,8 +700,8 @@ extension HomeFeature.State {
 }
 
 extension SessionFeature.Action {
-  /// Every way the composer's draft goes out: Send and Queue, dictation's
-  /// Send and release-to-send, a send that waited on uploads, and a share.
+  /// Every way the composer's draft goes out: Send and Queue, the dictation
+  /// bar's Send and Queue, a send that waited on uploads, and a share.
   var sendsComposer: Bool {
     switch self {
     case .sendTapped, .queueTapped, .deferredSendReady, .sharedSendRequested: true

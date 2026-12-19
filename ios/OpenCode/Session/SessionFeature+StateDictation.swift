@@ -5,6 +5,8 @@ extension SessionFeature.State {
     var isDictating: Bool { dictation.isDictating }
     var isPreparingDictation: Bool { dictation.isPreparing }
     var isFinishingDictation: Bool { dictation.isFinishing }
+    var isTranscribingDictation: Bool { dictation.isTranscribing }
+    var dictationNotice: String? { dictation.notice }
 
     /// Recording, or finalizing its last words.
     var hasLiveDictation: Bool { dictation.hasLive }

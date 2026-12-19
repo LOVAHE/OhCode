@@ -519,6 +519,7 @@ extension SessionFeature.State {
 
     mutating func resetLiveProjection() {
       liveText.removeAll(keepingCapacity: true)
+      liveAsideMessageIDs.removeAll(keepingCapacity: true)
       projectedMessageIDs.removeAll(keepingCapacity: true)
       lastProjectedMessageID = nil
     }

@@ -328,7 +328,10 @@ nonisolated extension OpenCodeClient {
       }
       let text = OpenCodePromptPresentation.displayText(message.text ?? "", files: references, metadata: message.metadata)
       if let text = text.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty {
-        items.append(.userText(id: message.id, text: text, source: OpenCodePromptSource(text: message.text, metadata: message.metadata)))
+        items.append(.userText(
+          id: message.id, text: text, source: OpenCodePromptSource(text: message.text, metadata: message.metadata),
+          aside: message.aside ? true : nil
+        ))
       }
       return items
 
@@ -345,7 +348,7 @@ nonisolated extension OpenCodeClient {
           let partID = "\(message.id)-text-\(textOrdinal)"
           textOrdinal += 1
           guard let text = part.text?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty else { return nil }
-          return .assistantMarkdown(id: partID, blocks: OpenCodeMarkdownBlock.blocks(from: text))
+          return .assistantMarkdown(id: partID, blocks: OpenCodeMarkdownBlock.blocks(from: text), aside: message.aside ? true : nil)
         case "tool":
           let partID = "\(message.id)-tool-\(part.id ?? "unknown")"
           let state = part.state

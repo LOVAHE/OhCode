@@ -235,13 +235,13 @@ struct SessionTranscriptView: View {
          !structuralEntries.isEmpty,
          !entries.isEmpty {
         let vLast = visibleItems.count - 1
-        if case let .assistantMarkdown(newID, _, _) = visibleItems[vLast],
-           case let .assistantMarkdown(oldID, _, _) = prevStructural.visibleItems[vLast],
+        if case let .assistantMarkdown(newID, _, _, _) = visibleItems[vLast],
+           case let .assistantMarkdown(oldID, _, _, _) = prevStructural.visibleItems[vLast],
            newID == oldID,
            allItems.last?.id == newID,
-           case let .single(.assistantMarkdown(sID, _, _)) = structuralEntries[structuralEntries.count - 1],
+           case let .single(.assistantMarkdown(sID, _, _, _)) = structuralEntries[structuralEntries.count - 1],
            sID == newID,
-           case let .single(.assistantMarkdown(eID, _, _)) = entries[entries.count - 1],
+           case let .single(.assistantMarkdown(eID, _, _, _)) = entries[entries.count - 1],
            eID == newID,
            visibleItems[..<vLast] == prevStructural.visibleItems[..<vLast] {
           stampRows = rows
@@ -810,23 +810,38 @@ struct WorkingLineRow: View {
   var activity: WorkingActivity
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.scenePhase) var scenePhase
+  @Environment(\.appIsActive) private var appIsActive
   @Environment(\.transcriptTimelineGate) private var timelineGate
+  @State private var handedOff: TimeInterval?
 
   var body: some View {
-    let hostPaused = timelineGate?.isPaused ?? (scenePhase != .active)
-    // One timeline throughout, so the indicator keeps its identity (and its
-    // orb its pose) when the finale starts it.
-    TimelineView(.animation(paused: activity.finaleStartedAt == nil || hostPaused)) { context in
-      let _ = PerfRecording.redraw("WorkingHandoff")
-      let now = AnimationTimeScale.shared.referenceNow(at: context.date.timeIntervalSinceReferenceDate)
-      let pose = WorkingHandoffPose(
-        progress: activity.handoff(at: now), handsOffToCopy: activity.handsOffToCopy, reduceMotion: reduceMotion
-      )
+    // The timeline runs only while the finale plays: the orb keeps its pose
+    // across the swap through its cached model.
+    Group {
+      if let finale = activity.finaleStartedAt, handedOff != finale {
+        let hostPaused = timelineGate?.isPaused ?? (scenePhase != .active)
+        TimelineView(.animation(paused: hostPaused || !appIsActive)) { context in
+          let _ = PerfRecording.redraw("WorkingHandoff")
+          let now = AnimationTimeScale.shared.referenceNow(at: context.date.timeIntervalSinceReferenceDate)
+          let progress = activity.handoff(at: now)
+          let pose = WorkingHandoffPose(
+            progress: progress, handsOffToCopy: activity.handsOffToCopy, reduceMotion: reduceMotion
+          )
 #if DEBUG
-      let _ = WorkingHandoffTrace.shared.observe(pose, finale: activity.finaleStartedAt)
+          let _ = WorkingHandoffTrace.shared.observe(pose, finale: activity.finaleStartedAt)
 #endif
-      line(pose)
+          line(pose)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onChange(of: progress >= 1, initial: true) { _, done in
+              if done { handedOff = finale }
+            }
+        }
+      } else {
+        line(WorkingHandoffPose(
+          progress: activity.finaleStartedAt == nil ? 0 : 1, handsOffToCopy: activity.handsOffToCopy, reduceMotion: reduceMotion
+        ))
         .frame(maxWidth: .infinity, alignment: .leading)
+      }
     }
     .padding(.top, TranscriptMetrics.flowHalf)
     .padding(.bottom, TranscriptMetrics.turnHalf)

@@ -68,11 +68,12 @@ extension SessionFeatureTests {
     await store.skipInFlightEffects(strict: false)
   }
 
-  @Test func aFamilyReadThatFindsARunReadsPendingWorkOnce() async {
+  @Test func aFamilyThatGrowsAfterARequestEventReadsRequestsOnceMore() async {
     let clock = TestClock()
     let log = LockIsolated<[String]>([])
     let root = testSession(id: "ses_root", title: "Root")
     let child = testSession(id: "ses_child", title: "Child", parentID: root.id)
+    let other = testSession(id: "ses_other", title: "Other", parentID: root.id)
     var state = pacedState(root)
     state.familyRootID = root.id
     state.familySessions = [root]
@@ -86,19 +87,35 @@ extension SessionFeatureTests {
     store.exhaustivity = .off(showSkippedAssertions: false)
 
     await store.send(.familyResponse(.success(.init(sessions: [root, child], activeSessionIDs: [child.id]))))
-    #expect(store.state.activeFamilySessionIDs == [child.id])
-    #expect(await eventually { self.reads("requests", in: log) == 1 && self.reads("inbox", in: log) == 1 })
+    #expect(store.state.familySessions.map(\.id) == [root.id, child.id])
+    #expect(store.state.pendingWorkPacing.phases.isEmpty, "No request event since: nothing to re-read")
+
+    await store.send(.requestsChanged)
+    #expect(await eventually { self.reads("requests", in: log) == 1 })
     await clock.advance(by: .seconds(1))
     #expect(await eventually { store.state.pendingWorkPacing.phases.isEmpty })
-    #expect(reads("requests", in: log) == 1)
-    #expect(reads("inbox", in: log) == 1)
+
+    await store.send(.familyResponse(.success(.init(sessions: [child, root], activeSessionIDs: [child.id]))))
+    #expect(store.state.pendingWorkPacing.phases.isEmpty, "The same members in another order")
+    #expect(store.state.pendingWorkPacing.requestsEventSinceFamilyGrew)
+
+    await store.send(.familyResponse(.success(.init(sessions: [root, child, other], activeSessionIDs: [child.id, other.id]))))
+    #expect(await eventually { self.reads("requests", in: log) == 2 })
+    #expect(!store.state.pendingWorkPacing.requestsEventSinceFamilyGrew)
+    await clock.advance(by: .seconds(1))
+    #expect(await eventually { store.state.pendingWorkPacing.phases.isEmpty })
+    #expect(reads("requests", in: log) == 2)
+    #expect(reads("inbox", in: log) == 0)
     await store.skipInFlightEffects(strict: false)
   }
 
-  @Test func aRunStartingOrEndingInTheFamilyReadsPendingWorkOnce() async {
+  @Test func runAndSessionEventsReadNoPendingWork() async {
     let clock = TestClock()
     let log = LockIsolated<[String]>([])
-    var state = pacedState("ses_runs")
+    let root = testSession(id: "ses_runs", title: "Runs")
+    let child = testSession(id: "ses_a", title: "A", parentID: root.id)
+    var state = pacedState(root)
+    state.familySessions = [root, child]
     state.requestsConnectionIsAvailable = false
     let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
       $0.continuousClock = clock
@@ -113,21 +130,17 @@ extension SessionFeatureTests {
     await clock.advance(by: .seconds(1))
     #expect(await eventually { store.state.pendingWorkPacing.phases.isEmpty })
 
-    await store.send(.familyRunStateChanged(sessionID: "ses_a", isRunning: true))
-    #expect(await eventually { self.reads("requests", in: log) == 2 && self.reads("inbox", in: log) == 2 })
-    await store.send(.familyRunStateChanged(sessionID: "ses_b", isRunning: true))
+    await store.send(.familyRunStateChanged(sessionID: child.id, isRunning: true))
+    await store.send(.familyRunStateChanged(sessionID: "ses_unrelated", isRunning: true))
+    await store.send(.activeSessionsRead([child.id]))
+    await store.send(.contentBatch(sessionID: root.id, events: [.stepStarted(messageID: "msg_1")]))
+    await store.send(.familyRunStateChanged(sessionID: "ses_unrelated", isRunning: false))
+    await store.send(.familyRunStateChanged(sessionID: child.id, isRunning: false))
+    await store.send(.familySessionDeleted(child.id))
+    #expect(store.state.pendingWorkPacing.phases.isEmpty)
     await clock.advance(by: .seconds(1))
-    #expect(await eventually { store.state.pendingWorkPacing.phases.isEmpty })
-    await store.send(.familyRunStateChanged(sessionID: "ses_a", isRunning: false))
-    #expect(store.state.pendingWorkPacing.phases.isEmpty, "Another subagent still runs")
-
-    await store.send(.familyRunStateChanged(sessionID: "ses_b", isRunning: false))
-    #expect(await eventually { self.reads("requests", in: log) == 3 && self.reads("inbox", in: log) == 3 })
-    await store.send(.familyRunStateChanged(sessionID: "ses_a", isRunning: true))
-    await clock.advance(by: .seconds(1))
-    #expect(await eventually { store.state.pendingWorkPacing.phases.isEmpty })
-    #expect(reads("requests", in: log) == 3, "A read under a second old already covers a run change")
-    #expect(reads("inbox", in: log) == 3)
+    #expect(reads("requests", in: log) == 1)
+    #expect(reads("inbox", in: log) == 1)
     await store.skipInFlightEffects(strict: false)
   }
 

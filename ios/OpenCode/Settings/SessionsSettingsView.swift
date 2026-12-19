@@ -1,3 +1,4 @@
+import Dependencies
 import Sharing
 import SwiftUI
 
@@ -13,6 +14,9 @@ struct SessionsSettingsView: View {
   @Shared(.returnKeySends) private var returnKeySends = false
   @Shared(.sendVoiceAsAudio) private var sendVoiceAsAudio = false
   @Shared(.newSessionStart) private var newSessionStart = .defaultDirectory
+  @Shared(.dictationEngine) private var dictationEngine = .server
+  @Shared(.dictationLanguage) private var dictationLanguage = ""
+  @State private var dictationLanguages: [String] = []
 
   var body: some View {
     List {
@@ -47,17 +51,50 @@ struct SessionsSettingsView: View {
         Text("⌘↩\u{FE0E} always sends.")
       }
       Section {
+        Picker("Dictation", selection: Binding(get: { dictationEngine }, set: { send(.dictationEngineChanged($0)) })) {
+          ForEach(DictationEngineChoice.allCases) { Text($0.title).tag($0) }
+        }
+        .accessibilityIdentifier("settings-dictation-engine")
+        Picker("Dictation Language", selection: Binding(get: { dictationLanguage }, set: { send(.dictationLanguageChanged($0)) })) {
+          Text("Automatic (Keyboard)").tag("")
+          ForEach(languageChoices, id: \.self) { Text(Self.languageName($0)).tag($0) }
+        }
+        .accessibilityIdentifier("settings-dictation-language")
         Toggle("Send Voice as Audio", isOn: Binding(get: { sendVoiceAsAudio }, set: { send(.sendVoiceAsAudioChanged($0)) }))
           .accessibilityIdentifier("settings-send-voice-as-audio")
+      } header: {
+        Text("Dictation")
       } footer: {
-        Text("Compatible models hear your recording. Stop before sending to edit the text instead.")
+        Text(dictationFooter)
       }
+      .task { dictationLanguages = await DictationLanguageChoices.load() }
       DefaultAgentSection { send(.defaultAgentChanged($0)) }
     }
     .listSectionSpacing(.compact)
     .navigationTitle("Sessions")
     .screenName("Settings › Sessions")
     .navigationBarTitleDisplayMode(.inline)
+  }
+
+  private var languageChoices: [String] {
+    var choices = dictationLanguages
+    if !dictationLanguage.isEmpty, !choices.contains(dictationLanguage) { choices.append(dictationLanguage) }
+    return choices.sorted { Self.languageName($0).localizedStandardCompare(Self.languageName($1)) == .orderedAscending }
+  }
+
+  private static func languageName(_ identifier: String) -> String {
+    Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+  }
+
+  private var dictationFooter: String {
+    let engine = switch dictationEngine {
+    case .server: "Your server transcribes what you say, and this iPhone does when the server can’t."
+    case .onDevice: "This iPhone transcribes what you say, without sending it anywhere."
+    }
+    let language = dictationLanguage.isEmpty
+      ? "Automatic listens for the language of the keyboard you’re typing with."
+      : "Dictation listens for \(Self.languageName(dictationLanguage))."
+    return "\(engine) \(language) With Send Voice as Audio, compatible models also hear your recording."
   }
 
   private var startFooter: String {

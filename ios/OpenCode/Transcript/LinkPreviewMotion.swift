@@ -82,17 +82,26 @@ struct ArrivingLinkPreview: View {
 
 private struct LinkPreviewMaterialisation: View {
   let change: LinkPreviewRowPresentation.Change
-  @State private var finished = false
+  @Environment(\.transcriptTimelineGate) private var timelineGate
+  @Environment(\.appIsActive) private var appIsActive
+  @State private var landed: TimeInterval?
 
   var body: some View {
-    TimelineView(.animation(paused: finished)) { _ in
-      let _ = PerfRecording.redraw("LinkPreviewMotion")
-      let p = change.progress
-      LinkPreviewEntry(preview: change.preview, change: change, progress: p)
-        .onChange(of: p >= 1, initial: true) { _, done in finished = done }
+    if landed == change.started || change.progress >= 1 {
+      LinkPreviewEntry(preview: change.preview, change: change, progress: 1)
+    } else {
+      let paused = (timelineGate?.isPaused ?? false) || !appIsActive
+      TimelineView(.animation(paused: paused)) { _ in
+        let _ = PerfRecording.redraw("LinkPreviewMotion")
+        let p = change.progress
+        LinkPreviewEntry(preview: change.preview, change: change, progress: p)
+          .onChange(of: p >= 1, initial: true) { _, done in
+            if done { landed = change.started }
+          }
+      }
+      // A new change wakes the timeline; idle cells retain their resting pixels.
+      .id(change.started)
     }
-    // A new change wakes the timeline; idle cells retain their resting pixels.
-    .id(change.started)
   }
 }
 

@@ -65,7 +65,7 @@ extension SessionView {
       rows: attachmentMenu == .menu && !photoSheet.isOpening ? attachmentMenuAnchors.rows : [:],
       dictation: store.dictationHold.map { hold -> AttachmentPickerButton.Dictation in
         let pose = dictationPose(hold)
-        return .init(isCancelArmed: pose.cancelArmed, isEnabled: !pose.isFinishing)
+        return .init(isCancelArmed: pose.cancelArmed, isEnabled: !pose.isFinishing || pose.isTranscribing)
       },
       onToggle: toggleAttachmentMenu,
       onChoose: chooseAttachment,
@@ -306,7 +306,7 @@ extension SessionView {
     .excludedFromDrawerPan(isEnabled: store.dictationHold?.isLocked != true)
     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(dictationRowSpace)) } action: { dictationMicFrame = $0 }
     .accessibilityAddTraits(.isButton)
-    .accessibilityHint("Tap to dictate into your message, or touch and hold to record and send")
+    .accessibilityHint("Tap or touch and hold to dictate into your message")
     .accessibilityAction {
       if store.isDictating {
         store.send(.dictationInsertTapped)
@@ -374,7 +374,7 @@ extension SessionView {
     )
     .accessibilityHint(
       steers ? "Steers at the next step. Touch and hold to queue after this response."
-        : control == .mic ? "Touch and hold to record, then let go to send" : ""
+        : control == .mic ? "Touch and hold to record, then let go to add the words to your message" : ""
     )
     .accessibilityValue(control == .stop && store.isInterrupting ? "Stopping" : "")
     .disabled((imageImporter.isLoading && control == .send(enabled: true)) || disablesTrailingButton(control))

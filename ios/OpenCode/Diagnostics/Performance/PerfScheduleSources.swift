@@ -8,8 +8,8 @@ nonisolated enum PerfScheduleSources {
 
   static let rules: [Rule] = [
     Rule(source: "session.watchdog", tokens: ["watchdogElapsed"]),
-    Rule(source: "session.pendingRequestsPoll", tokens: ["pendingRequestsResponse"]),
-    Rule(source: "session.inboxPoll", tokens: ["pendingInputsResponse"]),
+    Rule(source: "session.pendingRequestsRead", tokens: ["pendingRequestsResponse"]),
+    Rule(source: "session.inboxRead", tokens: ["pendingInputsResponse"]),
     Rule(source: "session.billingPoll", tokens: ["billingResponse"]),
     Rule(source: "session.selectedTranscriptRead", tokens: ["selectedTranscriptResponse"]),
     Rule(source: "shell.outputPoll", tokens: ["shellOutput", "outputReceived"]),

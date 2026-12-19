@@ -22,6 +22,7 @@ nonisolated struct TranscriptUserMessage: Equatable, Sendable {
   var location: SharedLocation?
   /// The text to show: the prompt without its location block.
   var displayText: String
+  var isAside = false
 
   /// A user group made of exactly one prompt's text, images, and files.
   init?(entry: TranscriptEntry) {
@@ -30,16 +31,18 @@ nonisolated struct TranscriptUserMessage: Equatable, Sendable {
     var images: [OpenCodeImageAttachment] = []
     var files: [OpenCodeTranscriptFile] = []
     var source: OpenCodePromptSource?
+    var isAside = false
     for item in items {
       guard TranscriptEntry.promptID(for: item) == id else { return nil }
       switch item {
-      case let .userText(_, value, origin): text = value; source = origin
+      case let .userText(_, value, origin, aside): text = value; source = origin; isAside = aside == true
       case let .userImages(_, value): images = value
       case let .userFiles(_, value): files = value
       default: return nil
       }
     }
     self.init(id: id, text: text, images: images, files: files, pending: nil, source: source)
+    self.isAside = isAside
   }
 
   /// A plain pending message; compaction and notices keep their own rows.
@@ -97,7 +100,8 @@ nonisolated struct TranscriptUserMessage: Equatable, Sendable {
     for item in items {
       guard TranscriptEntry.promptID(for: item) == id else { return false }
       switch item {
-      case let .userText(_, value, origin):
+      case let .userText(_, value, origin, aside):
+        if aside == true { return false }
         text = value
         source = origin
       case .userImages, .userFiles:
@@ -213,7 +217,8 @@ struct TranscriptUserMessageView: View {
   /// delivery note.
   private var accessibilityStatus: String {
     if failedSend != nil { return TranscriptFailedSend.status }
-    return [message.pending?.pendingLabel, deliveryNote].compactMap { $0 }.joined(separator: ", ")
+    let aside = message.isAside ? TranscriptAside.accessibilityLabel : nil
+    return [aside, message.pending?.pendingLabel, deliveryNote].compactMap { $0 }.joined(separator: ", ")
   }
 
   /// The message's surfaces, top to bottom: images, files, a location, the bubble.
@@ -270,7 +275,8 @@ struct TranscriptUserMessageView: View {
             onCopy: onCopy,
             onRevertToHere: onRevertToHere,
             corners: corners(.bubble),
-            fold: fold
+            fold: fold,
+            isAside: message.isAside
           )
         }
       }
@@ -400,7 +406,7 @@ struct TranscriptMessageRow: View {
     TopAnchoredRow {
       Group {
         if let userMessage {
-          let canRevertOwnMessage = entry != nil && failure == nil && deliveryNote == nil && userMessage.pending == nil && !userMessage.isFromAgent && userMessage.canRestoreToComposer && showsEditActions
+          let canRevertOwnMessage = entry != nil && failure == nil && deliveryNote == nil && userMessage.pending == nil && !userMessage.isFromAgent && !userMessage.isAside && userMessage.canRestoreToComposer && showsEditActions
           let id = userMessage.id
           TranscriptUserMessageView(
             message: userMessage, onPreviewImage: onPreviewImage, onOpenFile: onOpenFile,
@@ -552,6 +558,7 @@ private struct TranscriptUserBubble: View {
   /// Tight where it meets another surface of its run.
   var corners = UserSurfaceCorners.round
   var fold = UserBubbleFold.State()
+  var isAside = false
   @State private var isSelecting = false
   @State private var folds = false
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -653,7 +660,7 @@ private struct TranscriptUserBubble: View {
     }
       .padding(.horizontal, TranscriptMetrics.contentGutter)
       .padding(.vertical, TranscriptMetrics.bubbleVertical)
-      .modifier(VoiceMessageBackground(style: .standard, isPending: isPending, reveal: reveal, corners: corners))
+      .modifier(VoiceMessageBackground(style: .standard, isPending: isPending, reveal: reveal, corners: corners, isAside: isAside))
       .contentShape(corners.shape(radius: TranscriptMetrics.bubbleCornerRadius))
   }
 

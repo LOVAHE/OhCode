@@ -47,6 +47,11 @@ nonisolated struct OMPBilling: Decodable, Equatable, Sendable {
 nonisolated struct OMPExtrasClient: Sendable {
   var usage: @Sendable (_ server: OpenCodeServer, _ refresh: Bool) async throws(OpenCodeClientError) -> OMPUsage
   var billing: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> OMPBilling
+  var transcribe: @Sendable (
+    _ server: OpenCodeServer, _ audio: Data, _ mime: String, _ language: String?
+  ) async throws(OpenCodeClientError) -> String = { _, _, _, _ throws(OpenCodeClientError) in
+    throw OpenCodeClientError(message: "Unstubbed")
+  }
 }
 
 nonisolated extension OMPExtrasClient: DependencyKey, TestDependencyKey {
@@ -66,6 +71,9 @@ nonisolated extension OMPExtrasClient: DependencyKey, TestDependencyKey {
         server: server
       )
       return payload.data
+    },
+    transcribe: { server, audio, mime, language throws(OpenCodeClientError) in
+      try await OpenCodeClient.transcribe(server, audio: audio, mime: mime, language: language)
     }
   )
 

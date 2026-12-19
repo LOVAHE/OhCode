@@ -238,6 +238,7 @@ struct HomeFeature {
     @ObservationStateIgnored var transcriptCache: [String: [OpenCodeTranscriptItem]] = [:] {
       didSet { syncObservedCatchUpPreview(bumpRevision: true) }
     }
+    @ObservationStateIgnored var transcriptWatermarks: [String: Int64] = [:]
     /// Background transcript reads (`refreshCachedTranscript`) on the wire,
     /// with an optional preflight handle that an uncached tap can adopt.
     @ObservationStateIgnored var backgroundTranscriptReads: [String: BackgroundTranscriptRead] = [:]
@@ -805,9 +806,9 @@ struct HomeFeature {
     case linkedSessionOpened(String, Result<OpenCodeSession, OpenCodeClientError>)
     /// Items from the share extension, oldest first, all for this server.
     case sharesReceived([ReceivedShare])
-    case transcriptPrefetched(sessionID: String, items: [OpenCodeTranscriptItem])
+    case transcriptPrefetched(sessionID: String, items: [OpenCodeTranscriptItem], watermark: Int64? = nil)
     /// A cached transcript read again, so it opens up to date.
-    case cachedTranscriptRefreshed(sessionID: String, items: [OpenCodeTranscriptItem]?)
+    case cachedTranscriptRefreshed(sessionID: String, items: [OpenCodeTranscriptItem]?, watermark: Int64? = nil)
     /// A finger came down on a drawer row: its tap may follow.
     case drawerRowPressed(String)
     /// The app left the screen: the stream stays live a little longer.

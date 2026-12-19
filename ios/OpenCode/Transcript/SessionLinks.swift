@@ -303,7 +303,7 @@ nonisolated extension OpenCodeMarkdownBlock {
 nonisolated extension OpenCodeTranscriptItem {
   /// The session IDs a reply links, for resolving before its rows draw.
   var sessionLinkIDs: [String] {
-    guard case let .assistantMarkdown(_, blocks, _) = self else { return [] }
+    guard case let .assistantMarkdown(_, blocks, _, _) = self else { return [] }
     return blocks.flatMap(\.sessionLinkIDs)
   }
 }

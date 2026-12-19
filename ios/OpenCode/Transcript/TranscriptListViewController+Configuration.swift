@@ -100,8 +100,8 @@ extension TranscriptListViewController {
       let newLast = entries[lastIndex]
       let oldLast = other.entries[lastIndex]
       guard newLast != oldLast,
-            case let .single(.assistantMarkdown(newID, _, _)) = newLast,
-            case let .single(.assistantMarkdown(oldID, _, _)) = oldLast,
+            case let .single(.assistantMarkdown(newID, _, _, _)) = newLast,
+            case let .single(.assistantMarkdown(oldID, _, _, _)) = oldLast,
             newID == oldID
       else { return nil }
       return (newID, newLast)

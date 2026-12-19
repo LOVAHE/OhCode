@@ -507,6 +507,41 @@ nonisolated enum ThemePalette {
   )
   static let userBubble = Color(uiColor: uiUserBubble)
 
+  static func asideTintComponents(_ variant: ThemeVariant, isDark: Bool, highContrast: Bool) -> ThemeRGBA {
+    let accent = variant.accent.oklch
+    let violet = 305.0
+    let distance = abs(accent.h - violet)
+    let hue = accent.C > 0.03 && min(distance, 360 - distance) < 35 ? 195.0 : violet
+    if isDark {
+      return ThemeRGBA.fromOklch(L: highContrast ? 0.84 : 0.74, C: 0.13, h: hue)
+    }
+    return ThemeRGBA.fromOklch(L: highContrast ? 0.42 : 0.52, C: 0.16, h: hue)
+  }
+
+  static func asideBubbleComponents(_ variant: ThemeVariant, isDark: Bool, highContrast: Bool) -> ThemeRGBA {
+    let base = highContrast ? variant.surfaceStrong : variant.userBubble
+    let weight = isDark ? (highContrast ? 0.3 : 0.24) : (highContrast ? 0.22 : 0.16)
+    return base.mixedInOklab(toward: asideTintComponents(variant, isDark: isDark, highContrast: highContrast), weight: weight)
+  }
+
+  static let uiAsideTint = UIColor { traits in
+    ThemePalette.asideTintComponents(
+      ThemePalette.resolvedVariant(for: traits),
+      isDark: traits.userInterfaceStyle == .dark,
+      highContrast: traits.accessibilityContrast == .high
+    ).uiColor
+  }
+  static let asideTint = Color(uiColor: uiAsideTint)
+
+  static let uiAsideBubble = UIColor { traits in
+    ThemePalette.asideBubbleComponents(
+      ThemePalette.resolvedVariant(for: traits),
+      isDark: traits.userInterfaceStyle == .dark,
+      highContrast: traits.accessibilityContrast == .high
+    ).uiColor
+  }
+  static let asideBubble = Color(uiColor: uiAsideBubble)
+
   static let uiInlineCodeFill = dynamicColor(
     system: { UIColor.tertiarySystemFill.resolvedColor(with: $0) },
     themed: { variant, _ in variant.surfaceStrong }

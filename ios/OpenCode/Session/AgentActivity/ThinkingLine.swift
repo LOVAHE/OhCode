@@ -68,6 +68,7 @@ nonisolated struct ThinkingTypewriter: Equatable, Sendable {
   static let hold: TimeInterval = 1.2
   static let pollInterval: TimeInterval = 0.25
   static let emptyPollInterval: TimeInterval = 0.5
+  static let frameInterval: TimeInterval = 1.0 / 20
 
   private(set) var line = ""
   private(set) var typed = 0
@@ -79,6 +80,14 @@ nonisolated struct ThinkingTypewriter: Equatable, Sendable {
   func rests(on target: String?) -> Bool {
     guard let target else { return line.isEmpty }
     return !isDeleting && line == target && typed == line.count
+  }
+
+  mutating func advance(toward target: String?, at now: TimeInterval) -> TimeInterval {
+    var elapsed = 0.0
+    repeat {
+      elapsed += step(toward: target, at: now + elapsed)
+    } while elapsed < Self.frameInterval && !rests(on: target)
+    return elapsed
   }
 
   mutating func show(_ target: String?) {
@@ -178,6 +187,7 @@ struct ThinkingLineText: View {
         }
         await typeLine(animates: animates)
         for await _ in changes {
+          try? await Task.sleep(for: .seconds(ThinkingTypewriter.pollInterval))
           await typeLine(animates: animates)
         }
       }
@@ -189,7 +199,7 @@ struct ThinkingLineText: View {
       var next = typewriter
       var delay = 0.0
       if animates {
-        delay = next.step(toward: target, at: Date.timeIntervalSinceReferenceDate)
+        delay = next.advance(toward: target, at: Date.timeIntervalSinceReferenceDate)
       } else {
         next.show(target)
       }

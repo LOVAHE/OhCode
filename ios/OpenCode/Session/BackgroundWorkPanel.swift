@@ -481,11 +481,11 @@ private struct BackgroundWorkPresentation: ViewModifier {
   @ViewBuilder
   private func capsuleLabel(
     _ kind: BackgroundWorkSection, content: BackgroundWorkCapsuleContent,
-    agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript], todoActive: Bool
+    agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript], todoActive: Bool, todoRuns: Bool
   ) -> some View {
     if kind == .todo {
       BackgroundWorkCapsuleLabel(content: content) {
-        AgentActivityGlyph(source: .todo(TodoActivity(status: todoActive ? .active : .pending, key: "capsule")), isPaused: !isDrawn)
+        AgentActivityGlyph(source: .todo(TodoActivity(status: todoActive ? .active : .pending, key: "capsule")), isPaused: !isDrawn || !todoRuns)
           .offset(y: BackgroundWorkTunables.orbGlyphNudgeY.value)
       }
     } else {
@@ -524,7 +524,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
     } label: {
       capsuleLabel(
         kind, content: content, agents: agents, shells: shells, scripts: scripts,
-        todoActive: todos.contains { $0.status == .inProgress }
+        todoActive: todos.contains { $0.status == .inProgress }, todoRuns: store.isRunning
       )
         .frame(height: height)
         // A word leaving fades where it stood; never past the glass.
@@ -662,6 +662,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
       probe: store.shellGlyphProbe,
       maxHeight: maxHeight,
       isLive: isLive,
+      todosRun: store.isRunning,
       isScrollable: isScrollable,
       onScrollOffset: { offset in
         scrollOffset = offset
@@ -884,6 +885,7 @@ struct BackgroundWorkPanel: View {
   /// The orbs, shell glyphs and clocks run. The hidden copy measured while
   /// the capsule shows holds still.
   var isLive = true
+  var todosRun = true
   var isScrollable = false
   var onScrollOffset: (CGFloat) -> Void = { _ in }
   let onContentHeight: (CGFloat) -> Void
@@ -1009,7 +1011,7 @@ struct BackgroundWorkPanel: View {
       }
       if !todos.isEmpty {
         sectionHeader("Todo", trailing: TodoProgressSection.progress(todos))
-        TodoProgressSection(items: todos, isLive: isLive, expanded: todoExpanded, onToggle: onTodoToggle)
+        TodoProgressSection(items: todos, isLive: isLive && todosRun, expanded: todoExpanded, onToggle: onTodoToggle)
       }
     }
     .padding(.vertical, 10)

@@ -529,23 +529,31 @@ extension SessionFeatureTests {
     }
     // Failed family read while poll is already running: also keeps the running poll untouched.
     await store.send(.familyResponse(.failure(OpenCodeClientError(message: "offline"))))
+    await store.send(.familyResponse(.success(.init(sessions: [child, root], activeSessionIDs: [child.id])))) {
+      $0.familySessions = [child, root]
+    }
     #expect(polledFamilies.value.isEmpty)
     #expect(inboxCalls.value == 0)
 
-    // When a new subagent joins the family, the poll restarts so its requests are watched.
+    await store.send(.requestsChanged) {
+      $0.pendingWorkPacing.requestsEventSinceFamilyGrew = true
+    }
+    await store.receive(.pendingRequestsResponse(sessionID: root.id, .success(.init(permissions: [], forms: [])))) {
+      $0.requestArrivalsAreLive = true
+    }
+    #expect(polledFamilies.value == [[child.id, root.id]])
+
     await store.send(.familyResponse(.success(.init(
       sessions: [root, child, grandchild],
       activeSessionIDs: [grandchild.id]
     )))) {
       $0.familySessions = [root, child, grandchild]
       $0.activeFamilySessionIDs = [grandchild.id]
+      $0.pendingWorkPacing.requestsEventSinceFamilyGrew = false
     }
-    await store.receive(.pendingRequestsResponse(sessionID: root.id, .success(.init(permissions: [], forms: [])))) {
-      $0.requestArrivalsAreLive = true
-    }
-    await store.receive(.pendingInputsResponse(sessionID: root.id, []))
-    #expect(polledFamilies.value == [[root.id, child.id, grandchild.id]])
-    #expect(inboxCalls.value == 1)
+    await store.receive(.pendingRequestsResponse(sessionID: root.id, .success(.init(permissions: [], forms: []))))
+    #expect(polledFamilies.value == [[child.id, root.id], [root.id, child.id, grandchild.id]])
+    #expect(inboxCalls.value == 0)
 
     await store.send(.requestsConnectionChanged(false)) {
       $0.requestArrivalsAreLive = false

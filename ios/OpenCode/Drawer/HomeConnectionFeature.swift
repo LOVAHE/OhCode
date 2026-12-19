@@ -104,8 +104,8 @@ struct HomeConnectionFeature {
   @Dependency(\.backgroundTime) var backgroundTime
   @Dependency(\.homeSnapshotDate) var snapshotDate
 
-  /// A stream silent this long has missed its heartbeats (every 15 s).
-  nonisolated static let foregroundSilence: Duration = .seconds(20)
+  /// A stream silent this long has missed its heartbeat (after 50 s without traffic).
+  nonisolated static let foregroundSilence: Duration = .seconds(70)
 
   var body: some Reducer<State, Action> {
     Reduce { state, action in

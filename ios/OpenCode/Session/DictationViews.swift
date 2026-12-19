@@ -84,6 +84,7 @@ struct DictationBarPose {
   var reducedMotion: Bool
   var visuals: DictationHoldVisuals
   var isLeaving = false
+  var isTranscribing = false
 
   var showsHoldGuides: Bool { visuals.showsGuides }
   /// The circle under the finger at its full size, rather than the mic's.
@@ -105,7 +106,7 @@ struct DictationBarPose {
     if case .finishing(send: .some) = phase { true } else { false }
   }
   var isHolding: Bool { !isLocked && !isFinishing && !isLeaving }
-  /// Let go with nothing armed: the circle flies off with the message.
+  /// Sent while still held: the circle flies off with the message.
   var isSentFromHold: Bool { !isLocked && isSending }
   var cancelArmed: Bool { isHolding && hold.armed == .cancel }
   var lockArmed: Bool { isHolding && hold.armed == .lock }
@@ -225,12 +226,23 @@ struct DictationScopeBar: View {
     }
     .background {
       DotScopeView(mode: .dictation(leadingInset: leadingInset(p), trailingInset: trailingInset(p)))
-        .opacity(p.cancelArmed ? 0.28 : 1 - p.cancelProgress * 0.35)
+        .opacity(p.cancelArmed || p.isTranscribing ? 0.28 : 1 - p.cancelProgress * 0.35)
         .padding(.horizontal, -6)
         .padding(.vertical, -6)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+    .overlay {
+      if p.isTranscribing {
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("Transcribing…").font(.footnote).foregroundStyle(.secondary)
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
+      }
+    }
+    .animation(Motion.microIn.animation(p.isTranscribing ? .enter : .exit, reduceMotion: p.reducedMotion), value: p.isTranscribing)
     .accessibilityElement(children: .contain)
     .onAppear { DictationLatency.mark("bar") }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -445,10 +457,10 @@ struct DictationHoldLayer: View {
   /// The circle under the finger: the mic's size at first, swelling under a
   /// sustained hold. In Label (black in light, white in dark). Locked, it
   /// fades out where it is (shrinking a little, but only fading under Reduce
-  /// Motion) and never travels to Send. Let go with nothing armed, it flies
-  /// off with the message.
+  /// Motion) and never travels to Send. Let go with nothing armed, it fades
+  /// the same way while the words land in the draft.
   private func circle(_ p: DictationBarPose) -> some View {
-    let shown = !p.isLocked && !p.isSentFromHold && !p.isLeaving
+    let shown = !p.isLocked && !p.isFinishing && !p.isLeaving
     let scale: CGFloat = p.reducedMotion || shown ? 1 : p.isSentFromHold ? 0.5 : 0.8
     return circleFace(p)
       .scaleEffect(scale)

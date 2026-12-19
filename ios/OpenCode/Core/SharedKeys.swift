@@ -42,6 +42,7 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
     var items: [OpenCodeTranscriptItem] { didSet { encodingToken = EncodingToken() } }
     var lastAccessedAt: Date? = nil { didSet { encodingToken = EncodingToken() } }
     var priority: Priority? = nil { didSet { encodingToken = EncodingToken() } }
+    var watermark: Int64? = nil { didSet { encodingToken = EncodingToken() } }
     var encodingToken = EncodingToken()
 
     init(
@@ -50,7 +51,8 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
       updatedAt: Date,
       items: [OpenCodeTranscriptItem],
       lastAccessedAt: Date? = nil,
-      priority: Priority? = nil
+      priority: Priority? = nil,
+      watermark: Int64? = nil
     ) {
       self.serverID = serverID
       self.sessionID = sessionID
@@ -58,10 +60,11 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
       self.items = items
       self.lastAccessedAt = lastAccessedAt
       self.priority = priority
+      self.watermark = watermark
     }
 
     private enum CodingKeys: String, CodingKey {
-      case serverID, sessionID, updatedAt, items, lastAccessedAt, priority
+      case serverID, sessionID, updatedAt, items, lastAccessedAt, priority, watermark
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -71,6 +74,7 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
         && lhs.updatedAt == rhs.updatedAt
         && lhs.lastAccessedAt == rhs.lastAccessedAt
         && lhs.priority == rhs.priority
+        && lhs.watermark == rhs.watermark
         && lhs.items.count == rhs.items.count
         && lhs.items == rhs.items
     }
@@ -692,6 +696,22 @@ extension SharedKey where Self == AppStorageKey<Bool>.Default {
 
   nonisolated static var sendVoiceAsAudio: Self {
     Self[.appStorage("send-voice-as-audio"), default: false]
+  }
+}
+
+extension SharedKey where Self == AppStorageKey<DictationEngineChoice>.Default {
+  nonisolated static var dictationEngine: Self {
+    Self[.appStorage("dictation-engine"), default: .server]
+  }
+}
+
+extension SharedKey where Self == AppStorageKey<String>.Default {
+  nonisolated static var dictationLanguage: Self {
+    Self[.appStorage("dictation-language"), default: ""]
+  }
+
+  nonisolated static var dictationKeyboardLanguage: Self {
+    Self[.appStorage("dictation-keyboard-language"), default: ""]
   }
 }
 

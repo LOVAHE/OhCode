@@ -106,6 +106,7 @@ struct SessionFeature {
     /// Raw live text is retained separately from rendered markdown so batches
     /// append exactly once and `text.ended` can replace the complete value.
     var liveText: [String: String] = [:]
+    var liveAsideMessageIDs: Set<String> = []
     var projectedMessageIDs: Set<String> = []
     var lastProjectedMessageID: String?
     @ObservationStateIgnored var missedEvents: MissedEvents?

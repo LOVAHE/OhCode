@@ -115,6 +115,12 @@ struct DiagnosticsView: View {
         }
       }
 
+      Section("Share Extension") {
+        LabeledContent("App Group") {
+          Text(AppGroup.containerURL == nil ? "Unavailable" : AppGroup.identifier)
+            .textSelection(.enabled)
+        }
+      }
       if let server { ServerDetailsSettingsSection(server: server) }
     }
     .listSectionSpacing(.compact)

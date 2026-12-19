@@ -144,15 +144,16 @@ nonisolated struct DictationPendingAudio: @unchecked Sendable {
 
 /// The analyzer already receives mono PCM16. Reserve the WAV header up front
 /// so finishing a long press never copies its entire recording on the UI thread.
-nonisolated private struct VoicePromptAudio {
+nonisolated struct VoicePromptAudio {
   var bytes = Data(count: 44)
   var rate: UInt32 = 0
+  var limit = AttachmentFileType.maxInlineBytes
 
   mutating func append(_ pcm: AVAudioPCMBuffer) -> Bool {
     let size = Int(pcm.frameLength) * 2
     guard let samples = pcm.int16ChannelData?[0], pcm.format.channelCount == 1,
           let hz = UInt32(exactly: pcm.format.sampleRate), hz > 0, hz <= UInt32.max / 2,
-          rate == 0 || rate == hz, bytes.count + size <= AttachmentFileType.maxInlineBytes else { return false }
+          rate == 0 || rate == hz, bytes.count + size <= limit else { return false }
     rate = hz
     bytes.append(UnsafeRawBufferPointer(start: samples, count: size).bindMemory(to: UInt8.self))
     return true

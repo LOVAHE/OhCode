@@ -103,10 +103,10 @@ nonisolated enum OpenCodeLiveContentEvent: Equatable, Sendable {
   case stepStarted(messageID: String)
   case stepStreamed(messageID: String)
   case stepEnded(messageID: String)
-  case textStarted(messageID: String, ordinal: Int)
+  case textStarted(messageID: String, ordinal: Int, aside: Bool = false)
   /// `accumulatedText` includes this delta when the batcher saw the part from its start.
-  case textDelta(messageID: String, ordinal: Int, delta: String, accumulatedText: String? = nil)
-  case textEnded(messageID: String, ordinal: Int, text: String)
+  case textDelta(messageID: String, ordinal: Int, delta: String, accumulatedText: String? = nil, aside: Bool = false)
+  case textEnded(messageID: String, ordinal: Int, text: String, aside: Bool = false)
   /// Reasoning marks the run as thinking. A delta carries only the tail of
   /// its text (`AgentActivityLedger.thinkingLimit`), for the Working line;
   /// servers that omit it leave it empty.
@@ -124,7 +124,7 @@ nonisolated enum OpenCodeLiveContentEvent: Equatable, Sendable {
   var messageID: String {
     switch self {
     case let .stepStarted(id), let .stepStreamed(id), let .stepEnded(id): id
-    case let .textStarted(id, _), let .textDelta(id, _, _, _), let .textEnded(id, _, _): id
+    case let .textStarted(id, _, _), let .textDelta(id, _, _, _, _), let .textEnded(id, _, _, _): id
     case let .reasoningStarted(id, _), let .reasoningDelta(id, _, _), let .reasoningEnded(id, _): id
     case let .toolInputStarted(id, _, _), let .toolInputDelta(id, _, _), let .toolInputEnded(id, _, _),
          let .toolCalled(id, _, _), let .toolProgress(id, _, _), let .toolSucceeded(id, _, _, _),
@@ -149,7 +149,7 @@ nonisolated enum OpenCodeLiveContentEvent: Equatable, Sendable {
   /// The same semantic part identity used by REST decoding and live upserts.
   var transcriptItemID: String? {
     switch self {
-    case let .textStarted(id, ordinal), let .textDelta(id, ordinal, _, _), let .textEnded(id, ordinal, _):
+    case let .textStarted(id, ordinal, _), let .textDelta(id, ordinal, _, _, _), let .textEnded(id, ordinal, _, _):
       "\(id)-text-\(ordinal)"
     case let .toolInputStarted(id, toolID, _), let .toolInputDelta(id, toolID, _),
          let .toolInputEnded(id, toolID, _), let .toolCalled(id, toolID, _),
@@ -167,9 +167,9 @@ nonisolated enum OpenCodeLiveContentEvent: Equatable, Sendable {
   /// `self` followed by `next` as a single delta, when both stream into the same part.
   func appendingDelta(of next: Self) -> Self? {
     switch (self, next) {
-    case let (.textDelta(message, ordinal, delta, nil), .textDelta(nextMessage, nextOrdinal, nextDelta, nil))
+    case let (.textDelta(message, ordinal, delta, nil, aside), .textDelta(nextMessage, nextOrdinal, nextDelta, nil, nextAside))
       where message == nextMessage && ordinal == nextOrdinal:
-      .textDelta(messageID: message, ordinal: ordinal, delta: delta + nextDelta)
+      .textDelta(messageID: message, ordinal: ordinal, delta: delta + nextDelta, aside: aside || nextAside)
     case let (.reasoningDelta(message, ordinal, delta), .reasoningDelta(nextMessage, nextOrdinal, nextDelta))
       where message == nextMessage && ordinal == nextOrdinal:
       .reasoningDelta(messageID: message, ordinal: ordinal, delta: AgentActivityLedger.thinkingTail(delta + nextDelta))
@@ -266,18 +266,18 @@ actor EventBatcher {
     let shed = !focused && isUnderPressure
     for var event in events {
       switch event {
-      case let .textStarted(messageID, ordinal):
+      case let .textStarted(messageID, ordinal, _):
         let id = "\(messageID)-text-\(ordinal)"
         if textParts[id] == nil { textParts[id] = TextPart(sessionID: sessionID, sawStart: true) }
-      case let .textDelta(messageID, ordinal, delta, _):
+      case let .textDelta(messageID, ordinal, delta, _, aside):
         let id = "\(messageID)-text-\(ordinal)"
         textParts[id, default: TextPart(sessionID: sessionID, sawStart: false)].append(delta, focused: focused, shed: shed)
         guard !shed, let text = textParts[id]?.text else { continue }
         if textParts[id]?.sawStart == true {
-          event = .textDelta(messageID: messageID, ordinal: ordinal, delta: delta, accumulatedText: text)
+          event = .textDelta(messageID: messageID, ordinal: ordinal, delta: delta, accumulatedText: text, aside: aside)
         }
         if focused { markdown.prepare(id, OpenCodeMarkdownBlock.holdingPendingMarker(text), true) }
-      case let .textEnded(messageID, ordinal, text):
+      case let .textEnded(messageID, ordinal, text, _):
         let id = "\(messageID)-text-\(ordinal)"
         textParts[id] = nil
         if focused { markdown.prepare(id, text, false) }
@@ -408,14 +408,14 @@ actor EventBatcher {
 }
 
 /// Bounds an event stream that stops talking. The server sends
-/// `server.connected` as soon as the stream opens and a `: heartbeat` every
-/// 15 s, so a stream that hasn't opened in `connectDeadline`, or has been
-/// silent for `idleDeadline` (three missed heartbeats), is stranded on a
+/// `server.connected` as soon as the stream opens and a `: heartbeat` after
+/// 50 s without other traffic, so a stream that hasn't opened in `connectDeadline`, or has been
+/// silent for `idleDeadline` (two missed heartbeats), is stranded on a
 /// dead route: a tunnel or NAT binding that went away without closing the
 /// socket leaves a read waiting a minute or more otherwise.
 nonisolated final class EventStreamWatchdog: Sendable {
   static let connectDeadline: Duration = .milliseconds(4_500)
-  static let idleDeadline: Duration = .seconds(45)
+  static let idleDeadline: Duration = .seconds(130)
 
   enum Expiry: String, Sendable {
     case connect, idle
@@ -777,6 +777,7 @@ nonisolated extension OpenCodeClient {
       var ordinal: Int?
       var delta: String?
       var text: String?
+      var aside: Bool?
       var id: String?
       var name: String?
       /// `session.execution.interrupted`'s cause (`"superseded"` when a steer
@@ -936,13 +937,16 @@ nonisolated extension OpenCodeClient {
     case "session.step.ended", "session.step.failed":
       return contentEvent(envelope) { .stepEnded(messageID: $0) }
     case "session.text.started":
-      return ordinalContentEvent(envelope) { .textStarted(messageID: $0, ordinal: $1) }
+      let aside = envelope.data?.aside == true
+      return ordinalContentEvent(envelope) { .textStarted(messageID: $0, ordinal: $1, aside: aside) }
     case "session.text.delta":
       guard let delta = envelope.data?.delta else { return nil }
-      return ordinalContentEvent(envelope) { .textDelta(messageID: $0, ordinal: $1, delta: delta) }
+      let aside = envelope.data?.aside == true
+      return ordinalContentEvent(envelope) { .textDelta(messageID: $0, ordinal: $1, delta: delta, aside: aside) }
     case "session.text.ended":
       guard let text = envelope.data?.text else { return nil }
-      return ordinalContentEvent(envelope) { .textEnded(messageID: $0, ordinal: $1, text: text) }
+      let aside = envelope.data?.aside == true
+      return ordinalContentEvent(envelope) { .textEnded(messageID: $0, ordinal: $1, text: text, aside: aside) }
     case "session.reasoning.started":
       return ordinalContentEvent(envelope) { .reasoningStarted(messageID: $0, ordinal: $1) }
     case "session.reasoning.delta":

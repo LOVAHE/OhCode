@@ -21,9 +21,9 @@ extension SessionFeature {
       // A call owns the audio session while it lasts.
       guard !state.isDictating, !state.callOwnsAudio else { return .none }
       if case let .finishing(send) = state.dictationPhase {
-        // Let go to send and pressed again before its last words landed:
-        // that message finalizes and goes out on its own, with its draft,
-        // and this press records the next one into an empty composer.
+        // Sent from the locked bar and pressed again before its last words
+        // landed: that message finalizes and goes out on its own, with its
+        // draft, and this press records the next one into an empty composer.
         guard let send, let hold = state.dictationHold, state.sendingDictation == nil,
               !state.isAnsweringRequest,
               !state.pendingFiles.contains(where: \.isUploading) else { return .none }
@@ -70,7 +70,7 @@ extension SessionFeature {
       }
       guard state.dictationPhase == .recording else { return .none }
       haptics.play(.tap)
-      return finishDictation(&state, send: .steer)
+      return finishDictation(&state, send: nil)
 
     case .dictation(.micPressCancelled):
       guard state.dictationHold != nil, state.isDictating || state.isFinishingDictation else { return .none }
@@ -188,8 +188,18 @@ extension SessionFeature {
 
   private func startDictation(_ state: inout State) -> Effect<Action> {
     let capture = state.sendVoiceAsAudio && !state.isAnsweringRequest && state.currentModelReads("audio")
-    return DictationFeature.start(&state.dictation, draft: state.draft, capturesAudio: capture, dictation: dictation)
-      .map(Action.dictation)
+    return DictationFeature.start(
+      &state.dictation, draft: state.draft, capturesAudio: capture, cloud: dictationCloud(for: state.server), dictation: dictation
+    )
+    .map(Action.dictation)
+  }
+
+  private func dictationCloud(for server: OpenCodeServer) -> DictationCloud? {
+    guard dictation.routesToServer(server.persistenceID) else { return nil }
+    @Dependency(\.ompExtras) var ompExtras
+    return DictationCloud(serverID: server.persistenceID) { audio, mime, language in
+      try await ompExtras.transcribe(server, audio, mime, language)
+    }
   }
 
   /// Discards dictation: tears down the mic at once, drops audio not yet

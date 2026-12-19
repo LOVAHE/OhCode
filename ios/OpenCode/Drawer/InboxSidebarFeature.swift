@@ -198,7 +198,7 @@ extension InboxSidebarRow {
   /// The newest reply's first prose block, flattened to one line.
   static func replySnippet(_ items: [OpenCodeTranscriptItem]) -> String? {
     for item in items.reversed() {
-      guard case let .assistantMarkdown(_, blocks, _) = item else { continue }
+      guard case let .assistantMarkdown(_, blocks, _, _) = item else { continue }
       for block in blocks {
         switch block.kind {
         case let .paragraph(text), let .listItem(_, _, text), let .numberedItem(_, text),

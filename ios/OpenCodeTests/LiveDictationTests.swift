@@ -92,7 +92,7 @@ struct LiveDictationTests {
           self.releases.withValue { $0 += 1 }
           self.releasedEnds.withValue { $0.append(end) }
         },
-        loadModel: {
+        loadModel: { _ in
           let id = self.loadsStarted.withValue { $0 += 1; return $0 }
           await self.loadGate.wait()
           return self.model(id)

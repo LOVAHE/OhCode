@@ -33,7 +33,7 @@ extension HomeFeatureTests {
     await store.skipInFlightEffects()
   }
 
-  /// Dictation's Send (and release-to-send) goes out through
+  /// The dictation bar's Send goes out through
   /// `deferredSendReady`, not `sendTapped`; a queued send through `queueTapped`.
   @Test(arguments: ["dictationSend", "dictationQueue", "queueTapped"])
   func everySendPathMovesTheSessionToTheTopOfRecents(_ path: String) async {

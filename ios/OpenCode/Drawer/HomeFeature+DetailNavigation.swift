@@ -38,8 +38,9 @@ extension HomeFeature.State {
     voice?.retarget(to: session, reason: transition.reason, endedAt: now())
     finishDetailTransition(&detail, activeVoice: voice, keepsIdentity: transition.keepsIdentity)
     restorePersistedDraft(into: &detail)
-    if cachedItems != nil {
+    if let cachedItems {
       detail.noteMissedEvents()
+      detail.noteTranscriptWatermark(cachedTranscriptWatermark(for: session, items: cachedItems))
       touchCachedTranscript(for: session)
     }
     return detail
@@ -135,7 +136,7 @@ extension HomeFeature.State {
     // keep the words now on screen (or the row that just settled them).
     if detail.items.suffix(SessionFeature.initialFetchLimit).contains(where: \.isInProgressText)
       || transcriptCache[id]?.contains(where: \.isInProgressText) == true {
-      publishTranscript(sessionID: id, items: detail.cacheableItems)
+      publishTranscript(sessionID: id, items: detail.cacheableItems, watermark: cacheWatermark(of: detail))
     }
     sessionSnapshots[id] = snapshot
     syncSeenWatermark(from: detail, sessionID: id)

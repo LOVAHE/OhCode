@@ -265,6 +265,31 @@ struct OpenCodeEventDecodingTests {
     #expect(OpenCodeLiveContentEvent.stepEnded(messageID: "m").isSettlementBoundary)
   }
 
+  @Test func asideAnswerTextEventsCarryTheirFlagAndOrdinaryOnesDoNot() throws {
+    let decoder = JSONDecoder()
+    func content(_ frame: String) throws -> [OpenCodeLiveContentEvent] {
+      guard case let .contentBatch(_, events)? = try OpenCodeClient.decodeStreamFrame(Data(frame.utf8), decoder: decoder) else { return [] }
+      return events
+    }
+    #expect(try content(#"{"type":"session.text.started","data":{"sessionID":"ses_1","assistantMessageID":"msg_a","ordinal":0,"aside":true}}"#)
+      == [.textStarted(messageID: "msg_a", ordinal: 0, aside: true)])
+    #expect(try content(#"{"type":"session.text.delta","data":{"sessionID":"ses_1","assistantMessageID":"msg_a","ordinal":0,"delta":"It","aside":true}}"#)
+      == [.textDelta(messageID: "msg_a", ordinal: 0, delta: "It", aside: true)])
+    #expect(try content(#"{"type":"session.text.ended","data":{"sessionID":"ses_1","assistantMessageID":"msg_a","ordinal":0,"text":"It is.","aside":true}}"#)
+      == [.textEnded(messageID: "msg_a", ordinal: 0, text: "It is.", aside: true)])
+    #expect(try content(#"{"type":"session.step.started","data":{"sessionID":"ses_1","assistantMessageID":"msg_a","aside":true}}"#)
+      == [.stepStarted(messageID: "msg_a")])
+    #expect(try content(#"{"type":"session.text.delta","data":{"sessionID":"ses_1","assistantMessageID":"msg_b","ordinal":0,"delta":"Hi"}}"#)
+      == [.textDelta(messageID: "msg_b", ordinal: 0, delta: "Hi")])
+
+    var coalesced: [OpenCodeLiveContentEvent] = []
+    coalesced.appendCoalescingDeltas([
+      .textDelta(messageID: "msg_a", ordinal: 0, delta: "It", aside: true),
+      .textDelta(messageID: "msg_a", ordinal: 0, delta: " is"),
+    ])
+    #expect(coalesced == [.textDelta(messageID: "msg_a", ordinal: 0, delta: "It is", aside: true)])
+  }
+
   @Test func globalFormCreatedEmitsAttentionChangedWithoutGlobalSessionID() throws {
     let decoder = JSONDecoder()
     let frame = Data(#"{"type":"form.created","data":{"sessionID":"global","form":{"id":"frm_mcp","sessionID":"global"}}}"#.utf8)

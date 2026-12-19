@@ -169,7 +169,7 @@ extension TranscriptListViewController {
     }
     if let indexPath = collectionView.indexPathForItem(at: touch.location(in: collectionView)),
        case let .message(stableID)? = dataSource.itemIdentifier(for: indexPath),
-       case let .entry(.single(.assistantMarkdown(itemID, _, _)), _, _)? = visit.messageRowsByStableID[stableID],
+       case let .entry(.single(.assistantMarkdown(itemID, _, _, _)), _, _)? = visit.messageRowsByStableID[stableID],
        !touchedSelectionTurn.contains(itemID) {
       armReplySelection(containing: itemID)
     }
@@ -214,7 +214,7 @@ extension TranscriptListViewController {
   private func replySelectionHit(at point: CGPoint) -> TranscriptReplySelectionView.Hit? {
     guard let indexPath = collectionView.indexPathForItem(at: point),
           case let .message(stableID)? = dataSource.itemIdentifier(for: indexPath),
-          case let .entry(.single(.assistantMarkdown(itemID, _, _)), _, _)? = visit.messageRowsByStableID[stableID]
+          case let .entry(.single(.assistantMarkdown(itemID, _, _, _)), _, _)? = visit.messageRowsByStableID[stableID]
     else { return nil }
     if !replySelection.itemIDs.contains(itemID) || !replySelection.hasSelection {
       replySelection.clearSelection()

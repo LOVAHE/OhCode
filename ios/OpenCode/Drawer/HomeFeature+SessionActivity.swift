@@ -59,7 +59,7 @@ extension HomeFeature.State {
     let id = tracked.attributes.sessionID
     switch action {
     case let .serverEvent(.contentBatch(sessionID, _)), let .serverEvent(.messageInvalidated(sessionID)),
-         let .transcriptPrefetched(sessionID, _), let .cachedTranscriptRefreshed(sessionID, _):
+         let .transcriptPrefetched(sessionID, _, _), let .cachedTranscriptRefreshed(sessionID, _, _):
       return sessionID == id
     case .sessionDetail:
       return sessionDetail?.session?.id == id

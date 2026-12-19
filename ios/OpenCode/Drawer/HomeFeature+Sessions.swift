@@ -150,7 +150,8 @@ extension HomeFeature {
       return .merge(receipt, shouldPrefetch ? prefetchTranscripts(state) : .none)
 
     case let .acceptedTranscriptUpdated(sessionID, items):
-      state.publishTranscript(sessionID: sessionID, items: items)
+      let watermark = state.sessionDetail.flatMap { $0.session?.id == sessionID ? state.cacheWatermark(of: $0) : nil }
+      state.publishTranscript(sessionID: sessionID, items: items, watermark: watermark)
       state.persistTranscriptCache(including: sessionID)
       state.syncSeenItemsFromOpenDetail(sessionID: sessionID)
       let receipt = acknowledgeInitialViewIfReady(&state)

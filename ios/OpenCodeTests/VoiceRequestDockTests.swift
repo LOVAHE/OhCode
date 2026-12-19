@@ -38,7 +38,9 @@ struct VoiceRequestDockTests {
       }
     }
 
-    await store.send(.requestsChanged)
+    await store.send(.requestsChanged) {
+      $0.pendingWorkPacing.requestsEventSinceFamilyGrew = true
+    }
     await store.receive(\.pendingRequestsResponse) {
       $0.requestArrivalsAreLive = true
       $0.formRequests = [cleanup]

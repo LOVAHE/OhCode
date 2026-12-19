@@ -353,7 +353,7 @@ extension TranscriptSelectionDocument {
     var holds = false
     for entry in entries {
       switch entry {
-      case let .single(.assistantMarkdown(id, blocks, _)):
+      case let .single(.assistantMarkdown(id, blocks, _, _)):
         turn.append((id, blocks))
         if id == itemID { holds = true }
       case .userGroup, .replyEnd, .single(.compaction), .single(.modelSwitch), .single(.undone):

@@ -13,6 +13,7 @@ extension SessionFeature.State {
 
     var phases: [PendingWorkKind: Phase] = [:]
     var generation = 0
+    var requestsEventSinceFamilyGrew = false
   }
 }
 
@@ -94,17 +95,17 @@ extension SessionFeature {
     return .merge(readsNow, requests, inbox)
   }
 
-  func requestPendingWork(_ kind: State.PendingWorkKind, owes: Bool = true, _ state: inout State) -> Effect<Action> {
+  func requestPendingWork(_ kind: State.PendingWorkKind, _ state: inout State) -> Effect<Action> {
     guard state.session != nil else { return .none }
-    guard sessionTimers.pendingWorkPacing else { return owes ? readPendingWork(kind, state) : .none }
+    guard sessionTimers.pendingWorkPacing else { return readPendingWork(kind, state) }
     switch state.pendingWorkPacing.phases[kind] {
     case nil:
       state.pendingWorkPacing.phases[kind] = .due
       return .send(.pendingWorkDue(kind))
-    case .cooling where owes:
+    case .cooling:
       state.pendingWorkPacing.phases[kind] = .owed
       return .none
-    case .due, .cooling, .owed:
+    case .due, .owed:
       return .none
     }
   }
@@ -187,9 +188,15 @@ extension SessionFeature {
     state.pendingWorkPollSeconds == nil ? .none : pollPendingWork(&state)
   }
 
-  func pendingWorkAfterRunChange(_ state: inout State) -> Effect<Action> {
-    guard state.streamIsHealthy, state.pendingWorkPollSeconds != nil else { return .none }
-    return .merge(requestPendingWork(.requests, owes: false, &state), requestPendingWork(.inbox, owes: false, &state))
+  func requestsEventArrived(_ state: inout State) -> Effect<Action> {
+    state.pendingWorkPacing.requestsEventSinceFamilyGrew = true
+    return requestPendingWork(.requests, &state)
+  }
+
+  func pendingWorkAfterFamilyGrew(_ state: inout State) -> Effect<Action> {
+    guard state.pendingWorkPacing.requestsEventSinceFamilyGrew else { return .none }
+    state.pendingWorkPacing.requestsEventSinceFamilyGrew = false
+    return requestPendingWork(.requests, &state)
   }
 
   private static func activeChildDirectories(in state: State, rootDirectory: String) -> [String] {

@@ -370,6 +370,7 @@ extension SessionFeature {
             Self.containsMessage($0, in: state.items)
           } ?? false,
           updatesWatermark: state.updatesWatermark(for: reason),
+          readsContext: state.contextUsage == nil,
           contextStepMessageID: state.contextStepMessageID
         )
       )
@@ -422,7 +423,8 @@ extension SessionFeature {
         let watchedMessage: MessageRows? = if case let .message(messageID) = refresh.scope,
           state.watchesTranscript, state.newMessagesBaseline != nil { MessageRows(messageID) } else { nil }
         let messageRowsBefore = watchedMessage.map { rows in Set(state.items.lazy.filter(rows.contains).map(\.id)) } ?? []
-        let watchesUpdates: Bool = if case .updates = refresh.scope {
+        let updatesOpen: Bool = if case .updates = refresh.scope { inFlight.reason == .open } else { false }
+        let watchesUpdates: Bool = if case .updates = refresh.scope, !updatesOpen {
           state.watchesTranscript && state.newMessagesBaseline != nil
         } else { false }
         let updatedRowIDs = watchesUpdates ? Set(refresh.items.map(\.id)) : []
@@ -439,10 +441,11 @@ extension SessionFeature {
           applyAuthoritativeMessage(refresh.items, messageID: messageID, to: &state, preserveProjection: preserveProjection)
         case let .updates(watermark, messageIDs):
           let placed = applyAuthoritativeUpdates(
-            refresh.items, messageIDs: messageIDs, to: &state, preserveProjection: preserveProjection
+            refresh.items, messageIDs: messageIDs, to: &state, preserveProjection: preserveProjection,
+            closesMissedEvents: state.missedEvents.map { requestID > $0.refreshID } ?? false
           )
           state.noteTranscriptWatermark(placed ? watermark : nil)
-          updatesOwePage = !placed || state.missedEvents != nil
+          updatesOwePage = !placed
         }
         if inFlight.revertChanged { state.transcriptWatermark = nil }
         let updatedRowsAdded = Self.ids(updatedRowIDs, in: state.items).subtracting(updatedRowsBefore)
@@ -478,7 +481,7 @@ extension SessionFeature {
         // watching: only the page read settles, or a read while away marks.
         let returned = state.watchesTranscript
         let settles = returned && {
-          if case .page = refresh.scope { true } else { false }
+          if case .page = refresh.scope { true } else { updatesOpen && !updatesOwePage }
         }()
         if settles || !returned {
           state.updateNewMessagesMark(settles: settles)
@@ -513,9 +516,10 @@ extension SessionFeature {
         return .merge(
           settleCue,
           .send(.acceptedTranscriptUpdated(sessionID: sessionID, items: state.cacheableItems)),
-          acknowledgeViewed(refresh.observed, in: &state),
+          updatesOwePage ? .none : acknowledgeViewed(refresh.observed, in: &state),
           followup,
-          updatesOwePage && inFlight.followup == nil ? .send(.refreshRequested(.invalidation)) : .none,
+          updatesOwePage && inFlight.followup == nil
+            ? .send(.refreshRequested(inFlight.reason == .open ? .open : .invalidation)) : .none,
           !state.hasRenderedFirstContentFrame && state.items.isEmpty ? .send(.firstContentFrameRendered) : .none
         )
       }
@@ -751,10 +755,12 @@ extension SessionFeature {
   @discardableResult
   private func applyLiveEvent(_ event: OpenCodeLiveContentEvent, to state: inout State) -> String? {
     switch event {
-    case let .textStarted(messageID, ordinal):
+    case let .textStarted(messageID, ordinal, aside):
+      if aside { state.liveAsideMessageIDs.insert(messageID) }
       state.liveText["\(messageID)-text-\(ordinal)"] = state.liveText["\(messageID)-text-\(ordinal)"] ?? ""
       return nil
-    case let .textDelta(messageID, ordinal, delta, accumulatedText):
+    case let .textDelta(messageID, ordinal, delta, accumulatedText, aside):
+      if aside { state.liveAsideMessageIDs.insert(messageID) }
       let id = "\(messageID)-text-\(ordinal)"
       // A row with no accumulator streamed before a gap (a reconnect, or a
       // stream that shed this part's deltas): the deltas it missed are gone,
@@ -773,7 +779,8 @@ extension SessionFeature {
       }
       state.liveText[id] = next
       return upsertLiveText(id: id, text: next, streaming: true, in: &state)
-    case let .textEnded(messageID, ordinal, text):
+    case let .textEnded(messageID, ordinal, text, aside):
+      if aside { state.liveAsideMessageIDs.insert(messageID) }
       let id = "\(messageID)-text-\(ordinal)"
       let insertedID = upsertLiveText(id: id, text: text, in: &state)
       state.liveText[id] = nil
@@ -833,14 +840,17 @@ extension SessionFeature {
     let text = streaming ? OpenCodeMarkdownBlock.holdingPendingMarker(text) : text
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
     let index = state.items.lastIndex(where: { $0.id == id })
+    let messageID = Self.messageID(for: .assistantMarkdown(id: id, blocks: []))
+    let aside = state.liveAsideMessageIDs.contains(messageID) || index.map { state.items[$0].isAside } == true
     let item = OpenCodeTranscriptItem.assistantMarkdown(
-      id: id, blocks: markdownStream.blocks(id, text, streaming), inProgress: streaming ? true : nil
+      id: id, blocks: markdownStream.blocks(id, text, streaming), inProgress: streaming ? true : nil,
+      aside: aside ? true : nil
     )
     if let index {
       state.replaceItem(at: index, with: item)
       return nil
     } else {
-      state.items.insert(item, at: Self.liveInsertionIndex(messageID: Self.messageID(for: item), in: state.items))
+      state.items.insert(item, at: Self.liveInsertionIndex(messageID: messageID, in: state.items))
       return id
     }
   }

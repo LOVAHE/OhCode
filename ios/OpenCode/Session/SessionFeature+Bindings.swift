@@ -73,7 +73,7 @@ extension SessionFeature {
       let restored = restoreOutbox(&state)
       return .merge(
         restored,
-        fetchQueuedInputs(server: state.server, sessionID: sessionID),
+        requestPendingWork(.inbox, &state),
         .send(.refreshRequested(.invalidation))
       )
 

@@ -9,7 +9,7 @@ extension SessionFeature.State {
           failedSends[id: id] == nil, !cancelledInputIDs.contains(id) else { return nil }
     if let sent = items.lastIndex(where: { TranscriptEntry.promptID(for: $0) == id }) {
       let reply = items[items.index(after: sent)...].reversed().lazy.compactMap { item -> AttributedString? in
-        guard case let .assistantMarkdown(_, blocks, _) = item else { return nil }
+        guard case let .assistantMarkdown(_, blocks, _, _) = item else { return nil }
         return Self.peekText(blocks)
       }.first { !$0.characters.isEmpty }
       if let reply { return BrowserPeek(text: reply) }
@@ -271,7 +271,7 @@ extension SessionFeature {
          state.familySessions.contains(where: { $0.id == rootID }) {
         return .send(.familyPicked(rootID))
       }
-      return pollPendingWork(&state)
+      return .none
 
     default:
       passes = true
@@ -336,7 +336,7 @@ extension SessionFeature {
        !(current.updatedAt < state.familySessions[index].updatedAt) {
       state.familySessions[index].revertMessageID = current.revertMessageID
     }
-    let familyIDsChanged = state.familySessions.map(\.id) != previousFamilyIDs
+    let familyGrew = !Set(state.familySessions.map(\.id)).isSubset(of: previousFamilyIDs)
     var active = family.activeSessionIDs
     for (sessionID, isRunning) in state.familyRunChanges {
       if isRunning { active.insert(sessionID) } else { active.remove(sessionID) }
@@ -349,9 +349,15 @@ extension SessionFeature {
       return .send(.familyPicked(rootID))
     }
     let selectedIsActive = active.contains(selected.id)
-    let shouldPoll = state.requestsConnectionIsAvailable
-      && (state.pendingWorkPollSeconds == nil || familyIDsChanged)
-    let poll = shouldPoll ? pollPendingWork(&state) : .none
+    let poll: Effect<Action> = if !state.requestsConnectionIsAvailable {
+      .none
+    } else if state.pendingWorkPollSeconds == nil {
+      pollPendingWork(&state)
+    } else if familyGrew {
+      pendingWorkAfterFamilyGrew(&state)
+    } else {
+      .none
+    }
     return selectedIsActive == selectedWasActive
       ? poll
       : .merge(poll, .send(.externalRunStateChanged(isRunning: selectedIsActive)))

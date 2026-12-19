@@ -80,24 +80,12 @@ extension SessionFeature.State {
       return isRunning ? 3 : 30
     }
 
-    struct RunSignal: Equatable {
-      var isRunning: Bool
-      var familyRuns: Bool
-    }
-
     struct TimedReadCadence: Equatable {
       var pendingWork: Int
       var watchdog: Int
-      var runs: RunSignal
     }
 
-    var timedReadCadence: TimedReadCadence {
-      .init(
-        pendingWork: pendingWorkPollCadence,
-        watchdog: watchdogSeconds,
-        runs: .init(isRunning: isRunning, familyRuns: !activeFamilySessionIDs.isEmpty)
-      )
-    }
+    var timedReadCadence: TimedReadCadence { .init(pendingWork: pendingWorkPollCadence, watchdog: watchdogSeconds) }
     var requestErrors: [String: String] {
       get { requestDock.requestErrors }
       set { if requestDock.requestErrors != newValue { requestDock.requestErrors = newValue } }

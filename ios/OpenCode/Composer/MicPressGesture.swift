@@ -127,7 +127,8 @@ final class MicPress {
   }
 }
 
-/// The mic, Telegram style: touch and hold to record and let go to send.
+/// The mic, Telegram style: touch and hold to record and let go to put the
+/// words in the draft.
 /// Sliding up arms lock (keep recording hands-free) and sliding left arms
 /// cancel; letting go commits whichever is armed. A quick tap locks. The
 /// finger's travel goes to `onDrag` so the recording bar can follow it; this

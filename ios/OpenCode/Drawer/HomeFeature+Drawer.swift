@@ -24,7 +24,7 @@ extension HomeFeature {
       // The tap usually follows within a few hundred milliseconds.
       return refreshCachedTranscript(&state, sessionID, freshFor: 2)
 
-    case let .cachedTranscriptRefreshed(sessionID, items):
+    case let .cachedTranscriptRefreshed(sessionID, items, watermark):
       guard state.backgroundTranscriptReads.removeValue(forKey: sessionID) != nil else { return .none }
       // The opened session owns its entry.
       guard let items, canCacheBackgroundTranscript(state, sessionID: sessionID) else { return .none }
@@ -32,7 +32,7 @@ extension HomeFeature {
       state.noteUnopenedCopy(sessionID: sessionID)
       let refreshed = state.activeSessionIDs.contains(sessionID)
         ? SessionFeature.preservingInProgressText(items, from: state.transcriptCache[sessionID] ?? []) : items
-      state.publishTranscript(sessionID: sessionID, items: refreshed)
+      state.publishTranscript(sessionID: sessionID, items: refreshed, watermark: watermark)
       state.persistTranscriptCache(including: sessionID)
       return .none
 
@@ -40,11 +40,11 @@ extension HomeFeature {
       state.noteViewAcknowledged(sessionID: sessionID, idle: idle)
       return .none
 
-    case let .transcriptPrefetched(sessionID, items):
+    case let .transcriptPrefetched(sessionID, items, watermark):
       // Fill an empty slot only; an opened session owns its entry.
       guard canCacheBackgroundTranscript(state, sessionID: sessionID),
             state.transcriptCache[sessionID] == nil else { return .none }
-      state.publishTranscript(sessionID: sessionID, items: items)
+      state.publishTranscript(sessionID: sessionID, items: items, watermark: watermark)
       state.persistTranscriptCache(including: sessionID)
       return .none
 

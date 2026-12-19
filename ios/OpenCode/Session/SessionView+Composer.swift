@@ -382,7 +382,7 @@ extension SessionView {
     // The model controls live in the expanded composer: it stays expanded
     // while their panels are drawn, so the glass shrinks back onto it.
     let expanded = !store.isAnsweringRequest && (store.isDraft || messageFieldFocused || dictationActive || !store.draftShape.isEmpty
-      || hasComposerAttachments || store.dictationError != nil || onePicker.isShown
+      || hasComposerAttachments || store.dictationError != nil || store.dictationNotice != nil || onePicker.isShown
       || (attachmentMenu != .closed && attachmentMenuRestoresFocus)
       || (photoSheet.isShown && photoSheetRestoresFocus) || photoFlights.isFlying)
     let hasReservedPhotos = !photoFlights.reservedAttachments.isEmpty
@@ -406,7 +406,7 @@ extension SessionView {
   private var composerPinnedExpanded: Bool {
     if store.dictationHold != nil, let heldComposerPresentation { return heldComposerPresentation.expanded }
     return !store.isAnsweringRequest && (store.isDraft || !store.draftShape.isEmpty || hasComposerAttachments
-      || store.isDictating || store.isFinishingDictation || store.dictationError != nil
+      || store.isDictating || store.isFinishingDictation || store.dictationError != nil || store.dictationNotice != nil
       || onePicker.isShown
       || (attachmentMenu != .closed && attachmentMenuRestoresFocus)
       || (photoSheet.isShown && photoSheetRestoresFocus) || photoFlights.isFlying)
@@ -775,7 +775,8 @@ extension SessionView {
       phase: store.dictationPhase,
       drag: dictationDrag,
       reducedMotion: reducedMotion,
-      visuals: dictationHoldVisuals
+      visuals: dictationHoldVisuals,
+      isTranscribing: store.isTranscribingDictation
     )
   }
 
@@ -1016,15 +1017,19 @@ extension SessionView {
           }
         }
 
-        if store.isPreparingDictation, !recording {
+        if store.isPreparingDictation || store.isTranscribingDictation, !recording {
           HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("Preparing dictation…").font(.footnote).foregroundStyle(.secondary)
+            Text(store.isTranscribingDictation ? "Transcribing…" : "Preparing dictation…").font(.footnote).foregroundStyle(.secondary)
           }
           .padding(.horizontal, 14)
           .composerFolds()
         } else if let dictationError = store.dictationError {
           Text(dictationError).font(.footnote).foregroundStyle(.red)
+            .padding(.horizontal, 14)
+            .composerFolds()
+        } else if let dictationNotice = store.dictationNotice {
+          Text(dictationNotice).font(.footnote).foregroundStyle(.secondary)
             .padding(.horizontal, 14)
             .composerFolds()
         }

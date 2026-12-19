@@ -132,7 +132,8 @@ struct DictationLiveActivityTests {
     await store.receive(.sessionDetail(.presented(.dictationReady)))
     firstFeed.yield("first message")
     await store.receive(.sessionDetail(.presented(.dictationUpdated("first message"))))
-    await store.send(.sessionDetail(.presented(.micPressReleased)))
+    await store.send(.sessionDetail(.presented(.micPressLocked)))
+    await store.send(.sessionDetail(.presented(.dictationSendTapped)))
     await store.send(.sessionDetail(.presented(.micPressBegan)))
     await store.receive(.sessionDetail(.presented(.dictationReady)))
 

@@ -159,7 +159,7 @@ struct SessionVisualMedia {
         if let file = call.fileReference { appendFile(file) }
         attachments(call.imageAttachments, label: "Tool image")
         call.movies?.forEach(transcriptFile)
-      case let .assistantMarkdown(id, blocks, growing):
+      case let .assistantMarkdown(id, blocks, growing, _):
         let links = ImageLinkPolicy.plan(blocks, growing: growing == true)
         for block in blocks {
           switch block.kind {

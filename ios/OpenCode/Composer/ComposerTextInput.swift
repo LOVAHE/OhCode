@@ -649,6 +649,18 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
   var lastTap: ComposerTextTap?
   weak var windowTouches: ComposerWindowTouchObserver?
 
+  override func becomeFirstResponder() -> Bool {
+    let became = super.becomeFirstResponder()
+    if became { DictationKeyboard.focus(self) }
+    return became
+  }
+
+  override func resignFirstResponder() -> Bool {
+    let resigned = super.resignFirstResponder()
+    if resigned { DictationKeyboard.unfocus(self) }
+    return resigned
+  }
+
   override func didMoveToWindow() {
     super.didMoveToWindow()
     lastTap = nil

@@ -62,7 +62,7 @@ extension SessionFeatureTests {
     let store = TestStore(initialState: state) {
       SessionFeature()
     } withDependencies: {
-      $0.dictation.begin = { input in
+      $0.dictation.begin = { input, _ in
         let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
         let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 2)!
         pcm.frameLength = 2
@@ -88,7 +88,8 @@ extension SessionFeatureTests {
     store.exhaustivity = .off(showSkippedAssertions: false)
     await store.send(.micPressBegan)
     await store.receive(.dictationReady)
-    await store.send(.micPressReleased)
+    await store.send(.micPressLocked)
+    await store.send(.dictationSendTapped)
     await store.receive(\.deferredSendReady)
     await store.finish()
     let body = try #require(sent.value)
@@ -108,7 +109,7 @@ extension SessionFeatureTests {
   }
 
   @Test
-  func heldMicKeepsWordsOffTheDraftAndSendsOnRelease() async {
+  func heldMicKeepsWordsOffTheDraftAndLandsThemInTheDraftOnRelease() async {
     let (transcripts, feed) = AsyncThrowingStream<String, Error>.makeStream()
     let store = TestStore(initialState: makeState()) {
       SessionFeature()
@@ -119,8 +120,8 @@ extension SessionFeatureTests {
         feed.yield("Rename the tab bar")
         feed.finish()
       }
-      $0.openCodeClient.sendPrompt = { _, _, text, _, _, _, _ in
-        #expect(text == "Rename the tab bar")
+      $0.openCodeClient.sendPrompt = { _, _, _, _, _, _, _ in
+        Issue.record("Letting go of the mic must not send")
       }
       $0.openCodeClient.waitForIdle = { _, _ in }
       $0.openCodeClient.getSession = { _, _ in testSession() }
@@ -142,7 +143,7 @@ extension SessionFeatureTests {
     }
     #expect(store.state.draft == "")
     await store.send(.micPressReleased) {
-      $0.dictationPhase = .finishing(send: .steer)
+      $0.dictationPhase = .finishing(send: nil)
     }
     await store.receive(.dictationUpdated("Rename the tab bar")) {
       $0.dictationHold?.text = "Rename the tab bar"
@@ -152,11 +153,9 @@ extension SessionFeatureTests {
       $0.dictationHold = nil
       $0.draft = "Rename the tab bar"
     }
-    await store.receive(.deferredSendReady(.steer)) {
-      $0.optimisticPromptIDs = ["msg_00000000000100000000000000"]
-      $0.draft = ""
-      $0.items = [.userText(id: "msg_00000000000100000000000000", text: "Rename the tab bar")]
-    }
+    await store.finish()
+    #expect(store.state.draft == "Rename the tab bar")
+    #expect(store.state.items.isEmpty)
   }
 
   /// A microphone and a speech model that load on cue: the mic hears from
@@ -200,7 +199,7 @@ extension SessionFeatureTests {
           return DictationCapture(format: self.format) { self.micsStopped.withValue { $0 += 1 } }
         },
         releaseSession: { _, _ in },
-        loadModel: {
+        loadModel: { _ in
           await self.modelLoaded.wait()
           return DictationModel(
             start: { input, format in
@@ -228,7 +227,7 @@ extension SessionFeatureTests {
       ))
       return DictationClient(
         prepare: { await live.prepare() },
-        begin: { live.begin(input: $0) },
+        begin: { live.begin(input: $0, press: $1) },
         start: { try await live.start($0) },
         stop: { await live.stop($0) },
         cancel: { await live.cancel($0) }
@@ -294,7 +293,7 @@ extension SessionFeatureTests {
     await mic.until { mic.heard.value.count == 3 }
     #expect(mic.heard.value == [1, 2, 3])
 
-    await store.send(.micPressReleased) { $0.dictationPhase = .finishing(send: .steer) }
+    await store.send(.micPressReleased) { $0.dictationPhase = .finishing(send: nil) }
     await store.receive(\.dictationStopped)
     #expect(store.state.dictationPhase == .idle)
     #expect(mic.micsStopped.value == 1)
@@ -598,7 +597,7 @@ extension SessionFeatureTests {
     feed.yield("the failing")
     await store.receive(.dictationUpdated("the failing"))
     if released {
-      await store.send(.micPressReleased) { $0.dictationPhase = .finishing(send: .steer) }
+      await store.send(.micPressReleased) { $0.dictationPhase = .finishing(send: nil) }
     }
     await store.send(.familyPicked(child.id))
     #expect(store.state.session == child)
@@ -620,8 +619,8 @@ extension SessionFeatureTests {
     await store.skipInFlightEffects()
   }
 
-  /// A message let go to send whose last words are still landing while the
-  /// next recording runs goes out only while the user is here to see it, in
+  /// A message sent from the locked bar whose last words are still landing
+  /// while the next recording runs goes out only while the user is here to see it, in
   /// the session it was sent in. Leaving the app, Stop on the Live Activity,
   /// or a switch to a subagent leaves its words as a draft instead.
   @Test(arguments: ["background", "activityStop", "familySwitch"])
@@ -650,7 +649,9 @@ extension SessionFeatureTests {
     await store.receive(.dictationReady) { $0.dictationPhase = .recording }
     first.yield("first message")
     await store.receive(.dictationUpdated("first message"))
-    await store.send(.micPressReleased) { $0.dictationPhase = .finishing(send: .steer) }
+    await store.send(.micPressLocked)
+    await store.send(.dictationSendTapped)
+    #expect(store.state.dictationPhase == .finishing(send: .steer))
     await store.send(.micPressBegan)
     await store.receive(.dictationReady)
     #expect(store.state.sendingDictation?.sessionID == root.id)

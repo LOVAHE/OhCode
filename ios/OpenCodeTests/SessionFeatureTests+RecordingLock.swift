@@ -6,8 +6,9 @@ import Testing
 
 @MainActor
 extension SessionFeatureTests {
-  /// Let go to send, then pressed again before the last words landed: the
-  /// first message still goes out whole, and the second records meanwhile.
+  /// Sent from the locked bar, then pressed again before the last words
+  /// landed: the first message still goes out whole, and the second records
+  /// meanwhile.
   @Test
   func aPressWhileTheLastMessageFinalizesRecordsTheNext() async {
     let (firstWords, first) = AsyncThrowingStream<String, Error>.makeStream()
@@ -30,7 +31,8 @@ extension SessionFeatureTests {
     await store.receive(.dictationReady) { $0.dictationPhase = .recording }
     first.yield("first message")
     await store.receive(.dictationUpdated("first message"))
-    await store.send(.micPressReleased) { $0.dictationPhase = .finishing(send: .steer) }
+    await store.send(.micPressLocked) { $0.dictationHold?.isLocked = true }
+    await store.send(.dictationSendTapped) { $0.dictationPhase = .finishing(send: .steer) }
 
     await store.send(.micPressBegan) {
       $0.dictationPhase = .preparing
@@ -303,7 +305,9 @@ extension SessionFeatureTests {
         #expect(sent.value.isEmpty)
       case nil:
         await store.finish()
-        #expect(sent.value == ["Typed and more"])
+        #expect(sent.value.isEmpty, "letting go puts the words in the draft")
+        #expect(store.state.dictationHold == nil)
+        #expect(store.state.draft == "Typed and more")
       }
     }
   }
@@ -377,8 +381,8 @@ extension SessionFeatureTests {
   }
 
   /// UIKit cancels the touch while the scene is merely inactive, before it
-  /// reaches the background. If that ever ends as a release, the send still
-  /// waits on the engine, and leaving downgrades it to Stop.
+  /// reaches the background. If that ever ends as a release, the words still
+  /// land in the draft, unsent.
   @Test
   func backgroundingMidHoldNeverSends() async {
     let (transcripts, feed) = AsyncThrowingStream<String, Error>.makeStream()
@@ -395,11 +399,10 @@ extension SessionFeatureTests {
     feed.yield("the failing")
     await store.receive(\.dictationUpdated)
     await store.send(.micPressReleased) {
-      $0.dictationPhase = .finishing(send: .steer)
-    }
-    await store.send(.sceneEnteredBackground) {
       $0.dictationPhase = .finishing(send: nil)
     }
+    await store.send(.sceneEnteredBackground)
+    #expect(store.state.dictationPhase == .finishing(send: nil))
     feed.yield("the failing test suite")
     feed.finish()
     await store.receive(\.dictationStopped)

@@ -622,6 +622,32 @@ struct AgentRevealAndOrbModelTests {
     #expect(shown.rests(on: "Reading the parser"))
   }
 
+  @Test func theTypewriterTypesAtItsOwnSpeedInFewerTicks() {
+    let line = "Reading the parser and the lexer"
+    var stepped = ThinkingTypewriter(), advanced = ThinkingTypewriter()
+    var steppedTime = 0.0, advancedTime = 0.0, ticks = 0
+    while !stepped.rests(on: line) { steppedTime += stepped.step(toward: line, at: steppedTime) }
+    while !advanced.rests(on: line), ticks < 100 {
+      let delay = advanced.advance(toward: line, at: advancedTime)
+      #expect(delay >= ThinkingTypewriter.frameInterval || advanced.rests(on: line))
+      advancedTime += delay
+      ticks += 1
+    }
+    #expect(advanced.text == line)
+    #expect(abs(advancedTime - steppedTime) < 1e-9, "Same typing speed")
+    #expect(ticks <= Int((Double(line.count) * ThinkingTypewriter.typingInterval / ThinkingTypewriter.frameInterval).rounded(.up)))
+
+    var replaced = advanced
+    var now = advancedTime
+    var deleted = false
+    for _ in 0..<200 where !replaced.rests(on: "Checking the tests") {
+      now += replaced.advance(toward: "Checking the tests", at: now)
+      deleted = deleted || (replaced.text.count < line.count && line.hasPrefix(replaced.text))
+    }
+    #expect(deleted && replaced.text == "Checking the tests")
+    #expect(now - advancedTime >= ThinkingTypewriter.hold, "The finished line still holds before it goes")
+  }
+
   @Test func theLedgerWakesThinkingLineWatchersWhenTheLineChanges() async {
     let ledger = AgentActivityLedger.shared
     let id = "ses_line_\(UUID().uuidString)"

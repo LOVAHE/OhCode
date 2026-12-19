@@ -219,13 +219,13 @@ nonisolated enum OpenCodePromptSource: Equatable, Codable, Sendable {
 
 nonisolated enum OpenCodeTranscriptItem: Equatable, Codable, Identifiable, Sendable {
   /// `source` is set when an agent sent it; optional so older snapshots still load.
-  case userText(id: String, text: String, source: OpenCodePromptSource? = nil)
+  case userText(id: String, text: String, source: OpenCodePromptSource? = nil, aside: Bool? = nil)
   case userImages(id: String, images: [OpenCodeImageAttachment])
   /// Path references and inline non-image files; IDs end in `-files`.
   case userFiles(id: String, files: [OpenCodeTranscriptFile])
   /// `inProgress` travels with the row through the transcript caches. Older
   /// snapshots and rows from history have no marker.
-  case assistantMarkdown(id: String, blocks: [OpenCodeMarkdownBlock], inProgress: Bool? = nil)
+  case assistantMarkdown(id: String, blocks: [OpenCodeMarkdownBlock], inProgress: Bool? = nil, aside: Bool? = nil)
   case tool(id: String, call: OpenCodeToolCall)
   /// `info` is optional so transcript snapshots saved before compaction
   /// states were decoded still load.
@@ -254,10 +254,10 @@ nonisolated enum OpenCodeTranscriptItem: Equatable, Codable, Identifiable, Senda
 
   var id: String {
     switch self {
-    case let .userText(id, _, _): id
+    case let .userText(id, _, _, _): id
     case let .userImages(id, _): id
     case let .userFiles(id, _): id
-    case let .assistantMarkdown(id, _, _): id
+    case let .assistantMarkdown(id, _, _, _): id
     case let .tool(id, _): id
     case let .compaction(id, _): id
     case let .info(id, _): id
@@ -271,8 +271,15 @@ nonisolated enum OpenCodeTranscriptItem: Equatable, Codable, Identifiable, Senda
   }
 
   var isInProgressText: Bool {
-    if case .assistantMarkdown(_, _, true) = self { return true }
+    if case .assistantMarkdown(_, _, true, _) = self { return true }
     return false
+  }
+
+  var isAside: Bool {
+    switch self {
+    case .userText(_, _, _, true), .assistantMarkdown(_, _, _, true): true
+    default: false
+    }
   }
 }
 

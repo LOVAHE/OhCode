@@ -170,7 +170,7 @@ extension SessionFeature {
     case .requestsChanged:
       // The pending-work poll is only a safety net once the stream is
       // healthy, so requests answered elsewhere must not wait for it.
-      return requestPendingWork(.requests, &state)
+      return requestsEventArrived(&state)
 
     case let .pendingWorkDue(kind):
       return pendingWorkDue(kind, &state)
@@ -357,10 +357,7 @@ extension SessionFeature {
       state.supersedeRunWork()
       state.isExternallyActive = false
       if !state.isSubmittingPrompt { state.isAwaitingReply = false }
-      return .merge(
-        .send(.externalRunStateChanged(isRunning: false)),
-        fetchQueuedInputs(server: state.server, sessionID: sessionID)
-      )
+      return .send(.externalRunStateChanged(isRunning: false))
 
     default:
       passes = true
@@ -619,7 +616,7 @@ extension SessionFeature {
 
     func contains(_ item: OpenCodeTranscriptItem) -> Bool {
       switch item {
-      case let .userText(id, _, _), let .compaction(id, _), let .modelSwitch(id, _, _, _):
+      case let .userText(id, _, _, _), let .compaction(id, _), let .modelSwitch(id, _, _, _):
         id == messageID
       case let .userImages(id, _):
         id == images
@@ -627,7 +624,7 @@ extension SessionFeature {
         id == files
       case let .tool(id, call):
         call.messageID == messageID || id == messageID || id.hasPrefix(prefix)
-      case let .assistantMarkdown(id, _, _), let .info(id, _), let .notice(id, _, _, _), let .sendFailure(id, _),
+      case let .assistantMarkdown(id, _, _, _), let .info(id, _), let .notice(id, _, _, _), let .sendFailure(id, _),
            let .runError(id, _), let .runRetry(id, _), let .undone(id, _):
         id == messageID || id.hasPrefix(prefix)
       }

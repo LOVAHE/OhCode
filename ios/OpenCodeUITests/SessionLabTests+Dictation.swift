@@ -118,7 +118,7 @@ extension SessionLabTests {
       XCTAssertFalse(sendDictation.exists)
       capture("dictation-after-stop-\(appearance)")
 
-      // Send the reviewed draft, reset to idle, and verify hold-to-record → release sends immediately.
+      // Send the reviewed draft, reset to idle, and verify hold-to-record → release lands the words in the draft.
       let send = button("Send message")
       XCTAssertTrue(send.waitForExistence(timeout: 3))
       send.tapDrawn()
@@ -129,12 +129,15 @@ extension SessionLabTests {
       drag.press(forDuration: 0.1, thenDragTo: drag.withOffset(CGVector(dx: 0, dy: 20)), withVelocity: .slow, thenHoldForDuration: 0.5)
       try await Task.sleep(for: .milliseconds(500))
 
-      // 3. Hold-to-record and release sends immediately.
+      // 3. Hold-to-record and release puts the words in the draft, unsent.
       let idleMic = app.buttons["Dictate message"]
       XCTAssertTrue(idleMic.waitForExistence(timeout: 5))
       let micCoord = idleMic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
       micCoord.press(forDuration: 1.1, thenDragTo: micCoord.withOffset(CGVector(dx: -2, dy: 0)))
-      try await waitUntil(timeout: 5) { !stop.exists && ((message.value as? String) ?? "").isEmpty }
+      try await waitUntil(timeout: 5) {
+        !stop.exists && ((message.value as? String) ?? "").contains("Dictated sentence")
+      }
+      XCTAssertTrue(button("Send message").exists, "The words wait for Send")
       try await Task.sleep(for: .milliseconds(500))
     }
   }

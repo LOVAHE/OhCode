@@ -356,6 +356,7 @@ nonisolated extension OpenCodeClient {
     var outcome: String?
     /// Decoded when an error carries `retryAfterMs` so reset time anchors to message time.
     var time: MessageTimePayload?
+    var aside = false
 
     struct MessageTimePayload: Decodable, Hashable, Sendable {
       var created: Double?
@@ -364,7 +365,7 @@ nonisolated extension OpenCodeClient {
 
     private enum CodingKeys: String, CodingKey {
       case id, type, text, description, metadata, command, shellID, status, exit, output, name
-      case content, error, files, summary, providerContext, tokens, model, previous, retry, outcome, time
+      case content, error, files, summary, providerContext, tokens, model, previous, retry, outcome, time, aside
     }
 
     init(from decoder: any Decoder) throws {
@@ -376,8 +377,10 @@ nonisolated extension OpenCodeClient {
         text = try c.decodeIfPresent(String.self, forKey: .text)
         metadata = try c.decodeIfPresent([String: OpenCodeJSONValue].self, forKey: .metadata)
         files = try c.decodeIfPresent([FilePayload].self, forKey: .files)
+        aside = (try? c.decodeIfPresent(Bool.self, forKey: .aside)) == true
       case "assistant":
         metadata = try? c.decodeIfPresent([String: OpenCodeJSONValue].self, forKey: .metadata)
+        aside = (try? c.decodeIfPresent(Bool.self, forKey: .aside)) == true
         content = try c.decodeIfPresent([ContentPartPayload].self, forKey: .content)
         error = try c.decodeIfPresent(ErrorPayload.self, forKey: .error)
         if error?.retryAfterMs != nil {

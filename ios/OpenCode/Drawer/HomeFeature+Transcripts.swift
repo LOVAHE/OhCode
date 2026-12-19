@@ -110,20 +110,57 @@ extension HomeFeature {
     guard !state.isInitialTranscriptInFlight, state.isConnected,
           state.backgroundTranscriptReads[sessionID] == nil else { return .none }
     let server = state.server
-    let preflight = openCodeClient.beginTranscript(server, sessionID, SessionFeature.initialFetchLimit, false)
+    let client = openCodeClient
+    if let base = state.transcriptCache[sessionID], let since = state.transcriptWatermarks[sessionID],
+       state.sessions.first(where: { $0.id == sessionID })?.revertMessageID == nil,
+       !SessionFeature.holdsRunningCompaction(base) {
+      state.backgroundTranscriptReads[sessionID] = .fetching(nil)
+      return .run { send in
+        let updates: OpenCodeTranscriptUpdates?
+        do {
+          updates = try await client.transcriptUpdates(server, sessionID, since, SessionFeature.initialFetchLimit)
+        } catch {
+          guard !Task.isCancelled else { return }
+          await send(.cachedTranscriptRefreshed(sessionID: sessionID, items: nil))
+          return
+        }
+        guard !Task.isCancelled else { return }
+        if let updates, let merged = SessionFeature.mergingTranscriptUpdates(updates, into: base) {
+          await send(.cachedTranscriptRefreshed(sessionID: sessionID, items: merged, watermark: updates.watermark))
+          return
+        }
+        let page = await Self.transcriptPage(client: client, server: server, sessionID: sessionID)
+        guard !Task.isCancelled else { return }
+        await send(.cachedTranscriptRefreshed(sessionID: sessionID, items: page.items, watermark: page.watermark))
+      }
+      .cancellable(id: CancelID.cachedTranscript(sessionID), cancelInFlight: true)
+    }
+    let preflight = client.beginTranscript(server, sessionID, SessionFeature.initialFetchLimit, false)
     state.backgroundTranscriptReads[sessionID] = .fetching(preflight)
     return .run { send in
-      let items: [OpenCodeTranscriptItem]?
+      let page: (items: [OpenCodeTranscriptItem]?, watermark: Int64?)
       if let preflight {
         let outcome = await preflight.value(cancelIfUnadopted: true)
-        items = try? outcome.result.get()
+        page = ((try? outcome.result.get()), outcome.pageCursor?.watermark)
       } else {
-        items = try? await openCodeClient.transcript(server, sessionID, SessionFeature.initialFetchLimit)
+        page = await Self.transcriptPage(client: client, server: server, sessionID: sessionID)
       }
       guard !Task.isCancelled else { return }
-      await send(.cachedTranscriptRefreshed(sessionID: sessionID, items: items))
+      await send(.cachedTranscriptRefreshed(sessionID: sessionID, items: page.items, watermark: page.watermark))
     }
     .cancellable(id: CancelID.cachedTranscript(sessionID), cancelInFlight: true)
+  }
+
+  nonisolated static func transcriptPage(
+    client: OpenCodeClient,
+    server: OpenCodeServer,
+    sessionID: String
+  ) async -> (items: [OpenCodeTranscriptItem]?, watermark: Int64?) {
+    let capture = TranscriptContextCapture()
+    let items: [OpenCodeTranscriptItem]? = await TranscriptContextCapture.$current.withValue(capture) {
+      try? await client.transcript(server, sessionID, SessionFeature.initialFetchLimit)
+    }
+    return (items, items == nil ? nil : capture.take()?.pageCursor.watermark)
   }
 
   /// Warm the transcript cache for the rows most likely to be opened next, so
@@ -157,16 +194,18 @@ extension HomeFeature {
     }
     guard !targets.isEmpty else { return .none }
     let server = state.server
+    let client = openCodeClient
     return .run { send in
       for (index, sessionID) in targets.enumerated() {
         if index > 0 { try await clock.sleep(for: .milliseconds(50)) }
         guard !Task.isCancelled else { return }
-        guard let items = try? await openCodeClient.transcript(server, sessionID, SessionFeature.initialFetchLimit) else {
+        let page = await Self.transcriptPage(client: client, server: server, sessionID: sessionID)
+        guard let items = page.items else {
           guard !Task.isCancelled else { return }
           continue
         }
         guard !Task.isCancelled else { return }
-        await send(.transcriptPrefetched(sessionID: sessionID, items: items))
+        await send(.transcriptPrefetched(sessionID: sessionID, items: items, watermark: page.watermark))
       }
     }
     .cancellable(id: CancelID.prefetch, cancelInFlight: true)

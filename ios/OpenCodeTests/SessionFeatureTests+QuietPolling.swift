@@ -45,7 +45,7 @@ extension SessionFeatureTests {
   /// inbox every 12 s and re-read its transcript every 20–36 s. The stream
   /// brings those changes, so the timers are only a safety net: one poll and
   /// one transcript read every two minutes. A run starting keeps the poll's
-  /// cadence and reads pending work once, at once.
+  /// cadence and reads no pending work: only their own events do.
   @Test func aSettledSessionOnAHealthyStreamPollsOnlyAsASafetyNet() async {
     let session = testSession(id: "ses_settled", title: "Settled")
     let clock = TestClock()
@@ -82,10 +82,10 @@ extension SessionFeatureTests {
     await store.send(.externalRunStateChanged(isRunning: true))
     #expect(store.state.pendingWorkPollSeconds == 120)
     #expect(store.state.watchdogSchedule?.interval == .seconds(20 + abs(session.id.hashValue % 5)))
-    #expect(await eventually { self.count("requests", in: log) == 3 && self.count("inbox", in: log) == 3 })
+    #expect(store.state.pendingWorkPacing.phases.isEmpty)
     await clock.advance(by: .seconds(12))
-    #expect(count("requests", in: log) == 3)
-    #expect(count("inbox", in: log) == 3)
+    #expect(count("requests", in: log) == 2)
+    #expect(count("inbox", in: log) == 2)
     await store.skipInFlightEffects(strict: false)
   }
 
@@ -288,10 +288,9 @@ extension SessionFeatureTests {
   }
 
   /// Home's list can be the first to show a known subagent running. Heard
-  /// through the parent's reducer, that reads the parent's pending work at
-  /// once and keeps its cadence; the subagent's own start, arriving later,
-  /// reads nothing more.
-  @Test func aSubagentTheListShowsRunningFirstReadsItsParentsPendingWork() async {
+  /// through the parent's reducer, that keeps its cadence and reads no
+  /// pending work; neither does the subagent's own start, arriving later.
+  @Test func aSubagentTheListShowsRunningFirstReadsNoPendingWork() async {
     let root = testSession(id: "ses_root", title: "Root")
     let child = testSession(id: "ses_kid", title: "Kid", parentID: root.id)
     var home = HomeFeature.State(server: testServer, snapshot: .init(projects: [], sessions: [root], activeSessionIDs: []))
@@ -319,11 +318,14 @@ extension SessionFeatureTests {
     await store.send(.snapshotRefreshed(.init(projects: [], sessions: [root], activeSessionIDs: [child.id])))
     await store.receive(.sessionDetail(.presented(.activeSessionsRead([child.id]))))
     #expect(store.state.sessionDetail?.pendingWorkPollSeconds == 120)
-    #expect(await eventually { self.count("requests", in: log) == 1 && self.count("inbox", in: log) == 1 }, "The run's start reads at once")
+    #expect(store.state.sessionDetail?.activeFamilySessionIDs == [child.id])
+    #expect(store.state.sessionDetail?.pendingWorkPacing.phases.isEmpty == true)
 
     await store.send(.sessionDetail(.presented(.familyRunStateChanged(sessionID: child.id, isRunning: true))))
     #expect(store.state.sessionDetail?.pendingWorkPollSeconds == 120)
-    #expect(count("requests", in: log) == 1)
+    #expect(store.state.sessionDetail?.pendingWorkPacing.phases.isEmpty == true)
+    #expect(count("requests", in: log) == 0)
+    #expect(count("inbox", in: log) == 0)
     await store.skipInFlightEffects(strict: false)
   }
 

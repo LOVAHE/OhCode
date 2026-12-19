@@ -98,7 +98,7 @@ enum SessionLiveActivity {
       if case .userText = item { break }
       if case .userImages = item { break }
       if case .userFiles = item { break }
-      if case let .assistantMarkdown(_, blocks, _) = item { reply = blocks; break }
+      if case let .assistantMarkdown(_, blocks, _, _) = item { reply = blocks; break }
     }
     guard let reply else { return nil }
     let line = reply.lazy.compactMap { block -> String? in

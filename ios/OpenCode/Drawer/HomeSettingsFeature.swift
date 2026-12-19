@@ -57,6 +57,8 @@ struct HomeSettingsFeature {
     case appearanceColorSchemeChanged(AppearanceColorScheme)
     case returnKeySendsChanged(Bool)
     case sendVoiceAsAudioChanged(Bool)
+    case dictationEngineChanged(DictationEngineChoice)
+    case dictationLanguageChanged(String)
     /// Settings › Sessions › Start In.
     case newSessionStartChanged(NewSessionStart)
     /// Settings › Sessions › Open at Launch, for this server.
@@ -259,6 +261,14 @@ struct HomeSettingsFeature {
 
       case let .sendVoiceAsAudioChanged(on):
         setShared(.sendVoiceAsAudio, to: on)
+        return .none
+
+      case let .dictationEngineChanged(choice):
+        setShared(.dictationEngine, to: choice)
+        return .none
+
+      case let .dictationLanguageChanged(language):
+        setShared(.dictationLanguage, to: language)
         return .none
 
       case let .newSessionStartChanged(start):

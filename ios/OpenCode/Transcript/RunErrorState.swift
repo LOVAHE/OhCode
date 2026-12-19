@@ -41,7 +41,7 @@ extension SessionFeature.State {
   var editableLastMessage: (id: String, text: String)? {
     guard let index = items.lastIndex(where: Self.isUserItem) else { return nil }
     // An agent's message (a call's delegation, another session's) isn't the reader's to edit.
-    guard case let .userText(id, text, source) = items[index], source == nil, VoiceHandoff.parse(text) == nil,
+    guard case let .userText(id, text, source, _) = items[index], source == nil, VoiceHandoff.parse(text) == nil,
           !optimisticPromptIDs.contains(id) else { return nil }
     let attached = items.contains { item in
       switch item {
@@ -74,7 +74,7 @@ extension SessionFeature.State {
     for item in visibleSlice where TranscriptEntry.promptID(for: item) == messageID {
       matched = true
       switch item {
-      case let .userText(_, value, origin):
+      case let .userText(_, value, origin, _):
         text = value
         source = origin
       case let .userImages(_, value):
@@ -205,7 +205,7 @@ nonisolated extension OpenCodeTranscriptItem {
   /// undo's hidden rows begin (`hidingUndone`, `SessionMediaIndex`).
   func startsMessage(_ messageID: String) -> Bool {
     switch self {
-    case let .userText(id, _, _): id == messageID
+    case let .userText(id, _, _, _): id == messageID
     case let .userImages(id, _): id == "\(messageID)-images"
     case let .userFiles(id, _): id == "\(messageID)-files"
     default: false

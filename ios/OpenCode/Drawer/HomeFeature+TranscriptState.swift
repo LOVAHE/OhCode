@@ -82,7 +82,12 @@ extension HomeFeature.State {
         unopenedSeen[session.id] = Set(items.map(\.id))
       }
     }
+    let adopted = Set(restored.keys.filter { transcriptCache[$0] == nil })
     transcriptCache.merge(restored) { current, _ in current }
+    let serverID = server.persistenceID
+    for entry in cachedTranscriptSnapshots.entries where entry.serverID == serverID && adopted.contains(entry.sessionID) {
+      transcriptWatermarks[entry.sessionID] = entry.watermark
+    }
     trimTranscriptCache()
   }
 
@@ -169,6 +174,26 @@ extension HomeFeature.State {
     )
   }
 
+  func cachedTranscriptWatermark(for session: OpenCodeSession, items: [OpenCodeTranscriptItem]) -> Int64? {
+    if let cached = transcriptCache[session.id] {
+      return cached == items ? transcriptWatermarks[session.id] : nil
+    }
+    guard !LabTranscriptDiskCache.isDisabled,
+          let entry = cachedTranscriptSnapshots.entries.first(where: {
+            $0.serverID == server.persistenceID && $0.sessionID == session.id
+          }) else { return nil }
+    return entry.items == items ? entry.watermark : nil
+  }
+
+  func cacheWatermark(of detail: SessionFeature.State) -> Int64? {
+    guard detail.missedEvents == nil, let session = detail.session, session.revertMessageID == nil,
+          let watermark = detail.transcriptWatermark,
+          watermark.serverID == server.persistenceID,
+          watermark.sessionID == session.id,
+          watermark.revertMessageID == nil else { return nil }
+    return watermark.value
+  }
+
   func transcriptCachePriority(
     for session: OpenCodeSession,
     status: StatusSnapshot
@@ -192,8 +217,9 @@ extension HomeFeature.State {
     $cachedTranscriptSnapshots.withLock { $0 = updated }
   }
 
-  mutating func publishTranscript(sessionID: String, items: [OpenCodeTranscriptItem]) {
+  mutating func publishTranscript(sessionID: String, items: [OpenCodeTranscriptItem], watermark: Int64? = nil) {
     dirtyCachedTranscriptIDs.removeAll { $0 == sessionID }
+    if transcriptWatermarks[sessionID] != watermark { transcriptWatermarks[sessionID] = watermark }
     let bounded = Array(items.suffix(SessionFeature.initialFetchLimit))
     guard transcriptCache[sessionID] != bounded else { return }
     transcriptCache[sessionID] = bounded
@@ -229,6 +255,7 @@ extension HomeFeature.State {
       if retained.count == HomeFeature.transcriptMemoryLimit { break }
     }
     transcriptCache = transcriptCache.filter { retained.contains($0.key) }
+    transcriptWatermarks = transcriptWatermarks.filter { retained.contains($0.key) }
     unopenedSeen = unopenedSeen.filter { retained.contains($0.key) }
   }
 
@@ -270,7 +297,8 @@ extension HomeFeature.State {
           updatedAt: session.updatedAt,
           items: itemsUnchanged ? existing!.items : items,
           lastAccessedAt: stamps ? validNow : nil,
-          priority: priorities[session.id]?.nonEmpty
+          priority: priorities[session.id]?.nonEmpty,
+          watermark: transcriptWatermarks[sessionID]
         )]
       }
     } ?? []

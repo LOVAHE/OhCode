@@ -14,6 +14,11 @@ actor LiveDictation {
     let input: DictationInput
     let output: AsyncThrowingStream<String, Error>.Continuation
     let sessionToken: Int
+    let options: DictationPress
+    let modelSettled: AsyncStream<Void>
+    let settleModel: AsyncStream<Void>.Continuation
+    var locale: DictationLocale?
+    var recorded: DictationRecordedAudio?
     var capture: DictationCapture?
     private var captureStopped = false
     var recognition: Task<Void, Never>?
@@ -27,11 +32,21 @@ actor LiveDictation {
     /// Its stream has finished: nothing left to discard.
     var delivered = false
 
-    init(press: Int, input: DictationInput, output: AsyncThrowingStream<String, Error>.Continuation, sessionToken: Int) {
+    init(
+      press: Int,
+      input: DictationInput,
+      output: AsyncThrowingStream<String, Error>.Continuation,
+      sessionToken: Int,
+      options: DictationPress
+    ) {
       self.press = press
       self.input = input
       self.output = output
       self.sessionToken = sessionToken
+      self.options = options
+      let settled = AsyncStream<Void>.makeStream()
+      modelSettled = settled.stream
+      settleModel = settled.continuation
     }
 
     func stopCapture() {
@@ -58,6 +73,7 @@ actor LiveDictation {
     var sessionOwner: [Int: Int] = [:]
     /// How each press ended, as the reducer said (`ends`).
     var ends: [Int: DictationEnd] = [:]
+    var notices: [Int: String] = [:]
 
     /// Forgets presses long over.
     mutating func prune() {
@@ -66,6 +82,7 @@ actor LiveDictation {
       begun = begun.filter { $0.key > oldest }
       sessionOwner = sessionOwner.filter { $0.key > oldest }
       ends = ends.filter { $0.key > oldest }
+      notices = notices.filter { $0.key > oldest }
     }
   }
 
@@ -80,13 +97,18 @@ actor LiveDictation {
   /// starting) discards them too.
   private var finishing: [Int: Recording] = [:]
   private nonisolated let presses = Mutex(Presses())
+  private struct Warm {
+    var locale: DictationLocale
+    var task: Task<DictationModel, Error>
+  }
+
   /// The next press's model, loading or loaded. A press takes it, and its
   /// end starts loading the next.
-  private var warm: Task<DictationModel, Error>?
+  private var warm: Warm?
   /// When background prewarming (`prepare()`) fails with `localeUnsupported`,
   /// skip repeating the `supportedLocales` XPC query on every session switch
   /// while `Locale.current.identifier` is unchanged; explicit mic presses
-  /// still call `warmModel()` directly and can recover.
+  /// still call `warmModel(for:)` directly and can recover.
   private var prepareUnsupportedLocale: String?
 
   init(
@@ -101,25 +123,26 @@ actor LiveDictation {
   /// touches the audio session: this runs on every session switch, and a
   /// voice call may own the session then (TestFlight 177).
   func prepare() async {
-    let locale = Locale.current.identifier
-    guard prepareUnsupportedLocale != locale else { return }
+    let key = Locale.current.identifier
+    guard prepareUnsupportedLocale != key else { return }
     do {
-      _ = try await warmModel().value
+      let locale = try await engine.resolveLocale(nil)
+      _ = try await warmModel(for: locale).value
       prepareUnsupportedLocale = nil
     } catch DictationError.localeUnsupported {
-      prepareUnsupportedLocale = locale
+      prepareUnsupportedLocale = key
     } catch {}
   }
 
-  private func warmModel() -> Task<DictationModel, Error> {
-    if let warm { return warm }
-    let task = Task { [engine] in try await engine.loadModel() }
-    keepWarm(task)
+  private func warmModel(for locale: DictationLocale) -> Task<DictationModel, Error> {
+    if let warm, warm.locale == locale { return warm.task }
+    let task = Task { [engine] in try await engine.loadModel(locale) }
+    keepWarm(task, for: locale)
     return task
   }
 
-  private func keepWarm(_ task: Task<DictationModel, Error>) {
-    warm = task
+  private func keepWarm(_ task: Task<DictationModel, Error>, for locale: DictationLocale) {
+    warm = Warm(locale: locale, task: task)
     // A failed load is forgotten, so the next attempt retries.
     Task { [weak self] in
       if case .failure = await task.result { await self?.forget(task) }
@@ -127,22 +150,26 @@ actor LiveDictation {
   }
 
   private func forget(_ task: Task<DictationModel, Error>) {
-    if warm == task { warm = nil }
+    if warm?.task == task { warm = nil }
   }
 
   /// A new press: its recording starts now, off the main actor, and
   /// `start` adopts it. Returns the press's token.
-  nonisolated func begin(input: DictationInput = DictationInput()) -> Int {
+  nonisolated func begin(input: DictationInput = DictationInput(), press options: DictationPress = DictationPress()) -> Int {
     let owner = engine.sessionOwner()
     return presses.withLock { presses in
       presses.last += 1
       let press = presses.last
       presses.newest = press
       presses.sessionOwner[press] = owner
-      presses.begun[press] = Task { try await self.record(press, input: input) }
+      presses.begun[press] = Task { try await self.record(press, input: input, options: options) }
       presses.prune()
       return press
     }
+  }
+
+  nonisolated func notice(_ press: Int) -> String? {
+    presses.withLock { $0.notices[press] }
   }
 
   /// How `press` ends, for the hold after it; the last word before its
@@ -178,7 +205,7 @@ actor LiveDictation {
     isLive(press) && presses.withLock { $0.sessionOwner[press] } == engine.sessionOwner()
   }
 
-  private func record(_ press: Int, input: DictationInput) async throws -> AsyncThrowingStream<String, Error> {
+  private func record(_ press: Int, input: DictationInput, options: DictationPress) async throws -> AsyncThrowingStream<String, Error> {
     DictationLatency.mark("client_start")
     guard isLive(press) else { throw CancellationError() }
     // Stop the old microphone before starting the new engine so two
@@ -199,7 +226,9 @@ actor LiveDictation {
     guard mayClaimSession(press) else { throw CancellationError() }
 
     let (transcripts, output) = AsyncThrowingStream<String, Error>.makeStream()
-    let recording = Recording(press: press, input: input, output: output, sessionToken: engine.claimSession())
+    let recording = Recording(
+      press: press, input: input, output: output, sessionToken: engine.claimSession(), options: options
+    )
     guard isLive(press) else {
       // Releases the session only while this press still owns it.
       release(recording)
@@ -219,7 +248,16 @@ actor LiveDictation {
       guard case .cancelled = termination else { return }
       Task { await self?.discard(recording) }
     }
+    if let cloud = options.cloud, let format = recording.capture?.format {
+      let recorded = input.record(from: format)
+      recording.recorded = recorded
+      recording.recognition = Task { await self.transcribe(recording, on: cloud, recorded: recorded) }
+      return transcripts
+    }
     recording.recognition = Task { await self.recognize(recording) }
+    if let locale = try? await engine.resolveLocale(options.keyboard), await engine.needsInstall(locale) {
+      for await _ in recording.modelSettled {}
+    }
     return transcripts
   }
 
@@ -272,9 +310,18 @@ actor LiveDictation {
   /// Takes the warm model, hands it the audio heard so far, then streams the
   /// transcript so far: finalized text plus the current volatile tail.
   private func recognize(_ recording: Recording) async {
+    defer { recording.settleModel.finish() }
     // Cancelled before it took a model: the next press takes it.
     guard !recording.input.isDiscarded else { return deliver(recording) }
-    let load = warmModel()
+    let locale: DictationLocale
+    do {
+      locale = try await engine.resolveLocale(recording.options.keyboard)
+    } catch {
+      return deliver(recording, failure: error)
+    }
+    guard !recording.input.isDiscarded else { return deliver(recording) }
+    recording.locale = locale
+    let load = warmModel(for: locale)
     warm = nil
     recording.load = load
     do {
@@ -314,12 +361,75 @@ actor LiveDictation {
     }
   }
 
+  private func transcribe(_ recording: Recording, on cloud: DictationCloud, recorded: DictationRecordedAudio) async {
+    await recorded.ended()
+    guard !recording.input.isDiscarded, !Task.isCancelled, !recorded.isEmpty else { return deliver(recording) }
+    let language = DictationSettings.serverLanguage(keyboard: recording.options.keyboard)
+    var notice: String? = DictationCloudFallback.notice
+    if let encoded = await DictationAudioEncoding.encode(recorded) {
+      do {
+        let text = try await DictationAudioEncoding.within(DictationCloudFallback.deadline) {
+          try await cloud.transcribe(encoded.data, encoded.mime, language)
+        }
+        guard !recording.input.isDiscarded else { return deliver(recording) }
+        DictationLatency.mark("first_words")
+        recording.output.yield(text)
+        return deliver(recording)
+      } catch {
+        guard !recording.input.isDiscarded, !Task.isCancelled else { return deliver(recording) }
+        AppLog.voice.notice("Dictation transcription failed: \(DictationError.diagnosticSummary(for: error))")
+        if DictationCloudFallback.note(error, serverID: cloud.serverID) == .unsupported { notice = nil }
+      }
+    }
+    await transcribeOnDevice(recording, recorded: recorded, notice: notice)
+  }
+
+  private func transcribeOnDevice(_ recording: Recording, recorded: DictationRecordedAudio, notice: String?) async {
+    var load: Task<DictationModel, Error>?
+    do {
+      let locale = try await engine.resolveLocale(recording.options.keyboard)
+      guard !recording.input.isDiscarded else { return deliver(recording) }
+      recording.locale = locale
+      let taken = warmModel(for: locale)
+      load = taken
+      warm = nil
+      recording.load = taken
+      let model = try await taken.value
+      guard recording.load == taken, !recording.input.isDiscarded else {
+        if recording.load == taken { handBack(recording) }
+        return deliver(recording)
+      }
+      recording.load = nil
+      recording.model = model
+      let replay = DictationInput()
+      for buffer in recorded.buffers { replay.append(buffer) }
+      replay.end()
+      let results = try await model.start(replay, DictationRecordedAudio.format)
+      let collected = Task { () async throws -> String in
+        var finalized = ""
+        for try await result in results where result.isFinal { finalized += result.text }
+        return finalized
+      }
+      await model.finish()
+      recording.model = nil
+      let text = try await collected.value
+      guard !recording.input.isDiscarded else { return deliver(recording) }
+      if let notice { presses.withLock { $0.notices[recording.press] = notice } }
+      recording.output.yield(text)
+      deliver(recording)
+    } catch {
+      if let load, recording.load == load { recording.load = nil }
+      recording.model = nil
+      deliver(recording, failure: error)
+    }
+  }
+
   /// Gives the load `recording` took and never used back as the warm model,
   /// still loading or not, so the next press joins it.
   private func handBack(_ recording: Recording) {
     guard let load = recording.load else { return }
     recording.load = nil
-    if warm == nil { keepWarm(load) }
+    if warm == nil, let locale = recording.locale { keepWarm(load, for: locale) }
   }
 
   /// Ends `recording`'s stream; a failure means no hold after it.
@@ -397,6 +507,7 @@ actor LiveDictation {
     if current === recording { current = nil }
     recording.stopCapture()
     recording.input.discard()
+    recording.settleModel.finish()
     recording.recognition?.cancel()
     recording.results?.cancel()
     await recording.model?.cancel()
@@ -420,6 +531,10 @@ actor LiveDictation {
     // The next press starts warm. A load this press took and never used
     // (cancelled while it loaded) goes back at once, so a press now joins it
     // rather than preparing a second speech model alongside.
-    if recording.load != nil { handBack(recording) } else { _ = warmModel() }
+    if recording.load != nil {
+      handBack(recording)
+    } else if let locale = recording.locale {
+      _ = warmModel(for: locale)
+    }
   }
 }

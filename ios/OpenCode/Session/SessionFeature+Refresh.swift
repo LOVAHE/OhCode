@@ -25,15 +25,22 @@ extension SessionFeature.State {
   }
 
   func updatesWatermark(for reason: SessionFeature.RefreshReason) -> Int64? {
+    let opens: Bool
     switch reason {
-    case .invalidation, .settlement: break
+    case .invalidation, .settlement: opens = false
+    case .open: opens = true
     default: return nil
     }
-    guard missedEvents == nil, initialTranscriptIsFresh, let session = self.session,
+    guard let session = self.session,
           let watermark = transcriptWatermark,
           watermark.serverID == server.persistenceID,
           watermark.sessionID == session.id,
           watermark.revertMessageID == session.revertMessageID else { return nil }
+    if opens {
+      guard session.revertMessageID == nil, !items.isEmpty, !SessionFeature.holdsRunningCompaction(items) else { return nil }
+    } else {
+      guard missedEvents == nil, initialTranscriptIsFresh else { return nil }
+    }
     return watermark.value
   }
 }
@@ -197,7 +204,7 @@ extension SessionFeature {
 
   private enum RefreshTarget: Sendable {
     case message(String)
-    case updates(Int64)
+    case updates(Int64, coalesces: Bool, readsContext: Bool)
     case page(OpenCodeClient.PreflightTranscript?)
   }
 
@@ -244,9 +251,11 @@ extension SessionFeature {
         pageCursor: nil,
         contextStepMessageID: contextStepMessageID
       )
-    case let .updates(watermark):
-      do { try await clock.sleep(for: .milliseconds(200)) }
-      catch { return nil }
+    case let .updates(watermark, coalesces, readsContext):
+      if coalesces {
+        do { try await clock.sleep(for: .milliseconds(200)) }
+        catch { return nil }
+      }
       async let sessionRead: OpenCodeSession? = try? await client.getSession(server, session.id)
       guard let updates = try await client.transcriptUpdates(server, session.id, watermark, Self.initialFetchLimit),
             !updates.hasMore else {
@@ -263,9 +272,9 @@ extension SessionFeature {
         )
       }
       let context: OpenCodeContextReading
-      if let step = contextStepMessageID, let own = updates.messages.last(where: { $0.id == step })?.context {
-        context = own
-      } else if contextStepMessageID != nil || updates.messages.contains(where: { $0.context == .empty }) {
+      if let latest = updates.messages.last(where: { $0.context != nil })?.context {
+        context = latest
+      } else if readsContext || contextStepMessageID != nil {
         context = (try? await client.contextUsage(server, session.id)) ?? .inconclusive
       } else {
         context = .inconclusive
@@ -318,6 +327,7 @@ extension SessionFeature {
     reason: RefreshReason,
     messageIsInWindow: Bool,
     updatesWatermark: Int64?,
+    readsContext: Bool,
     contextStepMessageID: String?
   ) -> Effect<Action> {
     let client = openCodeClient
@@ -325,7 +335,7 @@ extension SessionFeature {
     let target: RefreshTarget = if let messageID = reason.messageID, messageIsInWindow {
       .message(messageID)
     } else if let updatesWatermark {
-      .updates(updatesWatermark)
+      .updates(updatesWatermark, coalesces: reason != .open, readsContext: reason == .open && readsContext)
     } else {
       .page(client.beginTranscript(server, session.id, Self.initialFetchLimit, true))
     }
@@ -568,17 +578,93 @@ extension SessionFeature {
     state.pinBrowsingWindowIfNeeded()
   }
 
-  private enum UpdatePlacement {
+  nonisolated enum UpdatePlacement: Equatable, Sendable {
     case replace
     case before(String)
     case append
+  }
+
+  nonisolated struct UpdateStep: Equatable, Sendable {
+    var id: String
+    var rows: [OpenCodeTranscriptItem]
+    var placement: UpdatePlacement
+  }
+
+  nonisolated static func holdsRunningCompaction(_ items: [OpenCodeTranscriptItem]) -> Bool {
+    items.contains { item in
+      if case let .compaction(_, info) = item { info?.status == .running } else { false }
+    }
+  }
+
+  nonisolated static func planUpdates(
+    _ items: [OpenCodeTranscriptItem],
+    messageIDs: [String],
+    into held: [OpenCodeTranscriptItem],
+    isServerRow: (OpenCodeTranscriptItem) -> Bool
+  ) -> [UpdateStep]? {
+    guard !items.contains(where: { if case .compaction = $0 { true } else { false } }) else { return nil }
+    let oldestHeld = held.first(where: isServerRow).map(Self.messageID(for:))
+    let newestHeld = held.last(where: isServerRow).map(Self.messageID(for:))
+    let isHeld = messageIDs.map { Self.containsMessage($0, in: held) }
+    var plan: [UpdateStep] = []
+    var anchored = false
+    for (index, id) in messageIDs.enumerated() {
+      let rows = items.filter(MessageRows(id).contains)
+      if isHeld[index] {
+        plan.append(UpdateStep(id: id, rows: rows, placement: .replace))
+        anchored = true
+        continue
+      }
+      guard !rows.isEmpty else { continue }
+      let isOrdered = id.hasPrefix("msg_")
+      if isOrdered, let oldestHeld, oldestHeld.hasPrefix("msg_"), id < oldestHeld { continue }
+      if let next = messageIDs.indices.dropFirst(index + 1).first(where: { isHeld[$0] }) {
+        plan.append(UpdateStep(id: id, rows: rows, placement: .before(messageIDs[next])))
+      } else if anchored || newestHeld == nil
+                  || (isOrdered && newestHeld.map { $0.hasPrefix("msg_") && id > $0 } == true) {
+        plan.append(UpdateStep(id: id, rows: rows, placement: .append))
+        anchored = true
+      } else {
+        return nil
+      }
+    }
+    return plan
+  }
+
+  nonisolated static func mergingTranscriptUpdates(
+    _ updates: OpenCodeTranscriptUpdates,
+    into held: [OpenCodeTranscriptItem]
+  ) -> [OpenCodeTranscriptItem]? {
+    guard !updates.hasMore, !held.isEmpty, !holdsRunningCompaction(held),
+          let plan = planUpdates(
+            updates.messages.flatMap(\.items), messageIDs: updates.messages.map(\.id), into: held,
+            isServerRow: { !$0.id.hasPrefix("info-") }
+          ) else { return nil }
+    var result = held
+    for step in plan {
+      switch step.placement {
+      case .replace:
+        let rows = MessageRows(step.id)
+        guard let first = result.firstIndex(where: rows.contains) else { continue }
+        result.removeAll(where: rows.contains)
+        result.insert(contentsOf: step.rows, at: min(first, result.endIndex))
+      case let .before(nextID):
+        let index = result.firstIndex(where: MessageRows(nextID).contains) ?? result.endIndex
+        result.insert(contentsOf: step.rows, at: index)
+      case .append:
+        let end = result.lastIndex { !$0.id.hasPrefix("info-") }.map { $0 + 1 } ?? result.startIndex
+        result.insert(contentsOf: step.rows, at: end)
+      }
+    }
+    return result
   }
 
   func applyAuthoritativeUpdates(
     _ items: [OpenCodeTranscriptItem],
     messageIDs: [String],
     to state: inout State,
-    preserveProjection: Bool
+    preserveProjection: Bool,
+    closesMissedEvents: Bool
   ) -> Bool {
     let clientMessageIDs = state.optimisticPromptIDs.union(state.echoedPromptIDs).union(state.failedSends.ids)
     let pendingNoticeIDs = state.pendingNoticeIDs
@@ -586,32 +672,15 @@ extension SessionFeature {
       !item.id.hasPrefix("info-") && !pendingNoticeIDs.contains(item.id)
         && !clientMessageIDs.contains(Self.messageID(for: item))
     }
-    let oldestHeld = state.items.first(where: isServerRow).map(Self.messageID(for:))
-    let newestHeld = state.items.last(where: isServerRow).map(Self.messageID(for:))
-    let held = messageIDs.map { Self.containsMessage($0, in: state.items) }
-    var plan: [(id: String, rows: [OpenCodeTranscriptItem], placement: UpdatePlacement)] = []
-    var anchored = false
-    for (index, id) in messageIDs.enumerated() {
-      let rows = items.filter(MessageRows(id).contains)
-      if held[index] {
-        plan.append((id, rows, .replace))
-        anchored = true
-        continue
-      }
-      guard !rows.isEmpty else { continue }
-      let isOrdered = id.hasPrefix("msg_")
-      if isOrdered, let oldestHeld, oldestHeld.hasPrefix("msg_"), id < oldestHeld { continue }
-      if let next = messageIDs.indices.dropFirst(index + 1).first(where: { held[$0] }) {
-        plan.append((id, rows, .before(messageIDs[next])))
-      } else if anchored || newestHeld == nil
-                  || (isOrdered && newestHeld.map { $0.hasPrefix("msg_") && id > $0 } == true) {
-        plan.append((id, rows, .append))
-        anchored = true
-      } else {
-        return false
-      }
+    if state.missedEvents != nil {
+      guard closesMissedEvents, let end = state.missedEventsIndex(in: state.items) else { return false }
+      let reported = Set(messageIDs)
+      guard !state.items[(end + 1)...].contains(where: { isServerRow($0) && !reported.contains(Self.messageID(for: $0)) })
+      else { return false }
     }
-    guard !plan.isEmpty else { return true }
+    guard let plan = Self.planUpdates(items, messageIDs: messageIDs, into: state.items, isServerRow: isServerRow) else {
+      return false
+    }
     let optimisticPromptIDs = state.optimisticPromptIDs
     for step in plan {
       switch step.placement {
@@ -637,6 +706,11 @@ extension SessionFeature {
       reconcilePromptEchoes(in: step.rows, state: &state)
       state.syncShellToolStatuses()
     }
+    if state.missedEvents != nil { state.missedEvents = nil }
+    state.initialTranscriptIsFresh = true
+    state.initialTranscriptRequestIsExternal = false
+    state.isLoading = false
+    state.loadError = nil
     state.pinBrowsingWindowIfNeeded()
     settleFailedSends(Self.promptIDs(in: items), in: &state)
     return true
