@@ -129,11 +129,6 @@ nonisolated struct ThinkingTypewriter: Equatable, Sendable {
   }
 }
 
-@MainActor
-enum ThinkingLineMemory {
-  static var typed: [String: String] = [:]
-}
-
 struct ThinkingLineText: View {
   var sessionID: String
   var fallback: String
@@ -165,8 +160,7 @@ struct ThinkingLineText: View {
       }
       .task(id: Drive(sessionID: sessionID, animates: animates, isActive: isActive)) {
         guard isActive else { return }
-        if typewriter.line.isEmpty, let target = ThinkingLine.current(sessionID),
-           ThinkingLineMemory.typed[sessionID] == target {
+        if typewriter.line.isEmpty, let target = ThinkingLine.current(sessionID) {
           var seen = typewriter
           seen.show(target)
           typewriter = seen
@@ -182,9 +176,6 @@ struct ThinkingLineText: View {
             delay = 1
           }
           if next != typewriter { typewriter = next }
-          if !next.line.isEmpty, next.typed == next.line.count, ThinkingLineMemory.typed[sessionID] != next.line {
-            ThinkingLineMemory.typed[sessionID] = next.line
-          }
           try? await Task.sleep(for: .seconds(delay))
         }
       }
