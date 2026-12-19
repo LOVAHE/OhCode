@@ -177,7 +177,7 @@ nonisolated extension OpenCodeClient {
       server: server
     )
     LabMarks.mark("transcript_updates_bytes(\(data.count))", sessionID: sessionID)
-    return try decodeTranscriptUpdates(data)
+    return try data.decoding(decodeTranscriptUpdates)
   }
 
   nonisolated static func decodeTranscriptUpdates(_ data: Data) throws(OpenCodeClientError) -> OpenCodeTranscriptUpdates? {
