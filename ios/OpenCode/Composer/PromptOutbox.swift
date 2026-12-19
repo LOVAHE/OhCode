@@ -647,7 +647,7 @@ nonisolated final class PromptOutbox: Sendable {
       // A claim the job never took: a held send claims afresh on Retry.
       lane.items[index].backgroundKey = nil
       let created: OpenCodeSession? = switch outcome {
-      case let .sent(_, created, _, _), let .failed(_, created, _), let .withdrawn(_, created): created
+      case let .sent(_, created, _), let .failed(_, created, _), let .withdrawn(_, created): created
       }
       if lane.isDraft, let created, lane.createdSession == nil {
         lane.createdSession = created
@@ -667,13 +667,13 @@ nonisolated final class PromptOutbox: Sendable {
       var settledPersistence: ComposerPersistence?
       var heldSnapshot: PersistedSnapshot?
       switch outcome {
-      case let .sent(sessionID, _, appliedModel, appliedAgent):
+      case let .sent(sessionID, _, appliedModel):
         lane.items.remove(at: index)
         var pending = item.pending
         // Its delivery can arrive over the event stream before the post's answer.
         if storage.delivered.contains(pending.messageID) { pending.wasRunning = false }
         lane.appendAdmitted(pending, sessionID: sessionID, at: now())
-        status = .settled(.sent(sessionID: sessionID, created: announce, appliedModel: appliedModel, appliedAgent: appliedAgent), item.pending)
+        status = .settled(.sent(sessionID: sessionID, created: announce, appliedModel: appliedModel), item.pending)
         settledPersistence = storage.persistence
       case let .failed(sessionID, _, error):
         if item.cancelled {
