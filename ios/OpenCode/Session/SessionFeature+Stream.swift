@@ -302,19 +302,11 @@ extension SessionFeature {
       // Live events add only the agent's rows, never the reader's own
       // message: nothing here can clear the mark (a read's merge can).
       LabMarks.streamingMark("stream_delta_batch", sessionID: sessionID)
-      // A flush can contain text.ended followed by step.ended for a
-      // different bookkeeping message. Prefer the durable boundary that
-      // actually projected a row; that is the message REST must settle.
-      let settledEvent = events.last(where: { $0.isDurableBoundary && $0.projectsRows })
-        ?? events.last(where: \.isDurableBoundary)
-      let settledMessageID: String?
-      if let settledEvent {
-        settledMessageID = settledEvent.projectsRows
-          ? settledEvent.messageID
-          : (state.lastProjectedMessageID ?? settledEvent.messageID)
-      } else {
-        settledMessageID = nil
-      }
+      // Only a step end settles: text and tool ends were already applied
+      // live. step.ended can name a bookkeeping message, so REST settles
+      // the last message that projected a row.
+      let settledMessageID = events.last(where: \.isSettlementBoundary)
+        .map { state.lastProjectedMessageID ?? $0.messageID }
       let settles = settledMessageID != nil
       if settles { LabMarks.mark("stream_settled", sessionID: sessionID) }
       return .merge(

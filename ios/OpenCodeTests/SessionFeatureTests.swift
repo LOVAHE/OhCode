@@ -267,6 +267,7 @@ struct SessionFeatureTests {
     await store.send(.contentBatch(sessionID: session.id, events: [
       .textDelta(messageID: "msg_reply", ordinal: 0, delta: "Client"),
       .textEnded(messageID: "msg_reply", ordinal: 0, text: "Ended value"),
+      .stepEnded(messageID: "msg_reply"),
     ]))
     await store.receive(.refreshRequested(.settlement(messageID: "msg_reply")))
     await store.receive(\.refreshResponse)
@@ -302,6 +303,7 @@ struct SessionFeatureTests {
     await store.send(.contentBatch(sessionID: session.id, events: [
       .toolInputStarted(messageID: "msg_reply", toolID: "call_read", name: "read"),
       .toolSucceeded(messageID: "msg_reply", toolID: "call_read", output: ["Image read successfully"], metadata: [:]),
+      .stepEnded(messageID: "msg_reply"),
     ]))
     await store.receive(.refreshRequested(.settlement(messageID: "msg_reply")))
     await store.receive(\.refreshResponse)
@@ -329,6 +331,7 @@ struct SessionFeatureTests {
 
     await store.send(.contentBatch(sessionID: session.id, events: [
       .textEnded(messageID: "msg_reply", ordinal: 0, text: "Done"),
+      .stepEnded(messageID: "msg_reply"),
     ]))
     await store.receive(.refreshRequested(.settlement(messageID: "msg_reply")))
     await clock.advance(by: .milliseconds(100))
@@ -339,6 +342,26 @@ struct SessionFeatureTests {
     await clock.advance(by: .milliseconds(100))
     await store.receive(\.refreshResponse)
     #expect(reads.value == 1)
+  }
+
+  @Test func endedTextAndToolsWithoutAStepEndDoNotRead() async {
+    let session = testSession(id: "ses_stream", title: "Stream")
+    let store = TestStore(initialState: makeState(session: session, cachedItems: [])) { SessionFeature() } withDependencies: {
+      $0.continuousClock = TestClock()
+      $0.openCodeClient.message = { _, _, _ in Issue.record("Text and tool ends must not read the message"); return [] }
+      $0.openCodeClient.transcript = { _, _, _ in Issue.record("Text and tool ends must not read a page"); return [] }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.contentBatch(sessionID: session.id, events: [
+      .textEnded(messageID: "msg_reply", ordinal: 0, text: "Reading"),
+      .toolInputStarted(messageID: "msg_reply", toolID: "call_read", name: "read"),
+      .toolCalled(messageID: "msg_reply", toolID: "call_read", input: .object([:])),
+      .toolSucceeded(messageID: "msg_reply", toolID: "call_read", output: ["Done"], metadata: [:]),
+    ]))
+    #expect(store.state.refresh == nil)
+    #expect(store.state.lastProjectedMessageID == "msg_reply")
+    await store.skipInFlightEffects()
   }
 
   @Test func settlementOutsideCurrentWindowFallsBackToPage() async {
@@ -439,6 +462,7 @@ struct SessionFeatureTests {
 
     await store.send(.contentBatch(sessionID: session.id, events: [
       .textEnded(messageID: "msg_b", ordinal: 0, text: "Final"),
+      .stepEnded(messageID: "msg_b"),
     ]))
     await store.receive(.refreshRequested(.settlement(messageID: "msg_b")))
     await store.send(.contentBatch(sessionID: session.id, events: [

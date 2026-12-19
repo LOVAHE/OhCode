@@ -119,9 +119,14 @@ extension SessionFeatureTests {
     await store.send(.contentBatch(sessionID: session.id, events: [
       .textDelta(messageID: "msg_reply", ordinal: 0, delta: " end."),
       .textEnded(messageID: "msg_reply", ordinal: 0, text: "The first half of a long reply, and its end."),
+      .stepEnded(messageID: "msg_reply"),
     ])) {
       $0.items = [whole]
-      $0.refresh?.racedEvents = [.textEnded(messageID: "msg_reply", ordinal: 0, text: "The first half of a long reply, and its end.")]
+      $0.contextNeedsRead = true
+      $0.refresh?.racedEvents = [
+        .textEnded(messageID: "msg_reply", ordinal: 0, text: "The first half of a long reply, and its end."),
+        .stepEnded(messageID: "msg_reply"),
+      ]
     }
     await store.receive(.refreshRequested(.settlement(messageID: "msg_reply"))) {
       $0.refresh?.followup = .settlement(messageID: "msg_reply")

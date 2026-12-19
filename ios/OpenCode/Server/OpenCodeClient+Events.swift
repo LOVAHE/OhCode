@@ -132,13 +132,9 @@ nonisolated enum OpenCodeLiveContentEvent: Equatable, Sendable {
     }
   }
 
-  var isDurableBoundary: Bool {
-    switch self {
-    case .stepEnded, .textEnded, .toolInputEnded, .toolCalled, .toolSucceeded, .toolFailed:
-      true
-    default:
-      false
-    }
+  var isSettlementBoundary: Bool {
+    if case .stepEnded = self { return true }
+    return false
   }
 
   var isToolLifecycleEvent: Bool {

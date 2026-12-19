@@ -125,7 +125,7 @@ struct SessionSheetTests {
     store.exhaustivity = .off(showSkippedAssertions: false)
 
     await store.send(.contentBatch(sessionID: session.id, events: [.textEnded(messageID: "msg_reply", ordinal: 0, text: "Done")]))
-    await store.receive(\.refreshResponse)
+    #expect(store.state.refresh == nil)
     #expect(reads.value == 0, "A text boundary does not change usage")
 
     await store.send(.contentBatch(sessionID: session.id, events: [

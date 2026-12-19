@@ -260,8 +260,9 @@ struct OpenCodeEventDecodingTests {
     ] {
       #expect(try OpenCodeClient.decodeStreamFrame(Data(catalog.utf8), decoder: decoder) == .catalogChanged(.models, directory: nil))
     }
-    #expect(!OpenCodeLiveContentEvent.reasoningEnded(messageID: "m", ordinal: 0).isDurableBoundary)
-    #expect(OpenCodeLiveContentEvent.textEnded(messageID: "m", ordinal: 0, text: "hello").isDurableBoundary)
+    #expect(!OpenCodeLiveContentEvent.reasoningEnded(messageID: "m", ordinal: 0).isSettlementBoundary)
+    #expect(!OpenCodeLiveContentEvent.textEnded(messageID: "m", ordinal: 0, text: "hello").isSettlementBoundary)
+    #expect(OpenCodeLiveContentEvent.stepEnded(messageID: "m").isSettlementBoundary)
   }
 
   @Test func globalFormCreatedEmitsAttentionChangedWithoutGlobalSessionID() throws {

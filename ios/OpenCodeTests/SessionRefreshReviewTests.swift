@@ -58,6 +58,7 @@ struct SessionRefreshReviewTests {
     await store.send(.contentBatch(sessionID: session.id, events: [
       .textEnded(messageID: "msg_reply", ordinal: 0, text: "Unpersisted"),
       .toolSucceeded(messageID: "msg_reply", toolID: "call", output: ["Done"], metadata: [:]),
+      .stepEnded(messageID: "msg_reply"),
     ]))
     await store.receive(.refreshRequested(.settlement(messageID: "msg_reply")))
     await store.send(.externalRunStateChanged(isRunning: false))

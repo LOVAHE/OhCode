@@ -419,7 +419,6 @@ struct NewMessagesTests {
       $0.newMessagesFolded = nil; $0.newMessagesGeneration = 1
       $0.newMessages = NewMessagesMark(itemID: "msg_a-tool-q1", lastItemID: "msg_a-tool-q1", generation: 1)
     }
-    await store.receive(\.refreshRequested) { $0.nextRefreshID = 1; $0.refresh = .init(id: 1, reason: .settlement(messageID: "msg_a")) }
     await store.skipInFlightEffects()
   }
 
