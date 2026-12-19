@@ -1,4 +1,3 @@
-import ComposableArchitecture
 import Sharing
 import SwiftUI
 
@@ -34,6 +33,7 @@ struct MarkdownBlockView: View {
   @Environment(\.displayScale) private var displayScale
   @Environment(\.quoteText) private var quoteText
   @Environment(\.sessionLinks) private var sessionLinks
+  @Environment(\.copyText) private var copyText
   private var style: MarkdownStyle {
     MarkdownStyle(contrast: contrast, dynamicTypeSize: dynamicTypeSize)
   }
@@ -121,12 +121,12 @@ struct MarkdownBlockView: View {
       heading(level, attributed)
     case let .code(code):
       let codeLeading = style.codeLineSpacing
-      CodeBlockCopyControls(source: code.source) {
+      CodeBlockCopyControls(source: code.source, handler: copyText) {
         MarkdownBand {
           ArrivingText(text: code.text, arrivals: grown, knownLength: knownLength, lineSpacing: codeLeading, hasSessionChips: false) {
             $0.font(TranscriptMetrics.codeFont).lineSpacing(codeLeading).foregroundStyle(ThemePalette.text)
           }
-          .padding(.trailing, CodeBlockCopyControls<EmptyView>.reservedWidth)
+          .padding(.trailing, copyText == nil ? 0 : CodeBlockCopyControls<EmptyView>.reservedWidth)
         }
       }
       .transcriptDragSource(
@@ -269,12 +269,20 @@ private struct CodeBlockCopyControls<Content: View>: View {
   static var reservedWidth: CGFloat { 28 }
 
   let source: String
+  let handler: CopyTextHandler?
   @ViewBuilder var content: () -> Content
   @State private var copied = false
-  @Dependency(\.haptics) private var haptics
-  @Dependency(\.pasteboard) private var pasteboard
 
+  @ViewBuilder
   var body: some View {
+    if handler == nil {
+      content()
+    } else {
+      controls
+    }
+  }
+
+  private var controls: some View {
     content()
       .overlay(alignment: .topTrailing) {
         Button(action: copy) {
@@ -304,11 +312,8 @@ private struct CodeBlockCopyControls<Content: View>: View {
   }
 
   private func copy() {
-    guard !source.isEmpty else { return }
-    haptics.play(.tap)
-    let pasteboard = pasteboard
-    let text = source
-    Task { await pasteboard.setString(text) }
+    guard !source.isEmpty, let handler else { return }
+    handler.copy(source)
     copied = true
   }
 }

@@ -398,6 +398,9 @@ struct TranscriptEntryView: View {
       .environment(\.quoteText, QuoteTextHandler { [send] text in
         send(.quoteTextTapped(text))
       })
+      .environment(\.copyText, CopyTextHandler { [send] text in
+        send(.copyTextTapped(text))
+      })
 
     case let .tool(id, call):
       toolView(id: id, call: call)

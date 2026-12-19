@@ -9,8 +9,15 @@ struct QuoteTextHandler: Equatable {
   static func == (lhs: Self, rhs: Self) -> Bool { true }
 }
 
+struct CopyTextHandler: Equatable {
+  var copy: (String) -> Void = { _ in }
+
+  static func == (lhs: Self, rhs: Self) -> Bool { true }
+}
+
 extension EnvironmentValues {
   @Entry var quoteText: QuoteTextHandler?
+  @Entry var copyText: CopyTextHandler?
 }
 
 extension View {
