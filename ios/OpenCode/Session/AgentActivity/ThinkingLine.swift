@@ -8,6 +8,10 @@ nonisolated enum ThinkingLine {
   private static let leadingNoise: Set<Character> = ["#", "*", "-", "+", ">", "`", "_", "•"]
   private static let trailingNoise: Set<Character> = ["*", "#", "`", "_"]
 
+  static func current(_ sessionID: String) -> String? {
+    AgentActivityLedger.shared.thinkingLine(sessionID)
+  }
+
   static func latest(in buffer: String) -> String? {
     var complete: String?
     var current = ""
@@ -161,15 +165,14 @@ struct ThinkingLineText: View {
       }
       .task(id: Drive(sessionID: sessionID, animates: animates, isActive: isActive)) {
         guard isActive else { return }
-        let ledger = AgentActivityLedger.shared
-        if typewriter.line.isEmpty, let target = ledger.thinkingLine(sessionID),
+        if typewriter.line.isEmpty, let target = ThinkingLine.current(sessionID),
            ThinkingLineMemory.typed[sessionID] == target {
           var seen = typewriter
           seen.show(target)
           typewriter = seen
         }
         while !Task.isCancelled {
-          let target = ledger.thinkingLine(sessionID)
+          let target = ThinkingLine.current(sessionID)
           var next = typewriter
           let delay: TimeInterval
           if animates {
