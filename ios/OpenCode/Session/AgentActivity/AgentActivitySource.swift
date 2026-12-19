@@ -413,7 +413,8 @@ nonisolated enum AgentActivitySource: Equatable, Sendable {
   /// The main session's run, beside its Working line.
   case session(WorkingActivity)
   case subagent(SubagentActivity)
-  /// The background-work capsule: its most telling subagent, else its shells.
+  /// The background-work capsule: its most telling subagent's state, stirred
+  /// by every subagent's tool calls and output, else its shells.
   case summary(subagents: [SubagentActivity], shells: Int)
   /// The lab's large preview.
   case lab
@@ -447,7 +448,12 @@ nonisolated enum AgentActivitySource: Equatable, Sendable {
     switch self {
     case .running, .session, .lab: return AgentActivityCounts()
     case let .subagent(subagent): return subagent.counts
-    case let .summary(subagents, _): return leading(subagents, at: now)?.subagent.counts ?? AgentActivityCounts()
+    case let .summary(subagents, _):
+      return subagents.reduce(into: AgentActivityCounts()) { total, subagent in
+        let counts = subagent.counts
+        total.tool += counts.tool
+        total.output += counts.output
+      }
     }
   }
 

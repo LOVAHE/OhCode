@@ -13,6 +13,26 @@ nonisolated struct AgentActivityIdentity: Equatable, Sendable {
     hue = Self.hue(for: key)
   }
 
+  init(hue: Double) {
+    self.hue = hue
+  }
+
+  static func phase(for key: String) -> Double {
+    Double(spread(hash(key) ^ 0x9E37_79B9) % 3600) / 3600 * 2 * .pi
+  }
+
+  static func phase(fusing keys: [String]) -> Double? {
+    guard let first = keys.first else { return nil }
+    if keys.count == 1 { return Self.phase(for: first) }
+    var x = 0.0, y = 0.0
+    for key in keys {
+      let angle = Self.phase(for: key)
+      x += cos(angle); y += sin(angle)
+    }
+    let fused = atan2(y, x)
+    return fused < 0 ? fused + 2 * .pi : fused
+  }
+
   static func hash(_ key: String) -> UInt32 {
     var value: UInt32 = 5381
     for byte in key.utf8 { value = (value &* 33) ^ UInt32(byte) }

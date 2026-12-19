@@ -7,7 +7,7 @@ using namespace metal;
 /// (`0.22 * P^2 * exp(-d / (0.12 * pitch))`), and anti-aliased disc SDF in one GPU draw call,
 /// replacing ~110 CPU CoreGraphics `Path` + `Gradient.Stop` draws per frame.
 ///
-/// `packed` layout (268 floats):
+/// `packed` layout (268 floats, or 562 with per-dot neutrals):
 ///   [0..3]   originX, originY, pitch, scale
 ///   [4..7]   glowAmount, glowPeak, dark (0/1), unlitAlpha
 ///   [8..10]  glowRGB
@@ -16,6 +16,7 @@ using namespace metal;
 ///   [17..19] accentRGB
 ///   [20..22] accentCoreRGB
 ///   [23..]   49 cells × 5 floats: (light, fresh, accent, dotSize, inMask)
+///   [268..]  optional, 49 cells × 6 floats: the cell's neutralRGB and neutralCoreRGB, replacing [11..16]
 [[ stitchable ]] half4 activityOrbField(
   float2 position,
   half4 currentColor,
@@ -37,6 +38,7 @@ using namespace metal;
   float3 neutralCore = float3(packed[14], packed[15], packed[16]);
   float3 accent = float3(packed[17], packed[18], packed[19]);
   float3 accentCore = float3(packed[20], packed[21], packed[22]);
+  bool perDotNeutral = count >= 23 + 49 * 11;
 
   float gridSide = 7.0 * pitch;
   float2 centre = origin + float2(gridSide * 0.5);
@@ -97,7 +99,14 @@ using namespace metal;
       float expPow = (isDark > 0.5 ? 0.9 : 0.75) * (1.4 + (1.0 - 1.4) * fresh);
       float dotAlpha = a0 + (top - a0) * pow(max(P, 1e-5), expPow);
       float core = clamp(P * P * 1.1, 0.0, 0.9) * (0.3 + 0.7 * fresh);
-      float3 rgb = mix(mix(neutral, neutralCore, core), mix(accent, accentCore, core), dotAccent);
+      float3 dotNeutral = neutral;
+      float3 dotNeutralCore = neutralCore;
+      if (perDotNeutral) {
+        int tone = 23 + 49 * 5 + (r * 7 + c) * 6;
+        dotNeutral = float3(packed[tone], packed[tone + 1], packed[tone + 2]);
+        dotNeutralCore = float3(packed[tone + 3], packed[tone + 4], packed[tone + 5]);
+      }
+      float3 rgb = mix(mix(dotNeutral, dotNeutralCore, core), mix(accent, accentCore, core), dotAccent);
 
       // Analytical exponential halo outside the dot radius.
       if (haloPeak > 0.008) {

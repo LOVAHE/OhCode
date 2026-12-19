@@ -55,12 +55,14 @@ struct AgentActivityGlyph: View {
       #if DEBUG
       let _ = frame.stepped && !paused ? glyphStepTrace.map(GlyphAdvanceProbe.stepped) : nil
       #endif
+      let shows = frame.activity != .idle
       AgentActivityOrb.view(
         field: frame.field,
         size: size,
         dark: colorScheme == .dark,
         scale: displayScale,
-        identity: frame.activity == .idle ? nil : identity
+        identity: shows && frame.hues == nil ? identity : nil,
+        hues: shows ? frame.hues : nil
       )
       .onChange(of: frame.resting) { _, resting in
         if resting { rests += 1 }
@@ -92,9 +94,25 @@ extension AgentActivitySource {
 
   fileprivate var identityKey: String? {
     switch self {
-    case let .subagent(agent): agent.showsIdentity ? agent.sessionID : nil
-    case let .session(working): working.identity
-    case .running, .summary, .lab: nil
+    case let .subagent(agent): return agent.showsIdentity ? agent.sessionID : nil
+    case let .session(working): return working.identity
+    case .summary:
+      let keys = hueKeys
+      return keys.count == 1 ? keys[0] : nil
+    case .running, .lab: return nil
+    }
+  }
+
+  fileprivate var hueKeys: [String] {
+    guard case let .summary(subagents, _) = self else { return [] }
+    return Set(subagents.compactMap { $0.showsIdentity ? $0.sessionID : nil }).sorted()
+  }
+
+  fileprivate var phase: Double? {
+    switch self {
+    case let .subagent(agent): agent.sessionID.map(AgentActivityIdentity.phase(for:))
+    case let .summary(subagents, _): AgentActivityIdentity.phase(fusing: Set(subagents.compactMap(\.sessionID)).sorted())
+    case .running, .session, .lab: nil
     }
   }
 }
@@ -143,12 +161,19 @@ final class AgentActivityGlyphModel {
     /// Time moved on since the last frame.
     var stepped = false
     var activity: AgentActivity = .idle
+    var hues: AgentActivityOrb.Hues?
   }
+
+  static let hueSpeed = Gyro.TAU / 24
 
   private var gyro: ActivityGyro?
   private var reduceMotion = false
   private var last: TimeInterval?
   private var counts = AgentActivityCounts()
+  private var source: AgentActivitySource?
+  private var phase: Double?
+  private var hues: [(key: String, hue: Double, weight: GyroValue)] = []
+  private var hueTurn = 0.0
 
   /// Showing `activity` and still.
   func rests(in activity: AgentActivity) -> Bool { gyro?.op == activity && gyro?.isResting == true }
@@ -156,14 +181,27 @@ final class AgentActivityGlyphModel {
   func advance(to now: TimeInterval, source: AgentActivitySource, lab: AgentActivityOverride?, reduceMotion: Bool) -> Frame {
     let activity = source.activity(at: now, lab: lab)
     let counts = source.counts(at: now, lab: lab)
+    let changed = source != self.source
+    let phase = changed ? source.phase : self.phase
     if gyro == nil || reduceMotion != self.reduceMotion {
       // First sight: the state as it stands, settled, never an entrance.
-      gyro = ActivityGyro(activity, reduceMotion: reduceMotion, seed: Double(abs(ObjectIdentifier(self).hashValue % 97)) / 13)
+      gyro = ActivityGyro(activity, reduceMotion: reduceMotion, seed: phase ?? Double(abs(ObjectIdentifier(self).hashValue % 97)) / 13)
       self.reduceMotion = reduceMotion
       self.counts = counts
+      self.phase = phase
       last = now
     }
     guard let gyro else { return Frame() }
+    if changed {
+      if let phase, let old = self.phase {
+        let ahead = (phase - old).truncatingRemainder(dividingBy: .pi)
+        gyro.turn(by: ahead < 0 ? ahead + .pi : ahead)
+      }
+      if case .summary = source { self.counts = counts }
+      self.phase = phase
+      self.source = source
+      retarget(hues: source.hueKeys, immediate: reduceMotion)
+    }
     if gyro.op != activity { gyro.set(activity) }
     let new = counts.since(self.counts)
     self.counts = counts
@@ -180,7 +218,40 @@ final class AgentActivityGlyphModel {
       gyro.step(step)
       remaining -= step
     }
-    return Frame(field: gyro.render(GyroCell.seven, dt: dt), resting: gyro.isResting, stepped: dt > 0, activity: activity)
+    var huesMoving = false
+    for i in hues.indices { huesMoving = hues[i].weight.step(dt) || huesMoving }
+    hues.removeAll { $0.weight.target == 0 && $0.weight.value < 1e-3 }
+    if !reduceMotion, hues.count > 1 { hueTurn = (hueTurn + dt * Self.hueSpeed).truncatingRemainder(dividingBy: Gyro.TAU) }
+    return Frame(
+      field: gyro.render(GyroCell.seven, dt: dt),
+      resting: gyro.isResting && !huesMoving,
+      stepped: dt > 0,
+      activity: activity,
+      hues: blend
+    )
+  }
+
+  private func retarget(hues keys: [String], immediate: Bool) {
+    let shown = hues.contains { $0.weight.value > 1e-3 }
+    for i in hues.indices where !keys.contains(hues[i].key) {
+      hues[i].weight.to(0, Gyro.SLOW, immediate: immediate)
+    }
+    for key in keys {
+      if let i = hues.firstIndex(where: { $0.key == key }) {
+        hues[i].weight.to(1, Gyro.SLOW, immediate: immediate)
+        continue
+      }
+      var weight = GyroValue(0, config: Gyro.SLOW, precision: 0.002)
+      weight.to(1, immediate: immediate || !shown)
+      let entry = (key: key, hue: AgentActivityIdentity.hue(for: key), weight: weight)
+      hues.insert(entry, at: hues.firstIndex { $0.key > key } ?? hues.endIndex)
+    }
+  }
+
+  private var blend: AgentActivityOrb.Hues? {
+    if hues.isEmpty { return nil }
+    if hues.count == 1, hues[0].weight.target == 1, hues[0].weight.value == 1 { return nil }
+    return AgentActivityOrb.Hues(members: hues.map { (hue: $0.hue, weight: max(0, $0.weight.value)) }, turn: hueTurn)
   }
 }
 
@@ -221,6 +292,47 @@ nonisolated enum AgentActivityOrb {
   // The layer's look: glow sigma (cells), unlit grid, dot scale, glow strength and its light-mode share.
   static let sigma = 2.2, unlit = 1.0, dotScale = 1.0, glowStrength = 1.5, lightGlow = 0.45, shaderGlow = 0.55
 
+  struct Hues {
+    var members: [(hue: Double, weight: Double)]
+    var turn = 0.0
+  }
+
+  static let hueEdge = 0.42
+
+  private struct HueArc {
+    var centre: Double, half: Double
+    var base: RGB, core: RGB
+  }
+
+  private static func arcs(_ hues: Hues, palette: Palette, dark: Bool, tint: Double) -> [HueArc] {
+    let total = hues.members.reduce(0) { $0 + max(0, $1.weight) }
+    guard total > 1e-6 else { return [] }
+    let share = (1 - tint) * min(1, total)
+    var arcs: [HueArc] = []
+    arcs.reserveCapacity(hues.members.count)
+    var start = 0.0
+    for member in hues.members {
+      let span = Gyro.TAU * max(0, member.weight) / total
+      let pair = AgentActivityIdentity(hue: member.hue).pair(dark: dark)
+      arcs.append(HueArc(
+        centre: hues.turn + start + span / 2, half: span / 2,
+        base: mix(palette.base, pair.base, share), core: mix(palette.core, pair.core, share)
+      ))
+      start += span
+    }
+    return arcs
+  }
+
+  private static func blend(_ arcs: [HueArc], at angle: Double) -> (base: RGB, core: RGB) {
+    var total = 0.0, base = RGB.zero, core = RGB.zero
+    for arc in arcs {
+      let inside = arc.half - abs(Gyro.wrap(angle - arc.centre))
+      let w = Gyro.sstep(-hueEdge, hueEdge, inside) * min(1, arc.half / hueEdge)
+      total += w; base += arc.base * w; core += arc.core * w
+    }
+    return total > 1e-6 ? (base / total, core / total) : (arcs[0].base, arcs[0].core)
+  }
+
   private static func saturate(_ c: RGB, _ k: Double) -> RGB {
     let l = c.x * 0.299 + c.y * 0.587 + c.z * 0.114
     return RGB(repeating: l) + (c - RGB(repeating: l)) * k
@@ -244,7 +356,8 @@ nonisolated enum AgentActivityOrb {
     size: CGFloat,
     dark: Bool,
     scale: CGFloat,
-    identity: AgentActivityIdentity? = nil
+    identity: AgentActivityIdentity? = nil,
+    hues: Hues? = nil
   ) -> some View {
     let side = size + 2 * margin(size)
     if let field {
@@ -255,7 +368,8 @@ nonisolated enum AgentActivityOrb {
         layout: size,
         dark: dark,
         scale: scale,
-        identity: identity
+        identity: identity,
+        hues: hues
       )
       Rectangle()
         .fill(.white)
@@ -267,7 +381,8 @@ nonisolated enum AgentActivityOrb {
     }
   }
 
-  /// Packs the simulation field into the 268-float uniform array for `ShaderLibrary.activityOrbField`.
+  /// Packs the simulation field into the uniform array for `ShaderLibrary.activityOrbField`:
+  /// 268 floats, or 562 when `hues` gives each dot its own neutral pair.
   nonisolated static func pack(
     _ field: GyroField,
     cells: [GyroCell] = GyroCell.seven,
@@ -275,7 +390,8 @@ nonisolated enum AgentActivityOrb {
     layout size: CGFloat,
     dark: Bool,
     scale: CGFloat,
-    identity: AgentActivityIdentity? = nil
+    identity: AgentActivityIdentity? = nil,
+    hues: Hues? = nil
   ) -> [Float] {
     let palette = dark ? Self.dark : Self.light
     // The accent blended by the state's colour weights.
@@ -295,10 +411,13 @@ nonisolated enum AgentActivityOrb {
     // A flash warms the neutral pair toward its hot colour: lit dots cool from it into the accent, dim ones back to pearl.
     var neutral = baseColor, neutralCore = coreColor
     let heat = Gyro.clamp(field.heat, 0, 1)
-    if heat > 1e-3, let hot = palette.hot(for: field.weights) {
+    let hot = heat > 1e-3 ? palette.hot(for: field.weights) : nil
+    if let hot {
       neutral = mix(neutral, hot.0, heat); neutralCore = mix(neutralCore, hot.1, heat)
       glowRGB = mix(glowRGB, glowColor(hot.0, hot.1, dark: dark), heat)
     }
+    let arcs = hues.map { Self.arcs($0, palette: palette, dark: dark, tint: tint) } ?? []
+    let length = 23 + 49 * (arcs.isEmpty ? 5 : 11)
 
     // The grid snaps to device pixels: a whole number of pixels per cell.
     let n = 7.0
@@ -310,8 +429,57 @@ nonisolated enum AgentActivityOrb {
     let peak = (dark ? 0.3 : 0.19) * shaderGlow * glowStrength * (dark ? 1 : lightGlow)
     let a0 = (dark ? 0.06 : 0.075) * unlit
 
-    return [Float](unsafeUninitializedCapacity: 23 + 49 * 5) { buffer, initializedCount in
+    return [Float](unsafeUninitializedCapacity: length) { buffer, initializedCount in
       buffer.initialize(repeating: 0)
+      let count = min(cells.count, field.dots.count)
+      var lit = 0.0, litBase = RGB.zero, litCore = RGB.zero
+      var i = 0
+      while i < count {
+        let cell = cells[i]
+        let dot = field.dots[i]
+        let idx = cell.row * 7 + cell.column
+        if idx >= 0, idx < 49 {
+          let base = 23 + idx * 5
+          buffer[base] = Float(dot.light)
+          buffer[base + 1] = Float(dot.fresh)
+          buffer[base + 2] = Float(dot.accent)
+          buffer[base + 3] = Float(dot.size * dotScale)
+          buffer[base + 4] = 1.0
+          if !arcs.isEmpty {
+            let pair = blend(arcs, at: atan2(cell.ny, cell.nx))
+            let light = Gyro.clamp(dot.light, 0, 1)
+            lit += light; litBase += pair.base * light; litCore += pair.core * light
+            var dotBase = pair.base, dotCore = pair.core
+            if let hot { dotBase = mix(dotBase, hot.0, heat); dotCore = mix(dotCore, hot.1, heat) }
+            let tone = 23 + 49 * 5 + idx * 6
+            buffer[tone] = Float(dotBase.x)
+            buffer[tone + 1] = Float(dotBase.y)
+            buffer[tone + 2] = Float(dotBase.z)
+            buffer[tone + 3] = Float(dotCore.x)
+            buffer[tone + 4] = Float(dotCore.y)
+            buffer[tone + 5] = Float(dotCore.z)
+          }
+        }
+        i += 1
+      }
+      if !arcs.isEmpty {
+        var meanBase = RGB.zero, meanCore = RGB.zero
+        if lit > 1e-6 {
+          meanBase = litBase / lit; meanCore = litCore / lit
+        } else {
+          var span = 0.0
+          for arc in arcs { span += arc.half; meanBase += arc.base * arc.half; meanCore += arc.core * arc.half }
+          meanBase /= span; meanCore /= span
+        }
+        if sum < 1e-3 { accent = meanBase; accentCore = meanCore }
+        glowRGB = mix(glowColor(meanBase, meanCore, dark: dark), glowColor(accent, accentCore, dark: dark), sum >= 1e-3 ? tint : 0)
+        neutral = meanBase; neutralCore = meanCore
+        if let hot {
+          neutral = mix(neutral, hot.0, heat); neutralCore = mix(neutralCore, hot.1, heat)
+          glowRGB = mix(glowRGB, glowColor(hot.0, hot.1, dark: dark), heat)
+        }
+      }
+
       buffer[0] = Float(originX)
       buffer[1] = Float(originY)
       buffer[2] = Float(pitch)
@@ -335,24 +503,7 @@ nonisolated enum AgentActivityOrb {
       buffer[20] = Float(accentCore.x)
       buffer[21] = Float(accentCore.y)
       buffer[22] = Float(accentCore.z)
-
-      let count = min(cells.count, field.dots.count)
-      var i = 0
-      while i < count {
-        let cell = cells[i]
-        let dot = field.dots[i]
-        let idx = cell.row * 7 + cell.column
-        if idx >= 0, idx < 49 {
-          let base = 23 + idx * 5
-          buffer[base] = Float(dot.light)
-          buffer[base + 1] = Float(dot.fresh)
-          buffer[base + 2] = Float(dot.accent)
-          buffer[base + 3] = Float(dot.size * dotScale)
-          buffer[base + 4] = 1.0
-        }
-        i += 1
-      }
-      initializedCount = 23 + 49 * 5
+      initializedCount = length
     }
   }
 }

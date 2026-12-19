@@ -481,6 +481,51 @@ struct AgentRevealAndOrbModelTests {
     #expect(subagent.activity(at: now + 9) == .longWork)
   }
 
+  @MainActor @Test func capsuleOrbBlendsItsSubagentsHuesAndOneSubagentKeepsItsOwn() {
+    let model = AgentActivityGlyphModel()
+    let a = SubagentActivity(sessionID: "ses_blend_a", phase: .running)
+    let b = SubagentActivity(sessionID: "ses_blend_b", phase: .running)
+    #expect(model.advance(to: 10, source: .summary(subagents: [a], shells: 0), lab: nil, reduceMotion: false).hues == nil)
+    let joined = model.advance(to: 10.02, source: .summary(subagents: [b, a], shells: 0), lab: nil, reduceMotion: false).hues
+    #expect(joined?.members.map { $0.hue } == [AgentActivityIdentity(key: "ses_blend_a").hue, AgentActivityIdentity(key: "ses_blend_b").hue])
+    #expect(joined.map { $0.members[0].weight == 1 && $0.members[1].weight > 0 && $0.members[1].weight < 1 } == true, "A new subagent's hue grows in")
+
+    let still = AgentActivityGlyphModel()
+    let settled = still.advance(to: 10, source: .summary(subagents: [a, b], shells: 0), lab: nil, reduceMotion: true).hues
+    #expect(settled?.members.map { $0.weight } == [1, 1])
+    #expect(still.advance(to: 11, source: .summary(subagents: [a, b], shells: 0), lab: nil, reduceMotion: true).hues?.turn == settled?.turn)
+
+    let field = ActivityGyro(.thinking, seed: 0.7).render(GyroCell.seven, dt: 1.0 / 60)
+    let area = CGSize(width: 32, height: 32)
+    for dark in [false, true] {
+      let first = AgentActivityIdentity(key: "ses_blend_a"), second = AgentActivityIdentity(key: "ses_blend_b")
+      let alone = AgentActivityOrb.pack(field, area: area, layout: 18, dark: dark, scale: 3, identity: first)
+      let fading = AgentActivityOrb.pack(
+        field, area: area, layout: 18, dark: dark, scale: 3,
+        hues: AgentActivityOrb.Hues(members: [(hue: first.hue, weight: 1), (hue: second.hue, weight: 0)])
+      )
+      #expect(alone.count == 23 + 49 * 5 && fading.count == 23 + 49 * 11)
+      for index in 8...22 { #expect(abs(alone[index] - fading[index]) < 1e-5, "dark=\(dark) [\(index)]") }
+      for cell in GyroCell.seven {
+        let tone = 23 + 49 * 5 + (cell.row * 7 + cell.column) * 6
+        for k in 0..<6 { #expect(abs(fading[tone + k] - alone[11 + k]) < 1e-5) }
+      }
+
+      let both = AgentActivityOrb.pack(
+        field, area: area, layout: 18, dark: dark, scale: 3,
+        hues: AgentActivityOrb.Hues(members: [(hue: first.hue, weight: 1), (hue: second.hue, weight: 1)])
+      )
+      func shows(_ identity: AgentActivityIdentity) -> Bool {
+        let base = identity.pair(dark: dark).base
+        return GyroCell.seven.contains { cell in
+          let tone = 23 + 49 * 5 + (cell.row * 7 + cell.column) * 6
+          return abs(Double(both[tone]) - base.x) < 1e-4 && abs(Double(both[tone + 1]) - base.y) < 1e-4 && abs(Double(both[tone + 2]) - base.z) < 1e-4
+        }
+      }
+      #expect(shows(first) && shows(second), "Each hue holds its own dots rather than averaging to grey")
+    }
+  }
+
   // MARK: GPU shader parity
 
   @Test func metalOrbAndShellShaderMatchesReferenceAcrossAllStatesAppearancesAndSizes() {
@@ -616,6 +661,7 @@ struct AgentRevealAndOrbModelTests {
     let neutralCore = RGB(Double(packed[14]), Double(packed[15]), Double(packed[16]))
     let accent = RGB(Double(packed[17]), Double(packed[18]), Double(packed[19]))
     let accentCore = RGB(Double(packed[20]), Double(packed[21]), Double(packed[22]))
+    let perDotNeutral = packed.count >= 23 + 49 * 11
     func mix(_ a: RGB, _ b: RGB, _ t: Double) -> RGB { a + (b - a) * t }
 
     let gridSide = 7.0 * pitch
@@ -676,7 +722,13 @@ struct AgentRevealAndOrbModelTests {
         let expPow = (isDark ? 0.9 : 0.75) * (1.4 + (1.0 - 1.4) * fresh)
         let dotAlpha = a0 + (top - a0) * pow(max(P, 1e-5), expPow)
         let core = Gyro.clamp(P * P * 1.1, 0, 0.9) * (0.3 + 0.7 * fresh)
-        let rgb = mix(mix(neutral, neutralCore, core), mix(accent, accentCore, core), dotAccent)
+        var dotNeutral = neutral, dotNeutralCore = neutralCore
+        if perDotNeutral {
+          let tone = 23 + 49 * 5 + (r * 7 + c) * 6
+          dotNeutral = RGB(Double(packed[tone]), Double(packed[tone + 1]), Double(packed[tone + 2]))
+          dotNeutralCore = RGB(Double(packed[tone + 3]), Double(packed[tone + 4]), Double(packed[tone + 5]))
+        }
+        let rgb = mix(mix(dotNeutral, dotNeutralCore, core), mix(accent, accentCore, core), dotAccent)
 
         if haloPeak > 0.008 {
           let inner = max(0.0, radius - 0.01 * outer)

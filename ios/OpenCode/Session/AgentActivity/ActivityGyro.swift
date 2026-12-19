@@ -597,6 +597,16 @@ nonisolated final class ActivityGyro {
     self[key].velocity += peak * M_E * w
   }
 
+  func turn(by d: Double) {
+    if reduceMotion || d <= 1e-4 { return }
+    var turned = false
+    for b in strokes where b[.theta].mode == .spin {
+      b[.theta].kick(d)
+      turned = true
+    }
+    if turned { isStatic = false }
+  }
+
   enum Event { case tool, output }
 
   func event(_ kind: Event) {

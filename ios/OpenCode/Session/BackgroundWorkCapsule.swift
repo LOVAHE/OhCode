@@ -143,8 +143,9 @@ extension View {
   }
 }
 
-/// The capsule's glyph: its most telling subagent's orb, the shell glyph
-/// driven by its shells' combined output, or both side by side. Both are the
+/// The capsule's glyph: one orb for its subagents (the most telling one's
+/// state, their hues spread round its dots, their turns fused), the shell
+/// glyph driven by its shells' combined output, or both side by side. Both are the
 /// same disc, placed alike (Kit, Oct 19: "so they're both circles"). Scripts
 /// alone show the plain busy orb, as the desktop's chip does; their rows keep `</>`.
 struct BackgroundWorkGlyph: View {
