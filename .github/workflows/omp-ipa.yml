@@ -94,6 +94,23 @@ jobs:
           echo "compilation cache: ${size} MB"
           if [ "$size" -gt 6144 ]; then rm -r ~/ohcode-cache/cas; fi
 
+      - name: Embed the App Group entitlement
+        run: |
+          cd "$RUNNER_TEMP"
+          app=OpenCode.xcarchive/Products/Applications/OpenCode.app
+          /usr/libexec/PlistBuddy \
+            -c "Add :com.apple.security.application-groups array" \
+            -c "Add :com.apple.security.application-groups:0 string group.ai.opencode.mobilecode" \
+            app-group.entitlements
+          codesign --force --deep --sign - "$app"
+          for ext in OpenCodeShare OpenCodeNotifications; do
+            codesign --force --sign - --entitlements app-group.entitlements "$app/PlugIns/$ext.appex"
+          done
+          codesign --force --sign - --entitlements app-group.entitlements "$app"
+          for bundle in "$app" "$app/PlugIns/OpenCodeShare.appex" "$app/PlugIns/OpenCodeNotifications.appex"; do
+            codesign -d --entitlements - --xml "$bundle" | grep -q "group.ai.opencode.mobilecode" || { echo "::error::$bundle lacks the App Group"; exit 1; }
+          done
+
       - name: Package IPA
         run: |
           cd "$RUNNER_TEMP"

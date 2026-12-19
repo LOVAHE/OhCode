@@ -245,7 +245,9 @@ private struct SystemPasteControl: UIViewRepresentable {
   /// About the menu's glass over the session, opaque as the control
   /// requires. Simulators under-render glass: judge the match on a phone.
   static let glass = UIColor { traits in
-    UIColor(white: traits.userInterfaceStyle == .dark ? 0.063 : 0.98, alpha: 1)
+    traits.userInterfaceStyle == .dark
+      ? UIColor(red: 0.227, green: 0.235, blue: 0.259, alpha: 1)
+      : UIColor(white: 0.98, alpha: 1)
   }
 
   func makeUIView(context: Context) -> PasteTarget {
