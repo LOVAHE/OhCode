@@ -51,6 +51,51 @@ enum BackgroundWorkSection: Equatable {
   case todo
 }
 
+struct TodoPillGlass: View {
+  let items: [TodoProgressItem]
+  let pill: CGRect
+  let trailingGap: CGFloat
+  let morphs: Bool
+  let namespace: Namespace.ID
+  let transcript: SessionScrollEdgeBridge?
+  let onTap: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reducedMotion
+
+  static let glassID = "todo-progress"
+
+  var body: some View {
+    let progress = TodoProgressSection.progress(items)
+    let settled = items.filter(\.isSettled).count
+    let height = max(0, pill.height - 2 * BackgroundWorkMotion.capsuleInset)
+    let shape = RoundedRectangle(cornerRadius: GlassGeometry.radius(BackgroundWorkMotion.panelRadius, height: height), style: .continuous)
+    let room = max(pill.width, pill.maxX)
+    Button(action: onTap) {
+      ComposerPillContent(title: progress, rolls: true) {
+        Image(systemName: "checklist")
+          .symbolEffect(.bounce, value: settled)
+      }
+      .frame(height: height)
+      .clipShape(shape)
+      .glassEffect(.regular.interactive(), in: shape)
+      .glassEffectID(Self.glassID, in: namespace)
+      .glassEffectTransition(reducedMotion || !morphs ? .materialize : .matchedGeometry)
+      .padding(.vertical, BackgroundWorkMotion.capsuleInset)
+      .openCodeTapTarget(accessibility: false)
+    }
+    .buttonStyle(.plain)
+    .openCodeAccessibilityTarget()
+    .modifier(CapsuleDragsTranscript(bridge: transcript))
+    .accessibilityIdentifier("todo-progress")
+    .accessibilityLabel("Todo")
+    .accessibilityValue("\(settled) of \(items.count) done")
+    .accessibilityHint("Shows every task")
+    .animation(reducedMotion ? BackgroundWorkMotion.fade : BackgroundWorkMotion.resize, value: progress)
+    .frame(width: room, height: pill.height, alignment: .trailing)
+    .position(x: room / 2, y: pill.midY)
+    .animation(Motion.layout.animation(reduceMotion: reducedMotion), value: trailingGap)
+  }
+}
+
 struct TodoProgressSection: View {
   let items: [TodoProgressItem]
 
@@ -66,26 +111,20 @@ struct TodoProgressSection: View {
     return result
   }
 
-  static func title(_ items: [TodoProgressItem]) -> String {
-    "Todo \(items.filter(\.isSettled).count)/\(items.count)"
+  static func progress(_ items: [TodoProgressItem]) -> String {
+    "\(items.filter(\.isSettled).count)/\(items.count)"
   }
 
   static func estimatedHeight(_ items: [TodoProgressItem]) -> CGFloat {
     let phaseHeaders = phases(items).filter { !$0.name.isEmpty }.count
-    return CGFloat(items.count) * 48 + CGFloat(phaseHeaders) * 26
+    return CGFloat(items.count) * 48 + CGFloat(phaseHeaders) * BackgroundWorkSectionHeader.height
   }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       ForEach(Array(Self.phases(items).enumerated()), id: \.offset) { _, phase in
         if !phase.name.isEmpty {
-          Text(phase.name)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(.tertiary)
-            .padding(.horizontal, 20)
-            .padding(.top, 8)
-            .padding(.bottom, 2)
-            .accessibilityAddTraits(.isHeader)
+          BackgroundWorkSectionHeader(title: phase.name)
         }
         ForEach(phase.items) { item in
           BackgroundWorkRow(

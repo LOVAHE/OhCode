@@ -466,30 +466,12 @@ extension SessionView {
   }
 
   var todoActivity: some View {
-    let items = store.todoProgress
-    let settled = items.filter(\.isSettled).count
-    return Button {
-      backgroundWorkSection = .todo
-      showsBackgroundWork = true
-    } label: {
-      ComposerPillLabel(title: todoPillTitle, rolls: true) {
-        Image(systemName: "checklist")
-          .symbolEffect(.bounce, value: settled)
-      }
-    }
-    .buttonStyle(.plain)
-    .passesDragsToTranscript(scrollEdgeBridge)
-    .animation(reducedMotion ? BackgroundWorkMotion.fade : BackgroundWorkMotion.resize, value: todoPillTitle)
-    .coveredByBackgroundWork()
-    .todoPillAnchor()
-    .accessibilityIdentifier("todo-progress")
-    .accessibilityLabel("Todo")
-    .accessibilityValue("\(settled) of \(items.count) done")
-    .accessibilityHint("Shows every task")
-    .transition(.asymmetric(
-      insertion: .scale(scale: 0.92).combined(with: .opacity),
-      removal: .scale(scale: 0.92).combined(with: .opacity)
-    ))
+    ComposerPillLabel(title: todoPillTitle, rolls: true) { Image(systemName: "checklist") }
+      .environment(\.isRollingNumberSizingOnly, true)
+      .hidden()
+      .accessibilityHidden(true)
+      .todoPillAnchor()
+      .transition(.identity)
   }
 
   var queuedMessagesSheet: some View {
