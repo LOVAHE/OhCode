@@ -530,10 +530,11 @@ struct AgentRevealAndOrbModelTests {
     let keys = (0..<128).map { "ses_motion_\($0)" }
     let motions = keys.map(AgentActivityIdentity.motion(for:))
     #expect(motions == keys.map(AgentActivityIdentity.motion(for:)))
+    #expect(AgentActivityIdentity.speeds == 0.375...0.675, "Half the Working line's clock, spread as before")
     #expect(motions.allSatisfy { AgentActivityIdentity.speeds.contains($0.speed) })
     let clockwise = motions.filter(\.clockwise).count
     #expect(clockwise > 32 && clockwise < 96, "About half turn each way")
-    #expect((motions.map(\.speed).max() ?? 0) - (motions.map(\.speed).min() ?? 0) > 0.4)
+    #expect((motions.map(\.speed).max() ?? 0) / (motions.map(\.speed).min() ?? 1) > 1.5)
     let headings = motions.compactMap(\.heading)
     #expect(headings.count == keys.count && headings.allSatisfy { $0 >= 0 && $0 < Gyro.TAU })
     #expect(Set(headings.map { Int($0 / (Gyro.TAU / 8)) }).count == 8, "Headings spread all the way round")
@@ -553,7 +554,7 @@ struct AgentRevealAndOrbModelTests {
         model.advance(to: 100 + Double(frame) / 60, source: source, lab: nil, reduceMotion: reduceMotion).field?.dots.map(\.light) ?? []
       }
     }
-    let index = motions.firstIndex { $0.clockwise && abs($0.speed - 1) > 0.1 && abs(sin($0.heading ?? 0)) > 0.5 } ?? 0
+    let index = motions.firstIndex { $0.clockwise && abs(sin($0.heading ?? 0)) > 0.5 } ?? 0
     let agent = SubagentActivity(sessionID: keys[index], phase: .running)
     var plain = agent
     plain.showsIdentity = false

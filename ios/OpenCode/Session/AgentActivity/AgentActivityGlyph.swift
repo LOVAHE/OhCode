@@ -85,6 +85,13 @@ extension AgentActivitySource {
     return WorkingActivity.finaleRate
   }
 
+  fileprivate var pace: Double {
+    switch self {
+    case .summary, .todo: 0.5
+    case .running, .session, .subagent, .lab: 1
+    }
+  }
+
   fileprivate var animationKey: String? {
     switch self {
     case let .subagent(agent): agent.sessionID.map { "subagent|" + $0 }
@@ -261,7 +268,7 @@ final class AgentActivityGlyphModel {
       self.failing = failing
       let still = reduceMotion || motion == nil
       let immediate = fresh || reduceMotion
-      speed.to(still ? 1 : motion?.speed ?? 1, immediate: immediate)
+      speed.to(reduceMotion ? 1 : motion?.speed ?? source.pace, immediate: immediate)
       mirror.to(still ? 0 : motion?.clockwise == true ? 1 : 0, immediate: immediate)
       if let course {
         if fresh { rotation.set(course) }

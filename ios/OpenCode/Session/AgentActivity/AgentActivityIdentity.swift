@@ -39,7 +39,7 @@ nonisolated struct AgentActivityIdentity: Equatable, Sendable {
     var clockwise: Bool
   }
 
-  static let speeds = 0.75...1.35
+  static let speeds = 0.375...0.675
 
   static func motion(for key: String) -> Motion {
     let bits = spread(hash(key) ^ 0x2545_F491)
