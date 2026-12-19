@@ -3,9 +3,9 @@ import Foundation
 nonisolated struct AgentActivityIdentity: Equatable, Sendable {
   typealias RGB = AgentActivityOrb.RGB
 
-  static let hueBands: [ClosedRange<Double>] = [172...200, 236...325]
-  static let darkChroma = (base: 0.38, core: 0.16)
-  static let lightChroma = (base: 0.45, core: 0.22)
+  static let hueBands: [ClosedRange<Double>] = [56...100, 172...188, 244...330]
+  static let darkTone = (base: (saturation: 0.62, value: 1.0), core: (saturation: 0.28, value: 1.0))
+  static let lightTone = (base: (saturation: 0.85, value: 0.88), core: (saturation: 0.95, value: 0.66))
 
   var hue: Double
 
@@ -41,20 +41,16 @@ nonisolated struct AgentActivityIdentity: Equatable, Sendable {
   }
 
   func pair(dark: Bool) -> (base: RGB, core: RGB) {
-    let palette = dark ? AgentActivityOrb.dark : AgentActivityOrb.light
-    let chroma = dark ? Self.darkChroma : Self.lightChroma
+    let tone = dark ? Self.darkTone : Self.lightTone
     return (
-      Self.tint(hue, luma: Self.luma(palette.base), chroma: chroma.base),
-      Self.tint(hue, luma: Self.luma(palette.core), chroma: chroma.core)
+      Self.color(hue, saturation: tone.base.saturation, value: tone.base.value),
+      Self.color(hue, saturation: tone.core.saturation, value: tone.core.value)
     )
   }
 
-  static func luma(_ c: RGB) -> Double { c.x * 0.299 + c.y * 0.587 + c.z * 0.114 }
-
-  static func tint(_ hue: Double, luma target: Double, chroma: Double) -> RGB {
+  static func color(_ hue: Double, saturation: Double, value: Double) -> RGB {
     let full = Self.pure(hue)
-    let color = RGB(repeating: target) + (full - RGB(repeating: luma(full))) * chroma
-    return color.clamped(lowerBound: .zero, upperBound: RGB(1, 1, 1))
+    return (RGB(repeating: 1) + (full - RGB(repeating: 1)) * saturation) * value
   }
 
   static func pure(_ hue: Double) -> RGB {
