@@ -193,11 +193,11 @@ private final class PassthroughFlashWindow: UIWindow {
 @MainActor
 final class ShutterSystemSound {
   /// Plays alone at the system volume.
-  static let peak: Float = 0.4
-  static let sampleRate: Double = 24_000
-  static let length = 0.14
+  nonisolated static let peak: Float = 0.4
+  nonisolated static let sampleRate: Double = 24_000
+  nonisolated static let length = 0.14
   /// Each click's start (s) and relative strength.
-  static let clicks: [(at: Double, gain: Float)] = [(0.004, 1), (0.068, 0.7)]
+  nonisolated static let clicks: [(at: Double, gain: Float)] = [(0.004, 1), (0.068, 0.7)]
 
   private var soundID: SystemSoundID?
 

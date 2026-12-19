@@ -142,11 +142,9 @@ extra attempts; the identity is observational only (network-resilience.md).
     `OrbClearanceGeometry`, read only by the `OrbClearancePadding` and `OrbClearanceLift`
     leaves (and only during a call), never by `SessionView`, so the composer riding the
     keyboard doesn't redraw the screen.
-  - The + menu's Paste row follows `AttachmentMenuPress.pasteboardHasImages`, read as +
-    is touched or the menu opens and as the pasteboard changes or the app comes back
-    (`PasteboardClient.imageAvailability`), never while the session draws; the Camera row
-    asks once per launch (`AttachmentMenuItem.cameraAvailable`). The session screen's
-    Tunables register in a leaf (`SessionTunablesRegistration`), not on every body.
+  - The + menu checks camera availability once per launch (`AttachmentMenuItem.cameraAvailable`).
+    The session screen's Tunables register in a leaf (`SessionTunablesRegistration`), not on
+    every body.
 - Focusing or unfocusing—whether by tapping the field, swiping up on the unfocused composer
   (`ComposerSwipeDown.shouldFocusKeyboard`, `ComposerTunables.swipeUpDistance`/`swipeUpVelocity` →
   `SessionFeature.Action.composerSwipedUp`, which plays `.tap` and bumps `composerFocusRequest`), or
@@ -300,11 +298,9 @@ extra attempts; the identity is observational only (network-resilience.md).
 - + opens the Plus Menu below (OC-354; the older menu above the composer is gone). The
   + turns 45° into a × labelled Close. Nothing covers the composer, so the × stays
   reachable.
-- Rows: Camera, Photos, Files (when the server takes uploads), Location (one at a time),
-  Paste (when the pasteboard has an image). Tap opens; touch-and-hold (`composer.plusMenu.holdDuration`,
-  or move) opens under the finger, slide highlights, release chooses. Releasing away
-  leaves it open; back on the × closes. Paste takes taps only.
-- **Paste** is a regular menu row (`Button`) that triggers `.paste` via `onChoose`.
+- Rows: Camera, Photos, Files (when the server takes uploads), and Location (one at a time).
+  Tap opens; touch-and-hold (`composer.plusMenu.holdDuration`, or move) opens under the
+  finger, slide highlights, release chooses. Releasing away leaves it open; back on the × closes.
 - Haptics (`AttachmentMenuPress`): `.tap` on open, `.selection` per row reached, `.tap`
   on release-choose, nothing on close.
 - The + and a held mic are `excludedFromDrawerPan(isEnabled:)`, so a sideways drag
