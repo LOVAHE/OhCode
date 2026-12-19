@@ -8,7 +8,7 @@ struct PairingLinkNameTests {
   func theQRPayloadAndDeepLinkCarryAName() throws {
     let qr = try #require(OpenCodePairingLink.decode(#"{"code":"abc","urls":["https://box.example"],"name":" Anomaly Box "}"#))
     #expect(qr.name == "Anomaly Box")
-    let deepLink = try #require(OpenCodePairingLink.decode("opencode-ios://pair?code=abc&url=https://box.example&name=Anomaly%20Box"))
+    let deepLink = try #require(OpenCodePairingLink.decode("ohcode://pair?code=abc&url=https://box.example&name=Anomaly%20Box"))
     #expect(deepLink == qr)
     #expect(qr.normalizedForRedemption.server.name == "Anomaly Box")
     // Sharing keeps it.
@@ -18,18 +18,18 @@ struct PairingLinkNameTests {
   @Test(arguments: [
     #"{"code":"abc","urls":["https://box.example"]}"#,
     #"{"code":"abc","urls":["https://box.example"],"name":"  "}"#,
-    "opencode-ios://pair?code=abc&url=https://box.example",
-    "opencode-ios://pair?code=abc&url=https://box.example&name=",
+    "ohcode://pair?code=abc&url=https://box.example",
+    "ohcode://pair?code=abc&url=https://box.example&name=",
   ])
   func withoutANameNothingChanges(text: String) throws {
     let link = try #require(OpenCodePairingLink.decode(text))
     #expect(link == OpenCodePairingLink(origin: "https://box.example", code: "abc"))
-    #expect(link.deepLinkURL?.absoluteString == "opencode-ios://pair?code=abc&url=https://box.example")
+    #expect(link.deepLinkURL?.absoluteString == "ohcode://pair?code=abc&url=https://box.example")
   }
 
   @Test(arguments: [
-    "opencode-ios://pair?code=abc&url=https://box.example&name=A&name=B",
-    "opencode-ios://pair?code=abc&url=https://box.example&name=A&label=B",
+    "ohcode://pair?code=abc&url=https://box.example&name=A&name=B",
+    "ohcode://pair?code=abc&url=https://box.example&name=A&label=B",
   ])
   func otherAndRepeatedParametersAreStillRejected(text: String) {
     #expect(OpenCodePairingLink.decode(text) == nil)
@@ -43,7 +43,7 @@ struct PairingLinkNameTests {
     }
     defer { fixture.close() }
 
-    let link = try #require(OpenCodePairingLink.decode("opencode-ios://pair?code=abc&url=\(fixture.server.url)&name=Anomaly%20Box"))
+    let link = try #require(OpenCodePairingLink.decode("ohcode://pair?code=abc&url=\(fixture.server.url)&name=Anomaly%20Box"))
     let paired = try await OpenCodeClient.liveValue.redeemPairing(link)
     #expect(paired.name == "Anomaly Box")
     #expect(paired.keepingLocalSettings(of: []).name == "Anomaly Box")

@@ -1,10 +1,8 @@
 import CoreGraphics
 import Foundation
 
-// Compiled into both OpenCode and OpenCodeShare (no TCA, Dependencies or
-// Tunables): the held mic's lock/cancel tracking and the geometry the
-// dictation bar and its hold layer draw from, so the share sheet's mic moves
-// exactly like the composer's.
+// The held mic's lock/cancel tracking and the geometry the dictation bar
+// and its hold layer draw from.
 
 /// What a held mic's slide has armed: up locks hands-free, left cancels.
 enum DictationArm: Equatable, Sendable { case lock, cancel }
@@ -115,7 +113,7 @@ struct DictationDrag: Equatable {
 }
 
 /// Where the held mic's circle, lock target and scope sit, for the
-/// composer's dictation bar (`DictationBarPose`) and the share sheet's.
+/// composer's dictation bar (`DictationBarPose`).
 enum DictationHoldGeometry {
   /// The circle under a sustained hold.
   static let holdDiameter: CGFloat = 68

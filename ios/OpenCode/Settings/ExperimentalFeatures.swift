@@ -25,7 +25,7 @@ nonisolated enum ExperimentalGroup: String, CaseIterable, Identifiable, Sendable
 nonisolated extension ExperimentalFeature {
   /// Switches of removed experiments (Session Switcher, Title Is the Switch,
   /// Floating Call, Call Tray, the Model Picker menu and the switches before
-  /// it, Welcome Preview) and of ones now always on (Composer Autocomplete,
+  /// it, Welcome Preview, Share Sheet Dictation) and of ones now always on (Composer Autocomplete,
   /// Server Flow, New Plus Menu, Project Icons, Image Link Previews, Living
   /// Orb, New Messages Divider, Open Links from Calls, Audio in Calls, Server
   /// Details, Server Voice, One Picker), with the call-style migration's
@@ -41,7 +41,7 @@ nonisolated extension ExperimentalFeature {
   ] + [
     "image-link-previews", "living-orb", "new-messages-divider",
     "open-links-from-calls", "audio-in-calls", "server-details", "server-voice",
-    "one-picker",
+    "one-picker", "share-sheet-dictation",
   ].flatMap {
     ["experimental-\($0)", "experimental-all-skip-\($0)", "experimental-all-saved-\($0)"]
   }

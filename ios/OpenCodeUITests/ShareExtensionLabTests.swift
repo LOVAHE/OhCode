@@ -1,7 +1,8 @@
 import XCTest
 
 /// Lab-only: publishes share targets from the app, shares the newest Photos
-/// screenshot through the OpenCode share extension, then returns to the app.
+/// screenshot through the OpenCode share extension, which opens the app with
+/// it in the New Session composer, then opens Send to.
 /// Needs `scripts/session-lab.py serve`, a screenshot added with
 /// `simctl addmedia`, and an ad-hoc signed build so the App Group entitlement
 /// is present. See README.md.
@@ -16,7 +17,7 @@ final class ShareExtensionLabTests: XCTestCase {
     try? data.write(to: URL(fileURLWithPath: "\(output)/\(style)-\(name).png"))
   }
 
-  func testShareScreenshotIntoSessionComposer() throws {
+  func testShareScreenshotIntoNewSessionComposer() throws {
     guard let serverURL = environment["SHARE_LAB_SERVER_URL"] else {
       throw XCTSkip("Set SHARE_LAB_SERVER_URL to a running session lab")
     }
@@ -48,24 +49,16 @@ final class ShareExtensionLabTests: XCTestCase {
     XCTAssertTrue(openCode.waitForExistence(timeout: 8))
     openCode.tap()
 
-    let row = photos.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Session rendering lab'")).firstMatch
-    XCTAssertTrue(row.waitForExistence(timeout: 8))
     sleep(1)
     capture("01-extension")
-    row.tap()
-    let message = photos.textFields["Add a message"].exists ? photos.textFields["Add a message"] : photos.textViews["Add a message"]
-    XCTAssertTrue(message.waitForExistence(timeout: 5))
-    message.tap()
-    message.typeText("Why is the dock clipped here?")
-    capture("02-extension-filled")
-    photos.buttons["Add"].tap()
-    sleep(2)
 
-    app.activate()
-    sleep(4)
-    capture("03-app-composer")
-    XCTAssertTrue(app.descendants(matching: .any)
-      .matching(NSPredicate(format: "value CONTAINS 'Why is the dock clipped here?' OR label CONTAINS 'Why is the dock clipped here?'"))
-      .firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "OpenCode opens on the share")
+    sleep(2)
+    capture("02-app-composer")
+    XCTAssertTrue(app.buttons["send-to"].waitForExistence(timeout: 5))
+    app.buttons["send-to"].tapDrawn()
+    XCTAssertTrue(app.descendants(matching: .any)["send-to-sheet"].waitForExistence(timeout: 5))
+    sleep(1)
+    capture("03-send-to")
   }
 }

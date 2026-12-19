@@ -515,7 +515,7 @@ final class ReportProblemLabTests: SessionLabUITestCase {
 
   func testTeamFeedbackInviteTutorialAndDeveloperSettings() async throws {
     continueAfterFailure = false
-    let inviteURL = "opencode://team/join?member=alex&name=Alex&t=pbcap_testtoken123456"
+    let inviteURL = "ohcode://team/join?member=alex&name=Alex&t=pbcap_testtoken123456"
 
     // 1. Not Now leaves Developer Mode and enrollment untouched.
     app.terminate()

@@ -456,6 +456,18 @@ extension SessionView {
     ))
   }
 
+  var sendToActivity: some View {
+    Button { store.send(.sendToTapped) } label: {
+      ComposerPillLabel(title: "Send to") { Image(systemName: "arrowshape.turn.up.right") }
+    }
+    .buttonStyle(.plain)
+    .passesDragsToTranscript(scrollEdgeBridge)
+    .accessibilityLabel("Send to")
+    .accessibilityHint("Moves what you shared to another session")
+    .accessibilityIdentifier("send-to")
+    .motionMicroTransition()
+  }
+
   var todoActivity: some View {
     BackgroundWorkCapsuleSpace(content: .todoProgress(store.todoProgress))
       .backgroundActivityAnchor(.todo)

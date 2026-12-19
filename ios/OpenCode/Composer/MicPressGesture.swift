@@ -2,9 +2,6 @@ import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-// Compiled into both OpenCode and OpenCodeShare (no TCA or Dependencies):
-// the composer's mic and the share sheet's are the same press.
-
 /// Recognizes on touch-down: `.began` comes from `touchesBegan` itself,
 /// with the touch's own timestamp, then `.changed` per move and `.ended` or
 /// `.cancelled` once. Only the first finger counts; another one is ignored.

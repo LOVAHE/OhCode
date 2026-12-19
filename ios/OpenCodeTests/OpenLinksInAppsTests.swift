@@ -33,7 +33,7 @@ struct LinkMenuTests {
 
     // Pairing URLs never offer Safari or the in-app browser, and copy/share the custom-scheme deep link.
     let pairingURL = URL(string: "https://mini-trial.taila8e7c7.ts.net:4196/auth/connect/Ab3_x-9Q")!
-    let expectedShareURL = URL(string: "opencode-ios://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196")!
+    let expectedShareURL = URL(string: "ohcode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196")!
     let browserOn = ExperimentalFeatures.enabling([.inAppBrowser])
     #expect(LinkMenuAction.offers(pairingURL))
     #expect(LinkMenuAction.offers(expectedShareURL))
@@ -52,7 +52,7 @@ struct LinkMenuTests {
     #expect(opened.value == [url], "Open in Safari must not open a single-use pairing URL")
     #expect(
       copied.value == [url, expectedShareURL, expectedShareURL],
-      "Copy Link in transcript or in-app browser copies the non-fetching opencode-ios://pair link"
+      "Copy Link in transcript or in-app browser copies the non-fetching ohcode://pair link"
     )
 
     // In-app browser contextMenuConfigurationForElement:
@@ -60,7 +60,7 @@ struct LinkMenuTests {
     let ordinaryConfig = LinkMenuConfiguration.pairing(for: url) { _, _ in }
     #expect(ordinaryConfig == nil)
 
-    // - Valid pairing endpoints suppress WebKit's live web preview and offer only Copy/Share on the opencode-ios://pair URL.
+    // - Valid pairing endpoints suppress WebKit's live web preview and offer only Copy/Share on the ohcode://pair URL.
     var browserMenuEvents: [(LinkMenuAction, URL)] = []
     let pairingConfig = LinkMenuConfiguration.pairing(for: pairingURL) { action, target in
       browserMenuEvents.append((action, target))

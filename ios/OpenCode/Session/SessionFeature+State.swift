@@ -575,6 +575,10 @@ extension SessionFeature.State {
       draftShape.hasText || composerAttachments.hasContent
     }
 
+    var offersSendTo: Bool {
+      isDraft && holdsSharedItems && hasPromptContent && parkedComposer == nil && !hasLiveDictation
+    }
+
     /// The composer's text, inline media, and files, saved while elsewhere.
     var draftState: DraftState {
       get {

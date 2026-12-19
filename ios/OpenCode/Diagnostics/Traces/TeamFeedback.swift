@@ -4,8 +4,8 @@ import Foundation
 import ScrawlKit
 import Synchronization
 
-/// A per-person `opencode://team/join?member=<id>&t=<token>[&name=<Name>&url=<base>]`
-/// enrollment link (also accepts `opencode-ios://`).
+/// A per-person `ohcode://team/join?member=<id>&t=<token>[&name=<Name>&url=<base>]`
+/// enrollment link.
 nonisolated struct TeamFeedbackInvite: Equatable, Sendable {
   static let defaultIngestURL = URL(string: "https://problems.kitlangton.com/api/scrawl/opencode-ios")!
   static let allowedIngestHosts: Set<String> = [
@@ -62,7 +62,7 @@ nonisolated struct TeamFeedbackInvite: Equatable, Sendable {
   init?(url: URL) {
     guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
           let scheme = components.scheme?.lowercased(),
-          scheme == "opencode" || scheme == "opencode-ios",
+          scheme == "ohcode",
           let host = components.host?.lowercased(),
           host == "team" || host == "team-feedback"
     else { return nil }

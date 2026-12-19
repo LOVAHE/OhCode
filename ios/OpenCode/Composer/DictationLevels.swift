@@ -2,9 +2,6 @@ import AVFAudio
 import Foundation
 import Synchronization
 
-// Compiled into both OpenCode and OpenCodeShare: the meter `DotScopeView`'s
-// dictation mode and the hold circle follow.
-
 /// The microphone's live level while dictating, for the recording button's
 /// halo. Kept outside TCA, like `VoiceAudioLevels`, so per-buffer updates
 /// never become store actions.

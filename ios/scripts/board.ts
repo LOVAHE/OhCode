@@ -131,7 +131,7 @@ if (command === 'scrawl-link' || command === 'team-link') {
     const personName = flag('name') ?? minted.personName ?? `${person.charAt(0).toUpperCase()}${person.slice(1)}`
     const teamJoin =
       targetProject === 'opencode-ios'
-        ? `opencode://team/join?${new URLSearchParams({ member: minted.record.person, name: personName, url: minted.base, t: minted.token }).toString()}`
+        ? `ohcode://team/join?${new URLSearchParams({ member: minted.record.person, name: personName, url: minted.base, t: minted.token }).toString()}`
         : undefined
     console.log(minted.joinLink ?? teamJoin ?? minted.link ?? `${minted.base} with token ${minted.token}`)
     console.error(`${minted.record.id}: ${minted.record.person} on ${minted.record.project}${minted.record.forward ? '' : ', not forwarded'}`)

@@ -172,7 +172,7 @@ struct OpenCodeApp: App {
       }
       .labResettableWindow()
 #if !APP_STORE
-      // Inert until paired; also handles its own `opencode-ios://scrawl?…` setup links.
+      // Inert until paired; also handles its own `ohcode://scrawl?…` setup links.
       .scrawl()
       .scrawlAppContext()
 #endif

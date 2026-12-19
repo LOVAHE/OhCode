@@ -14,7 +14,7 @@ Spec: [docs/architecture.md](../../docs/architecture.md).
 ## Canonical primitives (reuse, don't duplicate)
 
 - Launch arguments and lab overrides (`-lab-*`, `OPENCODE_LAB_*`) are parsed once at launch and injected via dependencies or `@Shared` keys, never re-parsed across views.
-- Deep links (`opencode://`, `opencode-ios://`, universal links) and `SystemAction` handoffs route through `AppFeature` → `HomeFeature`, using `ShareConversation` (`System/Share/`) and `NotificationDestination` (`System/Notifications/`).
+- Deep links (`ohcode://`, universal links) and `SystemAction` handoffs route through `AppFeature` → `HomeFeature`, using `ShareConversation` (`System/Share/`) and `NotificationDestination` (`System/Notifications/`).
 
 ## Invariants & traps
 

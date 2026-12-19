@@ -69,7 +69,6 @@ struct HomeSettingsFeature {
   @Dependency(\.diagnostics) var diagnostics
   @Dependency(\.haptics) var haptics
   @Dependency(\.soundEffects) var soundEffects
-  @Dependency(\.shareInbox) var shareInbox
 
   @discardableResult
   private func setShared<Key: SharedKey>(_ key: Key.Default, to next: Key.Value) -> Bool
@@ -86,9 +85,6 @@ struct HomeSettingsFeature {
     switch feature {
     case .soundEffects:
       if ExperimentalFeature.soundEffects.isActive(on) { soundEffects.prepare() }
-      return .none
-    case .shareSheetDictation:
-      shareInbox.syncDictation(ExperimentalFeature.shareSheetDictation.isActive(on))
       return .none
     default:
       return .none

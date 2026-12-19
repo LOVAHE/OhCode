@@ -173,6 +173,8 @@ extension HomeFeature {
     Scope(\.traces, action: \.traces) { tracesFeature }
 #endif
     Scope(\.feedback, action: \.feedback) { FeedbackFeature() }
+    EmptyReducer()
+      .ifLet(\.$sendTo, action: \.sendTo) { SendToFeature() }
     Scope(\.whatsNew, action: \.whatsNew) {
       whatsNewFeature
     }

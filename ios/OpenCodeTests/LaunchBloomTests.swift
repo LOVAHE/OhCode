@@ -164,7 +164,7 @@ struct LaunchBloomTests {
       #expect(shared.isRunning)
     }
     arm()
-    store.send(.pairingURLOpened(try #require(URL(string: "opencode://pair?url=https%3A%2F%2Fbox.example.com&code=ocp_test"))))
+    store.send(.pairingURLOpened(try #require(URL(string: "ohcode://pair?url=https%3A%2F%2Fbox.example.com&code=ocp_test"))))
     #expect(!shared.isRunning)
     if let pending = store.pendingPairing { store.send(.pairingCancelled(id: pending.id)) }
     arm()

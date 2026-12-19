@@ -612,12 +612,12 @@ struct AppFeatureTests {
   @Test
   func customSchemePairingDeepLinksDecodeEveryReachableAddress() throws {
     let single = OpenCodePairingLink.decode(
-      "opencode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196"
+      "ohcode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196"
     )
     #expect(single == .init(origin: "https://mini-trial.taila8e7c7.ts.net:4196", code: "Ab3_x-9Q"))
 
     let multiple = OpenCodePairingLink.decode(
-      "opencode-ios://pair?code=Ab3_x-9Q&url=http://192.168.1.10:4196&url=https://mini-trial.taila8e7c7.ts.net:4196/"
+      "ohcode://pair?code=Ab3_x-9Q&url=http://192.168.1.10:4196&url=https://mini-trial.taila8e7c7.ts.net:4196/"
     )
     #expect(multiple == .init(
       origin: "http://192.168.1.10:4196",
@@ -626,26 +626,26 @@ struct AppFeatureTests {
     ))
 
     let pathForm = OpenCodePairingLink.decode(
-      "opencode-ios://connect/Ab3_x-9Q?urls=%5B%22https%3A%2F%2Fmini-trial.taila8e7c7.ts.net%3A4196%22%5D"
+      "ohcode://connect/Ab3_x-9Q?urls=%5B%22https%3A%2F%2Fmini-trial.taila8e7c7.ts.net%3A4196%22%5D"
     )
     #expect(pathForm == .init(origin: "https://mini-trial.taila8e7c7.ts.net:4196", code: "Ab3_x-9Q"))
 
     let roundTrip = try #require(multiple?.deepLinkURL)
-    #expect(roundTrip.scheme == "opencode-ios")
+    #expect(roundTrip.scheme == "ohcode")
     #expect(OpenCodePairingLink.decode(roundTrip.absoluteString) == multiple)
     #expect(OpenCodePairingLink.shouldHandleOpenURL(roundTrip))
   }
 
   @Test(arguments: [
-    "opencode-ios://connect?url=https://mini-trial.taila8e7c7.ts.net:4196&username=opencode&password=synthetic-pw",
-    "opencode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196&password=synthetic-pw",
-    "opencode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196&token=synthetic-token",
-    "opencode://user:pass@pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196",
-    "opencode://pair:4196?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196",
-    "opencode://pair/other?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196",
-    "opencode://pair?code=Ab3_x-9Q&url=ftp://mini-trial.taila8e7c7.ts.net:4196",
-    "opencode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196#frag",
-    "opencode://pair?code=Ab3_x-9Q",
+    "ohcode://connect?url=https://mini-trial.taila8e7c7.ts.net:4196&username=opencode&password=synthetic-pw",
+    "ohcode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196&password=synthetic-pw",
+    "ohcode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196&token=synthetic-token",
+    "ohcode://user:pass@pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196",
+    "ohcode://pair:4196?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196",
+    "ohcode://pair/other?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196",
+    "ohcode://pair?code=Ab3_x-9Q&url=ftp://mini-trial.taila8e7c7.ts.net:4196",
+    "ohcode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196#frag",
+    "ohcode://pair?code=Ab3_x-9Q",
     "https://opencode.abc123.opentunnel.xyz/auth/connect/Ab3_x-9Q#frag",
     "https://opencode.abc123.opentunnel.xyz/auth/connect/Ab3_x-9Q?extra=1",
     "https://opencode.abc123.opentunnel.xyz/auth/connect/bad!code",
@@ -661,7 +661,7 @@ struct AppFeatureTests {
 
   @Test
   func credentialBearingPairingDeepLinkFailsInPairPhaseWithoutProbingOrSaving() async {
-    let badLink = "opencode-ios://connect?url=https://mini-trial.taila8e7c7.ts.net:4196&username=opencode&password=synthetic-pw"
+    let badLink = "ohcode://connect?url=https://mini-trial.taila8e7c7.ts.net:4196&username=opencode&password=synthetic-pw"
     #expect(OpenCodePairingLink.shouldHandleOpenURL(URL(string: badLink)!))
 
     let store = TestStore(initialState: AppFeature.State()) { AppFeature() }
@@ -694,7 +694,7 @@ struct AppFeatureTests {
     defer { fixture.close() }
 
     let link = try #require(
-      OpenCodePairingLink.decode("opencode://pair?code=synth_code_1&url=\(fixture.server.url)")
+      OpenCodePairingLink.decode("ohcode://pair?code=synth_code_1&url=\(fixture.server.url)")
     )
     // First redemption consumes the single-use code.
     let firstServer = try await OpenCodeClient.liveValue.redeemPairing(link)
@@ -733,7 +733,7 @@ struct AppFeatureTests {
     defer { redirectSource.close() }
 
     let link = try #require(
-      OpenCodePairingLink.decode("opencode-ios://pair?code=synth_redirect&url=\(redirectSource.server.url)")
+      OpenCodePairingLink.decode("ohcode://pair?code=synth_redirect&url=\(redirectSource.server.url)")
     )
     let error = await #expect(throws: OpenCodeClientError.self) {
       try await OpenCodeClient.liveValue.redeemPairing(link)
@@ -772,10 +772,10 @@ struct AppFeatureTests {
     let httpsWithFragment = try #require(URL(string: "https://opencode.abc123.opentunnel.xyz/auth/connect/Ab3_x-9Q#frag"))
     let httpsWithQuery = try #require(URL(string: "https://opencode.abc123.opentunnel.xyz/auth/connect/Ab3_x-9Q?utm_source=x"))
     let tailnetPairing = try #require(URL(string: "https://mini-trial.taila8e7c7.ts.net:4196/auth/connect/Ab3_x-9Q"))
-    let deepLinkPairing = try #require(URL(string: "opencode-ios://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196"))
+    let deepLinkPairing = try #require(URL(string: "ohcode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196"))
     let competingPairing = try #require(URL(string: "https://intruder.example.com:4096/auth/connect/Other_99"))
     let multiOriginPairing = try #require(
-      URL(string: "opencode-ios://pair?code=Multi_12&url=http://127.0.0.1:4096&url=http://100.64.0.3:4096&url=http://192.168.1.10:4096")
+      URL(string: "ohcode://pair?code=Multi_12&url=http://127.0.0.1:4096&url=http://100.64.0.3:4096&url=http://192.168.1.10:4096")
     )
 
     for url in [httpsPairing, httpsWithFragment, httpsWithQuery, tailnetPairing, deepLinkPairing, multiOriginPairing] {
@@ -997,7 +997,7 @@ struct AppFeatureTests {
 
     // 1. Active voice call and dictation on Home are untouched by invalid or loopback unsolicited pairing links.
     let malformedLinks = [
-      "opencode-ios://connect?url=https://mini-trial.taila8e7c7.ts.net:4196&username=opencode&password=synthetic-pw",
+      "ohcode://connect?url=https://mini-trial.taila8e7c7.ts.net:4196&username=opencode&password=synthetic-pw",
       "https://opencode.abc123.opentunnel.xyz/auth/connect/Ab3_x-9Q?extra=1#frag",
       "http://127.0.0.1:4096/auth/connect/Ab3_x-9Q",
     ]

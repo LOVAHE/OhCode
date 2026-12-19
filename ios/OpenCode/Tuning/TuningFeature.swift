@@ -175,7 +175,7 @@ struct TuningFeature {
     case highlightEnded
     case playgroundSelected(TuningPlayground?)
     case pasteLinkTapped
-    /// A pasted or opened `opencode://tune` link.
+    /// A pasted or opened `ohcode://tune` link.
     case linkReceived(String)
     case disconnectTapped
     case remote(RemoteEvent)
@@ -676,7 +676,7 @@ extension SharedKey where Self == AppStorageKey<Bool>.Default {
 }
 
 extension SharedKey where Self == AppStorageKey<String?> {
-  /// The last tune server's `opencode://tune` link; reconnects on launch.
+  /// The last tune server's `ohcode://tune` link; reconnects on launch.
   nonisolated static var tuningLink: Self {
     .appStorage("tuning-link")
   }

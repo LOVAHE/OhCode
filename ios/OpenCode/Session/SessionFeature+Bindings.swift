@@ -190,7 +190,7 @@ extension SessionFeature {
          .acceptedTranscriptUpdated, .eventStreamConnected, .contentBatch, .messageInvalidated,
          .externalRunStateChanged, .transcriptBrowsingChanged, .renderedWindowSettled, .newMessagesPassed, .newMessagesFit,
          .showEarlierTapped, .fillEarlierHistory, .earlierHistoryResponse,
-         .sendTapped, .sharedSendRequested, .queueTapped, .returnKeyTapped, .commandReturnTapped, .nonSendNewlineInserted, .dictation, .sceneActiveChanged,
+         .sendTapped, .sendToTapped, .sharedSendRequested, .queueTapped, .returnKeyTapped, .commandReturnTapped, .nonSendNewlineInserted, .dictation, .sceneActiveChanged,
          .sceneEnteredBackground, .pollingPauseChanged, .browser, .linkMenu, .linkTapped,
          .universalLinkResponse, .sessionLinksAppeared, .visibleScreenChanged, .deferredSendReady, .interruptTapped, .interruptAcknowledged,
          .interruptFailed, .interruptResumed, .runStateRead, .strandedSteerSendFailed, .sessionCreated,
@@ -293,6 +293,7 @@ extension SessionFeature {
   private func draftEdited(_ state: inout State) -> Effect<Action> {
     if !state.isOnlyReturn(state.draft) { state.applyBarEdit() }
     if state.dictationError != nil { state.dictationError = nil }
+    if state.holdsSharedItems, !state.hasPromptContent { state.holdsSharedItems = false }
     state.clearEditedUndoDraft()
     return .merge(
       stopDictation(&state),

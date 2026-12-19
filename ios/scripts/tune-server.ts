@@ -717,7 +717,7 @@ export function createTuneServer(options?: {
     const [first, ...rest] = hosts
     if (!first) return undefined
     const address = (host: string) => encodeURIComponent(`ws://${host}:${port}/phone`)
-    return `opencode://tune?u=${address(first)}${rest.map((h) => `&a=${address(h)}`).join('')}&c=${code}`
+    return `ohcode://tune?u=${address(first)}${rest.map((h) => `&a=${address(h)}`).join('')}&c=${code}`
   }
 
   let actualLoopbackPort = loopbackPort

@@ -23,7 +23,7 @@ final class DrawerStyleStillsTests: FixtureUITestCase {
     let server = try InProcessTuneSocketServer()
     defer { server.stop() }
     let port = try await server.start()
-    let link = "opencode://tune?u=ws://127.0.0.1:\(port)/phone&c=\(server.code)"
+    let link = "ohcode://tune?u=ws://127.0.0.1:\(port)/phone&c=\(server.code)"
     let names = ["today", "quiet-hierarchy", "compact", "airy", "editorial", "mail", "sidebar"]
     for style in ["dark", "light"] {
       appearance = style

@@ -1,18 +1,13 @@
 import Foundation
 import XCTest
 
-/// The share sheet's composer (OC-218), from Safari: share the lab's page to
-/// OpenCode, write a message, then Send it from the sheet or Continue in
-/// OpenCode. Needs the App Group, so a simulator build that keeps the
-/// entitlements (Xcode's default; not `CODE_SIGNING_ALLOWED=NO`).
-///
-/// `testShareSendsFromTheSheet` also runs unchanged under
-/// `scripts/lab-compare.sh`: on a build from before, the sheet's Add only
-/// leaves a draft for the next time the app opens.
+/// The share sheet (OC-218), from Safari: share the lab's page to OpenCode,
+/// which opens with it in the New Session composer, then Send to moves it
+/// into a session's draft. Needs the App Group, so a simulator build that
+/// keeps the entitlements (Xcode's default; not `CODE_SIGNING_ALLOWED=NO`).
 @MainActor
 final class ShareComposerUITests: SessionLabUITestCase {
   private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-  private let message = "Can we use this pattern here?"
 
   private func attach(_ name: String) {
     let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -75,78 +70,49 @@ final class ShareComposerUITests: SessionLabUITestCase {
     )).firstMatch
   }
 
-  private var messageField: XCUIElement {
-    for label in ["Message", "Add a message"] {
-      let view = safari.textViews[label]
-      if view.exists { return view }
-      let field = safari.textFields[label]
-      if field.exists { return field }
-    }
-    return safari.textFields["Message"]
-  }
+  private var composer: XCUIElement { app.textViews["Message"] }
 
-  /// Send from the sheet: the server takes it while the sheet waits, and the
-  /// app shows it sent. Before, the sheet's Add left an unsent draft.
-  func testShareSendsFromTheSheet() async throws {
-    try await shareArticleToOpenCode()
-    try await waitUntil(timeout: 10) { self.messageField.exists }
-    try await Task.sleep(for: .seconds(1))
-    attach("01-sheet")
-    let field = messageField
-    if !field.hasKeyboardFocus { field.tap() }
-    field.typeText(message)
-    attach("02-typed")
-    let send = safari.buttons["Send"].exists ? safari.buttons["Send"] : safari.buttons["Add"]
-    XCTAssertTrue(send.waitForExistence(timeout: 5))
-    send.tap()
-    try await waitUntil(timeout: 15) { !self.messageField.exists }
-    attach("03-closed")
-    if !LabCompare.isRecording {
-      // Sent by the sheet itself, before the app is opened again.
-      let state = try JSONSerialization.jsonObject(with: await fixture(path: "/lab/state")) as? [String: Any]
-      XCTAssertEqual((state?["promptPosts"] as? [Any])?.count, 1, "The sheet sent it")
-    }
-
-    app.activate()
-    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
-    try await Task.sleep(for: .seconds(3))
-    attach("04-app")
-    try await markSyncEnd()
-    if LabCompare.isRecording { return }
-    let state = try JSONSerialization.jsonObject(with: await fixture(path: "/lab/state")) as? [String: Any]
-    let posts = state?["promptPosts"] as? [[String: Any]] ?? []
-    XCTAssertEqual(posts.count, 1, "The sheet sent one message")
-    XCTAssertEqual(posts.first?["outcome"] as? String, "admitted")
-    XCTAssertTrue((posts.first?["text"] as? String)?.hasPrefix(message) == true)
-    XCTAssertTrue((posts.first?["text"] as? String)?.contains("/lab/page/article") == true, "The page's link goes with it")
-    // The lab answers at once, so the message may already be above the reply.
-    let bubble = app.descendants(matching: .any)
-      .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", message, message)).firstMatch
-    for _ in 0..<6 where !bubble.waitForExistence(timeout: 2) {
-      transcriptList.swipeDown(velocity: .slow)
-    }
-    XCTAssertTrue(bubble.exists, "The app shows it sent")
-  }
-
-  /// Continue in OpenCode: the app opens on the session with the message and
-  /// the link in its composer and the keyboard up; nothing is sent.
-  func testContinueOpensTheSessionWithTheDraft() async throws {
-    try await shareArticleToOpenCode()
-    try await waitUntil(timeout: 10) { self.messageField.exists }
-    messageField.typeText(message)
-    let continueButton = safari.buttons["Continue in OpenCode"]
-    XCTAssertTrue(continueButton.waitForExistence(timeout: 5))
-    attach("01-before-continue")
-    continueButton.tap()
-
+  private func waitForSharedDraft() async throws {
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "OpenCode opened")
-    let composer = app.textViews["Message"]
-    try await waitUntil(timeout: 10) { (composer.value as? String)?.hasPrefix(self.message) == true }
-    XCTAssertTrue((composer.value as? String)?.contains("/lab/page/article") == true)
-    try await waitUntil(timeout: 5) { composer.hasKeyboardFocus }
-    attach("02-app-draft")
+    try await waitUntil(timeout: 10) { (self.composer.value as? String)?.contains("/lab/page/article") == true }
+  }
+
+  /// Sharing opens the app straight away: the page's link waits in the New
+  /// Session composer with the keyboard up and Send to above it; nothing is sent.
+  func testShareOpensTheAppWithSendTo() async throws {
+    try await shareArticleToOpenCode()
+    try await waitForSharedDraft()
+    try await waitUntil(timeout: 5) { self.composer.hasKeyboardFocus }
+    let sendTo = app.buttons["send-to"]
+    XCTAssertTrue(sendTo.waitForExistence(timeout: 5), "Send to shows above the composer")
+    attach("01-new-session-draft")
     let state = try JSONSerialization.jsonObject(with: await fixture(path: "/lab/state")) as? [String: Any]
-    XCTAssertEqual((state?["promptPosts"] as? [Any])?.count ?? 0, 0, "Continue sends nothing")
+    XCTAssertEqual((state?["promptPosts"] as? [Any])?.count ?? 0, 0, "Sharing sends nothing")
+  }
+
+  /// Send to → a session: that session opens with the link joined to its own
+  /// draft and the keyboard up; the New Session draft is left empty.
+  func testSendToMovesTheShareIntoTheSessionsDraft() async throws {
+    try await shareArticleToOpenCode()
+    try await waitForSharedDraft()
+    let sendTo = app.buttons["send-to"]
+    XCTAssertTrue(sendTo.waitForExistence(timeout: 5))
+    tap(sendTo)
+    XCTAssertTrue(app.descendants(matching: .any)["send-to-sheet"].waitForExistence(timeout: 5), "The Send to sheet opens")
+    XCTAssertTrue(app.descendants(matching: .any)["send-to-preview"].exists, "It shows what will move")
+    attach("02-send-to-sheet")
+    let row = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "identifier BEGINSWITH 'send-to-row-'")).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 5), "Sessions are listed")
+    tap(row)
+    try await waitUntil(timeout: 10) { !self.app.descendants(matching: .any)["send-to-sheet"].exists }
+    try await waitUntil(timeout: 10) { (self.composer.value as? String)?.contains("/lab/page/article") == true }
+    try await waitUntil(timeout: 5) { self.composer.hasKeyboardFocus }
+    XCTAssertFalse(app.buttons["send-to"].exists, "A session's own draft offers no Send to")
+    attach("03-session-draft")
+    let state = try JSONSerialization.jsonObject(with: await fixture(path: "/lab/state")) as? [String: Any]
+    XCTAssertEqual((state?["promptPosts"] as? [Any])?.count ?? 0, 0, "Send to sends nothing")
+    try await markSyncEnd()
   }
 }
 

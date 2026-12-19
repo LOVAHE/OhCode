@@ -160,6 +160,10 @@ extension SessionFeature {
       }
       return .none
 
+    case .sendToTapped:
+      guard state.offersSendTo else { return .none }
+      return .send(.delegate(.sendToRequested))
+
     case .projectButtonTapped:
       guard state.canChooseProject else { return .none }
       state.openProjectPicker()

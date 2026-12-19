@@ -1,13 +1,11 @@
 import Foundation
 
-// Compiled into both the app and the share extension. The extension sends
-// what was shared itself (`ShareSender`); what it can't send, or what you
-// take on in the app (Continue in OpenCode), it re-encodes and files in the
-// App Group, and the app picks it up on its next activation.
+// Compiled into both the app and the share extension. The extension
+// re-encodes what was shared, files it in the App Group and opens the app,
+// which picks it up on its next activation.
 
 /// Sessions the share sheet can offer, published by the app for its current
-/// server whenever it leaves the foreground. No credentials are included:
-/// those travel in the keychain (`ShareCredentials`).
+/// server whenever it leaves the foreground. No credentials are included.
 nonisolated struct ShareTargets: Codable, Equatable, Sendable {
   static let currentVersion = 1
   static let maximumRecents = 20
@@ -123,11 +121,11 @@ nonisolated struct ShareHandoff: Codable, Equatable, Sendable, Identifiable {
   enum Delivery: String, Codable, Equatable, Sendable {
     /// Waits in the session's composer (shares from before the sheet sent).
     case draft
-    /// Couldn't be sent from the sheet: the app sends it when it next comes
-    /// to the foreground, rather than leaving a draft.
+    /// Send Later from an earlier share sheet: the app sends it when it next
+    /// comes to the foreground, rather than leaving a draft.
     case send
-    /// Continue in OpenCode: the app opens the session with it in the
-    /// composer and the keyboard up.
+    /// The app opens the session (or New Session) with it in the composer
+    /// and the keyboard up.
     case openInComposer
   }
 

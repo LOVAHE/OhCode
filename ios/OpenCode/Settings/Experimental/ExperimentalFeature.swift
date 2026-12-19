@@ -8,7 +8,6 @@ nonisolated enum ExperimentalFeature: String, CaseIterable, Identifiable, Sendab
   // Composer
   case agentSelection = "agent-selection"
   case hideModels = "hide-models"
-  case shareSheetDictation = "share-sheet-dictation"
   // Calls
   case backgroundCallIntent = "background-call-intent"
   case voiceSessionDelegator = "voice-session-delegator"
@@ -29,8 +28,6 @@ nonisolated enum ExperimentalFeature: String, CaseIterable, Identifiable, Sendab
     case .agentSelection:
       Row("Agent Selection", .composer, "person.crop.circle", "Choose Build, Plan, or your own", joinsAll: false)
     case .hideModels: Row("Hide Unused Models", .composer, "eye.slash")
-    case .shareSheetDictation:
-      Row("Share Sheet Dictation", .composer, "mic", "Dictate in the share sheet")
     // Starts the microphone with the app in the background.
     case .backgroundCallIntent:
       Row("Background Action Button Call", .calls, "button.programmable", "Calls start without opening the app", joinsAll: false)

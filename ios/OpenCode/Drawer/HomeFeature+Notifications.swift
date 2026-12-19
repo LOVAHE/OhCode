@@ -18,9 +18,8 @@ extension HomeFeature {
     switch action {
     case let .notificationPermissionLoaded(permission):
       let changed = state.notificationPermission != permission
-      // Share credentials and the app badge belong to Home's cross-feature publication.
-      let credentials = changed && state.hasConnected ? publishShareCredentials(state.server) : .none
-      return .merge(credentials, changed && permission == .enabled ? publishAppBadge(state) : .none)
+      // The app badge belongs to Home's cross-feature publication.
+      return changed && permission == .enabled ? publishAppBadge(state) : .none
 
     case .notifyPluginSetUpTapped:
       // Try It's path: onto the new-session draft, keeping anything already typed there.

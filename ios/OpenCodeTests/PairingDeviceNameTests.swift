@@ -55,7 +55,7 @@ struct PairingDeviceNameTests {
     }
     defer { fixture.close() }
 
-    let unnamedLink = try #require(OpenCodePairingLink.decode("opencode-ios://pair?code=no-device&url=\(fixture.server.url)"))
+    let unnamedLink = try #require(OpenCodePairingLink.decode("ohcode://pair?code=no-device&url=\(fixture.server.url)"))
     let fromHostname = try await OpenCodeClient.liveValue.redeemPairing(unnamedLink)
     // Kept in reportedHostname rather than pretending to be a user-chosen name.
     #expect(fromHostname.name == nil)
@@ -75,13 +75,13 @@ struct PairingDeviceNameTests {
     #expect(fromHostname.keepingLocalSettings(of: [oldReported]).friendlyName == "Olive Box")
 
     // Device name and explicit link name both win over /api/info reportedHostname.
-    let deviceLink = try #require(OpenCodePairingLink.decode("opencode-ios://pair?code=with-device&url=\(fixture.server.url)"))
+    let deviceLink = try #require(OpenCodePairingLink.decode("ohcode://pair?code=with-device&url=\(fixture.server.url)"))
     let fromDevice = try await OpenCodeClient.liveValue.redeemPairing(deviceLink)
     #expect(fromDevice.name == "Olive’s Mac")
     #expect(fromDevice.friendlyName == "Olive’s Mac")
     #expect(fromDevice.reportedHostname == "Olive Box")
 
-    let namedLink = try #require(OpenCodePairingLink.decode("opencode-ios://pair?code=no-device&url=\(fixture.server.url)&name=Work"))
+    let namedLink = try #require(OpenCodePairingLink.decode("ohcode://pair?code=no-device&url=\(fixture.server.url)&name=Work"))
     let fromLink = try await OpenCodeClient.liveValue.redeemPairing(namedLink)
     #expect(fromLink.name == "Work")
     #expect(fromLink.friendlyName == "Work")

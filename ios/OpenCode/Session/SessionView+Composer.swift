@@ -139,6 +139,7 @@ extension SessionView {
       .animation(composerColumnAnimation(opening: store.showsTodoProgress), value: store.showsTodoProgress)
       .animation(composerColumnAnimation(opening: store.hasBackgroundWork), value: store.hasBackgroundWork)
       .animation(composerColumnAnimation(opening: callCapsuleStatus != nil), value: callCapsuleStatus)
+      .animation(composerColumnAnimation(opening: store.offersSendTo), value: store.offersSendTo)
   }
 
   /// A row joining or leaving the composer's column (the pill row, the
@@ -205,6 +206,7 @@ extension SessionView {
 
   var hasComposerPills: Bool {
     store.hasBackgroundWork || !queuedMessages.isEmpty || callCapsuleStatus != nil || store.showsTodoProgress
+      || store.offersSendTo
   }
 
   /// The call's status pill: reconnecting, or a lost call.
@@ -219,15 +221,28 @@ extension SessionView {
     let hasQueued = !queuedMessages.isEmpty
     let hasTodo = store.showsTodoProgress
     let callStatus = callCapsuleStatus
-    if hasWork || hasQueued || hasTodo || callStatus != nil {
+    let offersSendTo = store.offersSendTo
+    if hasWork || hasQueued || hasTodo || callStatus != nil || offersSendTo {
       ComposerPillRows(
-        hasActivity: hasWork,
+        hasActivity: hasWork || offersSendTo,
         hasCall: callStatus != nil,
         hasQueued: hasQueued || hasTodo,
-        activity: { backgroundActivity },
-        activityProbe: { BackgroundWorkCapsuleSpace(
-          agents: store.activeSubagents.count, shells: store.backgroundShells.count, scripts: store.backgroundScripts.count
-        ) },
+        activity: {
+          if hasWork {
+            backgroundActivity
+          } else {
+            sendToActivity
+          }
+        },
+        activityProbe: {
+          if hasWork {
+            BackgroundWorkCapsuleSpace(
+              agents: store.activeSubagents.count, shells: store.backgroundShells.count, scripts: store.backgroundScripts.count
+            )
+          } else {
+            ComposerPillLabel(title: "Send to") { Image(systemName: "arrowshape.turn.up.right") }
+          }
+        },
         call: {
           if let callStatus {
             VoiceCallStatusCapsule(status: callStatus) { callStore?.send($0.action) }

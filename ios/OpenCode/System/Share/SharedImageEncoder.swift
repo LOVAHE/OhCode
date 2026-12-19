@@ -54,11 +54,6 @@ nonisolated enum SharedImageEncoder {
     }
   }
 
-  static func thumbnail(from data: Data, maxPixelSize: Int) -> UIImage? {
-    guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-    return thumbnail(from: source, maxPixelSize: maxPixelSize)
-  }
-
   private static func jpeg(from source: CGImageSource) -> Data? {
     thumbnail(from: source, maxPixelSize: maxPixelSize)?.jpegData(compressionQuality: compressionQuality)
   }

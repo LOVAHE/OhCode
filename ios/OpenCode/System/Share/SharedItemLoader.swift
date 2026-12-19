@@ -13,14 +13,11 @@ import UniformTypeIdentifiers
 /// provider's own initial `Data` allocation.
 nonisolated enum SharedItemLoader {
   private static let maximumEncodedURLBytes = 64 * 1_024
-
-  struct Image: Sendable {
-    let jpeg: Data
-    let preview: UIImage
-  }
+  /// The most file bytes one shared item stages within the extension's memory and disk.
+  static let maximumFileBytes: Int64 = 25 * 1024 * 1024
 
   enum LoadedItem: Sendable {
-    case image(Image?)
+    case image(Data?)
     case file(ComposerStagedFile?)
     case text(String?)
   }
@@ -140,7 +137,7 @@ nonisolated enum SharedItemLoader {
     _ provider: NSItemProvider,
     canAddImage: Bool = true,
     canAddFile: Bool = true,
-    maximumFileBytes: Int64 = ShareSender.maximumFileBytes
+    maximumFileBytes: Int64 = Self.maximumFileBytes
   ) async -> LoadedItem? {
     if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
       guard canAddImage else { return .image(nil) }
@@ -161,7 +158,7 @@ nonisolated enum SharedItemLoader {
 
   /// Re-encodes inside the provider's callback, while its temporary file is
   /// still valid, so only the small JPEG ever crosses back.
-  static func image(from provider: NSItemProvider) async -> Image? {
+  static func image(from provider: NSItemProvider) async -> Data? {
     let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true }
       ?? UTType.image.identifier
     let fromFile: Data? = await runCancellable(cancelledValue: nil) { gate in
@@ -191,8 +188,7 @@ nonisolated enum SharedItemLoader {
         return nil
       }
     }
-    guard let jpeg, let preview = SharedImageEncoder.thumbnail(from: jpeg, maxPixelSize: 900) else { return nil }
-    return Image(jpeg: jpeg, preview: preview)
+    return jpeg
   }
 
   /// PDFs, JSON, documents, video, audio, and other data. Explicit `.json`
@@ -227,7 +223,7 @@ nonisolated enum SharedItemLoader {
   static func file(
     from provider: NSItemProvider,
     type: String,
-    maximumFileBytes: Int64 = ShareSender.maximumFileBytes
+    maximumFileBytes: Int64 = Self.maximumFileBytes
   ) async -> ComposerStagedFile? {
     let suggested = provider.suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines)
     func stageFile(_ url: URL, gate: CancellationGate<RepresentationOutcome>) -> RepresentationOutcome {
@@ -417,7 +413,7 @@ nonisolated enum SharedItemLoader {
   static func urlOrFile(
     from provider: NSItemProvider,
     canAddFile: Bool = true,
-    maximumFileBytes: Int64 = ShareSender.maximumFileBytes
+    maximumFileBytes: Int64 = Self.maximumFileBytes
   ) async -> LoadedItem? {
     let isFileProvider = provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
     if isFileProvider, !canAddFile {
@@ -531,7 +527,7 @@ nonisolated enum SharedItemLoader {
     error: (any Error)? = nil,
     typeIdentifier: String = UTType.url.identifier,
     requireFileURLBounds: Bool = false,
-    maximumBytes: Int64 = ShareSender.maximumFileBytes
+    maximumBytes: Int64 = Self.maximumFileBytes
   ) -> URLDecodeOutcome {
     if isCancellationError(error) {
       return .cancelled

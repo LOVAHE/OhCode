@@ -13,7 +13,7 @@
 //   bun scripts/tune.ts values [group]                the changed values as a compact key = value block
 //   bun scripts/tune.ts swift [group]                 the changed values as Swift declarations
 //   bun scripts/tune.ts bake [--dry-run]              write them into the declarations' default: literals
-//   bun scripts/tune.ts link [--simulator] [--qr]     the phone's opencode://tune link (--qr draws it here)
+//   bun scripts/tune.ts link [--simulator] [--qr]     the phone's ohcode://tune link (--qr draws it here)
 //   bun scripts/tune.ts panel show|hide               open or close the panel on the phone
 //   bun scripts/tune.ts playground transcript|session-list|composer|off   open or close a playground on the phone
 //   bun scripts/tune.ts preset <set> <n> | <pg-preset>   apply tunable preset n (1 is first) or playground preset

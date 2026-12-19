@@ -82,6 +82,9 @@ extension HomeFeature {
     case let .sessionDetail(.presented(detailAction)):
       return reduceSessionDetail(into: &state, action: detailAction)
 
+    case let .sendTo(sendToAction):
+      return reduceSendTo(into: &state, action: sendToAction)
+
     case let .subagentStack(.element(id, detailAction)):
       let effect = reduceSubagent(into: &state, id: id, action: detailAction)
       switch detailAction {

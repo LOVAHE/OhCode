@@ -334,7 +334,7 @@ struct AppFeature {
     /// Listens for intents and quick actions for as long as the app runs.
     case systemActionsTask
     /// From Siri, Shortcuts, the Action button, Control Center, a quick
-    /// action, Spotlight or an `opencode://` link.
+    /// action, Spotlight or an `ohcode://` link.
     case systemActionReceived(SystemAction)
     /// A session the action names that the list doesn't have.
     case systemSessionLoaded(SystemAction, sessionID: String, Result<OpenCodeSession, OpenCodeClientError>)

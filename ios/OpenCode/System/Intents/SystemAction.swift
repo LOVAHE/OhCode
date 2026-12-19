@@ -2,7 +2,7 @@ import Foundation
 import Synchronization
 
 /// Where Siri, Shortcuts, the Action button, Control Center, quick actions,
-/// Spotlight and `opencode://` links take you. Every surface makes one of
+/// Spotlight and `ohcode://` links take you. Every surface makes one of
 /// these, and `AppFeature` routes it like a tapped notification.
 /// Compiled into the app and the widgets extension, which needs nothing else
 /// from the app: its controls' intents only post one of these.
@@ -44,10 +44,10 @@ nonisolated struct SystemAction: Equatable, Sendable {
 // MARK: Links
 
 nonisolated extension SystemAction {
-  static let urlScheme = "opencode"
+  static let urlScheme = "ohcode"
 
-  /// `opencode://session/<id>?server=<key>` and
-  /// `opencode://new-session?server=<key>&project=<id>`. Links only open:
+  /// `ohcode://session/<id>?server=<key>` and
+  /// `ohcode://new-session?server=<key>&project=<id>`. Links only open:
   /// a web page must never be able to start a call.
   init?(url: URL) {
     guard url.scheme?.lowercased() == Self.urlScheme,

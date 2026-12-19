@@ -1897,4 +1897,34 @@ struct ComposerPersistenceTests {
     #expect(subagentCatchUpStore.state.sessionDetail?.draft == "Earlier unread root draft\n\nUnread root card draft")
     await subagentCatchUpStore.skipInFlightEffects(strict: false)
   }
+
+  @Test
+  func sendToJoinsTheSessionsSavedDraftAndSurvivesARelaunch() async throws {
+    let directory = try makeTempDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let persistence = ComposerPersistence.make(storage: .live(directory), debounce: .seconds(60))
+    let earlier = OpenCodeOutgoingAttachment(id: UUID(), data: Data([0xFF, 0xD8, 0x01]), mime: "image/jpeg")
+    let shared = OpenCodeOutgoingAttachment(id: UUID(), data: Data([0xFF, 0xD8, 0x02]), mime: "image/jpeg")
+    persistence.scheduleDraft(server.persistenceID, session.id, nil, .init(text: "Earlier thought", attachments: [earlier]))
+    persistence.scheduleDraft(server.persistenceID, nil, project, .init(text: "From Safari", attachments: [shared]))
+    let newSession = try #require(persistence.loadDraft(server.persistenceID, nil))
+    withDependencies {
+      $0.composerPersistence = persistence
+    } operation: {
+      var state = HomeFeature.State(
+        server: server,
+        snapshot: OpenCodeHomeSnapshot(projects: [project], sessions: [session], activeSessionIDs: [])
+      )
+      persistence.clearDraft(server.persistenceID, nil)
+      state.sharedDrafts[.session(session.id), default: SharedComposerDraft()].append(SharedComposerDraft(moving: newSession.draft))
+    }
+    await persistence.flush()
+
+    let relaunched = ComposerPersistence.make(storage: .live(directory), debounce: .seconds(60))
+    let moved = try #require(relaunched.loadDraft(server.persistenceID, session.id))
+    #expect(moved.draft.text == "Earlier thought\n\nFrom Safari")
+    #expect(moved.draft.attachments.map(\.id) == [earlier.id, shared.id])
+    #expect(moved.draft.attachments.map(\.data) == [earlier.data, shared.data])
+    #expect(relaunched.loadDraft(server.persistenceID, nil) == nil)
+  }
 }

@@ -424,7 +424,7 @@ final class SettingsCompareTests: SessionLabUITestCase {
     }
     XCTAssertTrue(addServer.waitForExistence(timeout: 5))
 
-    if let invalidURL = URL(string: "opencode://pair?invalid=1") {
+    if let invalidURL = URL(string: "ohcode://pair?invalid=1") {
       app.open(invalidURL)
       let alert = app.alerts.firstMatch
       XCTAssertTrue(alert.waitForExistence(timeout: 5))

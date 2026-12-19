@@ -47,7 +47,7 @@ struct ExperimentalFeatureTests {
   @Test func everyExperimentSitsInOneGroupInAStableOrder() {
     #expect(ExperimentalGroup.allCases == [.composer, .calls, .drawer, .transcript])
     #expect(Set(ExperimentalGroup.allCases.flatMap(\.features)) == Set(ExperimentalFeature.allCases))
-    #expect(ExperimentalGroup.composer.features == [.agentSelection, .hideModels, .shareSheetDictation])
+    #expect(ExperimentalGroup.composer.features == [.agentSelection, .hideModels])
     #expect(ExperimentalGroup.calls.features == [.backgroundCallIntent, .voiceSessionDelegator, .shareScreenWithAgents, .voiceCallMemory])
     #expect(ExperimentalGroup.drawer.features == [.inboxSidebar, .sessionLiveActivity, .soundEffects])
     #expect(ExperimentalGroup.transcript.features == [.inAppBrowser, .nativeMermaid, .mediaCarousel])
@@ -62,7 +62,7 @@ struct ExperimentalFeatureTests {
       "composer-autocomplete", "server-flow", "plus-menu-sheet", "project-icons",
       "floating-call", "call-tray", "image-link-previews", "living-orb", "new-messages-divider",
       "open-links-from-calls", "audio-in-calls", "server-details", "server-voice", "one-picker",
-      "model-picker", "new-model-picker", "custom-model-picker", "welcome-preview",
+      "model-picker", "new-model-picker", "custom-model-picker", "welcome-preview", "share-sheet-dictation",
     ]
     let defaults = UserDefaults(suiteName: "experimental-retired-\(UUID().uuidString)")!
     for (index, name) in retired.enumerated() {
@@ -76,6 +76,7 @@ struct ExperimentalFeatureTests {
     defaults.set(true, forKey: "experimental-all-skip-image-link-previews")
     defaults.set(true, forKey: "experimental-all-saved-server-voice")
     defaults.set(true, forKey: "experimental-all-saved-one-picker")
+    defaults.set(true, forKey: "experimental-all-saved-share-sheet-dictation")
     defaults.set(true, forKey: "call-style-migrated-living-orb")
     defaults.set(true, forKey: "call-style-migrated-orb-default")
     ExperimentalFeature.removeRetiredSwitches(in: defaults)
@@ -83,7 +84,8 @@ struct ExperimentalFeatureTests {
       #expect(defaults.object(forKey: "experimental-\(name)") == nil, "\(name)")
     }
     for key in ["experimental-all-saved-living-orb", "experimental-all-skip-image-link-previews", "experimental-all-saved-server-voice",
-                "experimental-all-saved-one-picker", "call-style-migrated-living-orb", "call-style-migrated-orb-default"] {
+                "experimental-all-saved-one-picker", "experimental-all-saved-share-sheet-dictation",
+                "call-style-migrated-living-orb", "call-style-migrated-orb-default"] {
       #expect(defaults.object(forKey: key) == nil, "\(key)")
     }
     #expect(defaults.bool(forKey: "experimental-in-app-browser"), "Live experiments keep their switch")

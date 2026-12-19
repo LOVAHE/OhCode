@@ -13,22 +13,12 @@ enum ShareNotifier {
     }
   }
 
-  /// "Sent": tapping it opens the session it went to.
-  static func sent(title: String, body: String, serverKey: String, sessionID: String) async {
-    let content = UNMutableNotificationContent()
-    content.title = title
-    content.body = body
-    content.threadIdentifier = ShareConversation.identifier(serverKey: serverKey, sessionID: sessionID)
-    content.userInfo = [ShareConversation.notificationKey: ShareConversation.notificationPayload(serverKey: serverKey, sessionID: sessionID)]
-    _ = await post(content)
-  }
-
-  /// Continue in OpenCode when the app couldn't be opened from the sheet:
+  /// When the app couldn't be opened from the sheet:
   /// tapping it opens the app, which finds the share waiting.
   static func continueInApp(title: String) async -> Bool {
     let content = UNMutableNotificationContent()
     content.title = title
-    content.body = "Tap to continue in OpenCode"
+    content.body = "Tap to continue in OhCode"
     return await post(content)
   }
 

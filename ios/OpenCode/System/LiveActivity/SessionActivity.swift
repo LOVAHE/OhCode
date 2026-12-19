@@ -30,11 +30,11 @@ nonisolated struct SessionActivityAttributes: ActivityAttributes, Hashable {
   var serverKey: String
   var sessionID: String
 
-  /// `opencode://session/<id>?server=<key>`, which the app routes like a
+  /// `ohcode://session/<id>?server=<key>`, which the app routes like a
   /// tapped notification (`SystemAction(url:)`).
   var url: URL? {
     var components = URLComponents()
-    components.scheme = "opencode"
+    components.scheme = "ohcode"
     components.host = "session"
     components.path = "/" + sessionID
     components.queryItems = [URLQueryItem(name: "server", value: serverKey)]

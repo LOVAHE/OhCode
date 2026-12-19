@@ -145,7 +145,7 @@ struct AppView: View {
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { store.send(.pendingSharesRequested) }
     }
-    // A pairing link opened from the camera, Messages, Safari or an opencode://pair deep link.
+    // A pairing link opened from the camera, Messages, Safari or an ohcode://pair deep link.
     .onOpenURL { url in
       LaunchBloomController.completeColdLaunch()
 #if !APP_STORE

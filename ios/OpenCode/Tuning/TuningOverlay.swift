@@ -14,7 +14,7 @@ final class TuningOverlay {
   private var window: TuningWindow?
 
   /// At launch: applies the saved switch (lab runs pass `-tuning-enabled YES`
-  /// and `-tuning-link <opencode://tune…>`) and attaches when a scene activates.
+  /// and `-tuning-link <ohcode://tune…>`) and attaches when a scene activates.
   func start() {
     _ = NotificationCenter.default.addObserver(
       forName: UIScene.didActivateNotification, object: nil, queue: .main
@@ -88,12 +88,12 @@ final class TuningOverlay {
     )
   }
 
-  /// Takes an `opencode://tune` link (the tune page's QR code, scanned with
+  /// Takes an `ohcode://tune` link (the tune page's QR code, scanned with
   /// the Camera) where tuning is available: turns tuning on and pairs with
   /// that Mac, whose page then does the tuning. Returns whether the link was
   /// a tune link, so nothing else tries to open it.
   func open(_ url: URL) -> Bool {
-    guard url.scheme == "opencode", url.host == "tune" else { return false }
+    guard url.scheme == "ohcode", url.host == "tune" else { return false }
     pair(url.absoluteString)
     return true
   }

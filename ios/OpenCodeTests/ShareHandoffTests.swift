@@ -653,13 +653,13 @@ struct SharedItemLoaderAndActivationTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let baselineFolders = Set((try? FileManager.default.contentsOfDirectory(atPath: ComposerFileStaging.directory.path)) ?? [])
 
-    // Create a sparse file of ShareSender.maximumFileBytes + 1 bytes (zero physical blocks on APFS).
+    // Create a sparse file of SharedItemLoader.maximumFileBytes + 1 bytes (zero physical blocks on APFS).
     let oversizedURL = directory.appending(component: "oversized.json")
     FileManager.default.createFile(atPath: oversizedURL.path, contents: nil)
     let handle = try FileHandle(forWritingTo: oversizedURL)
-    try handle.truncate(atOffset: UInt64(ShareSender.maximumFileBytes) + 1)
+    try handle.truncate(atOffset: UInt64(SharedItemLoader.maximumFileBytes) + 1)
     try handle.close()
-    #expect(ComposerFileStaging.regularFileSize(of: oversizedURL) == ShareSender.maximumFileBytes + 1)
+    #expect(ComposerFileStaging.regularFileSize(of: oversizedURL) == SharedItemLoader.maximumFileBytes + 1)
 
     // 1. Oversized file representation stops immediately without calling fileURL, data, or item fallbacks.
     let fileRepCalls = LockIsolated(0)
@@ -718,7 +718,7 @@ struct SharedItemLoaderAndActivationTests {
     #expect(afterFileURLFallbackCalls.value == 0)
 
     // 3. Oversized Data representation stops immediately without falling back to loadItem.
-    let oversizedData = Data(count: Int(ShareSender.maximumFileBytes) + 1)
+    let oversizedData = Data(count: Int(SharedItemLoader.maximumFileBytes) + 1)
     let dataRepCalls = LockIsolated(0)
     let itemAfterDataCalls = LockIsolated(0)
     let oversizedDataProvider = ScriptedItemProvider(
@@ -982,7 +982,7 @@ struct SharedItemLoaderAndActivationTests {
     #expect(plainText == "Plain note without file extension")
 
     // When the file limit is reached (canAddFile: false), JSON/file providers report .file(nil)
-    // so ShareModel increments skippedFileCount without staging.
+    // so ShareModel skips them without staging.
     let jsonProvider = NSItemProvider()
     jsonProvider.registerDataRepresentation(forTypeIdentifier: UTType.json.identifier, visibility: .all) { completion in
       completion(Data("{}".utf8), nil)

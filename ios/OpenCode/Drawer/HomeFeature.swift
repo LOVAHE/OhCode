@@ -350,6 +350,7 @@ struct HomeFeature {
     /// The Voice page Settings opens at, from a failed call's card.
     var settingsVoicePage: VoiceSettingsPage?
     @Presents var sessionDetail: SessionFeature.State?
+    @Presents var sendTo: SendToFeature.State?
 #if !APP_STORE
     /// Settings → Experimental → Onboarding Playground, full screen over Settings.
     @Presents var onboardingPlayground: OnboardingPlaygroundFeature.State?
@@ -411,6 +412,7 @@ struct HomeFeature {
         || isSettingsShown
         || whatsNew.isPresented
         || presentsOnboardingPlayground
+        || sendTo != nil
         || pendingDeletion != nil
         || pendingRename != nil
         || inboxSidebarStatus.selection?.isConfirmingDelete == true
@@ -789,6 +791,7 @@ struct HomeFeature {
     case activeAncestryResolved([String: String])
     case attentionRefreshed(Set<String>)
     case sessionDetail(PresentationAction<SessionFeature.Action>)
+    case sendTo(PresentationAction<SendToFeature.Action>)
 #if !APP_STORE
     case onboardingPlayground(PresentationAction<OnboardingPlaygroundFeature.Action>)
 #endif

@@ -66,7 +66,7 @@ struct BrowserLinkPolicyTests {
     for raw in [
       "https://opencode.abc123.opentunnel.xyz/auth/connect/Ab3_x-9Q",
       "https://opencode.abc123.opentunnel.xyz/auth/connect/Ab3_x-9Q#frag",
-      "opencode-ios://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196",
+      "ohcode://pair?code=Ab3_x-9Q&url=https://mini-trial.taila8e7c7.ts.net:4196",
     ] {
       let pairing = url(raw)
       #expect(Policy.decide(pairing, isMainFrame: true, isUserTap: true, allowsLoopback: false) == .pair(pairing))

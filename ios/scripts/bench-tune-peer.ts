@@ -12,7 +12,7 @@ try {
   const began = Date.now()
   await sim('terminate',process.env.SIM_UDID!,'ai.opencode.mobilecode').catch(()=>{})
   await sim('install',process.env.SIM_UDID!,process.env.BENCH_APP??'.lab-output/Bench.app')
-  await sim('launch',process.env.SIM_UDID!,'ai.opencode.mobilecode','-tuning-enabled','YES','-tuning-playground','transcript','-lab-tuning-perf','YES','-tuning-link','opencode://tune?u=ws://127.0.0.1:4881/phone&c=PERF341')
+  await sim('launch',process.env.SIM_UDID!,'ai.opencode.mobilecode','-tuning-enabled','YES','-tuning-playground','transcript','-lab-tuning-perf','YES','-tuning-link','ohcode://tune?u=ws://127.0.0.1:4881/phone&c=PERF341')
   const socket=new WebSocket('ws://127.0.0.1:4881/ui')
   await new Promise<void>((resolve,reject)=>{
     const deadline=setTimeout(()=>reject(Error('Pairing timed out')),30000)

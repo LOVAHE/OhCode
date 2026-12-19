@@ -539,8 +539,8 @@ final class NotificationAppDelegate: NSObject, UIApplicationDelegate, @preconcur
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
     guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return completionHandler() }
-    // The share sheet's "sent" notification opens the session it sent to,
-    // through the same router as links and quick actions.
+    // An earlier share sheet's "sent" notification opens the session it sent
+    // to, through the same router as links and quick actions.
     let request = response.notification.request
     if !(request.trigger is UNPushNotificationTrigger), let share = ShareConversation.destination(in: request.content.userInfo) {
       SystemActionInbox.shared.post(SystemAction(serverKey: share.serverKey, destination: .session(share.sessionID)))

@@ -55,7 +55,7 @@ struct VoiceOpenLinkFeature {
     "http", "javascript", "vbscript", "file", "data", "blob", "about",
     "tel", "telprompt", "sms", "mms", "imessage", "facetime", "facetime-audio", "facetime-group",
     "mailto", "message", "shortcuts", "workflow",
-    "opencode", "opencode-ios",
+    "ohcode", "opencode", "opencode-ios",
   ]
 
   /// The link a call asks for, or why it can't be opened.

@@ -9,30 +9,23 @@ nonisolated struct ShareInboxClient: Sendable {
   /// Publishes the sessions the share sheet offers: builds them off the
   /// main actor and writes only what changed.
   var publishTargets: @Sendable (ShareTargetsPublication) -> Void
-  /// Shares the current server's credentials with the share sheet, so it
-  /// can send. `keepsCallback` keeps the server's last callback when this
-  /// one has none (it isn't known yet); otherwise a nil callback clears it
-  /// (notifications are off).
-  var publishCredentials: @Sendable (_ credentials: ShareCredentials, _ keepsCallback: Bool) -> Void
-  /// Forgets published sessions and credentials for a server that is no
-  /// longer saved.
+  /// Forgets published sessions for a server that is no longer saved.
   var removeTargets: @Sendable (_ serverID: String) -> Void
   /// Offers a session in the Share Sheet's suggestions (`ShareSuggestion`).
   var donateSuggestion: @Sendable (_ serverID: String, _ sessionID: String, _ title: String) -> Void = { _, _, _ in }
   /// Takes deleted sessions out of the suggestions.
   var removeSuggestions: @Sendable (_ serverID: String, _ sessionIDs: [String]) -> Void = { _, _ in }
-  /// Mirrors the Share Sheet Dictation experiment into the App Group defaults.
-  var syncDictation: @Sendable (_ enabled: Bool) -> Void = { _ in }
+  var removeRetiredSendingData: @Sendable () -> Void = {}
 }
 
 nonisolated private let targetsQueue = DispatchQueue(label: "ai.opencode.share-targets", qos: .utility)
 
 nonisolated extension ShareInboxClient: DependencyKey {
-  static let liveValue = Self.live(credentials: .live)
+  static let liveValue = Self.live()
 
-  /// One serial `queue` for every write and removal, so they land in order,
-  /// and keychain reads stay off the main thread.
-  static func live(credentials store: ShareCredentialStore, queue: DispatchQueue? = nil, targetsURL: URL? = nil) -> Self {
+  /// One serial `queue` for every write and removal, so they land in order
+  /// and keychain calls stay off the main thread.
+  static func live(queue: DispatchQueue? = nil, targetsURL: URL? = nil) -> Self {
     let queue = queue ?? targetsQueue
     // Only this client writes the file: leaving the app republishes
     // targets that are usually the ones already there.
@@ -50,12 +43,8 @@ nonisolated extension ShareInboxClient: DependencyKey {
           written.setValue(targets)
         }
       },
-      publishCredentials: { credentials, keepsCallback in
-        queue.async { ShareCredentials.publish(credentials, to: store, keepsCallback: keepsCallback) }
-      },
       removeTargets: { serverID in
         queue.async {
-          if store.load()?.serverID == serverID { store.remove() }
           let url = targetsURL ?? ShareTargets.fileURL
           guard ShareTargets.load(from: url)?.serverID == serverID else { return }
           ShareTargets.remove(at: url)
@@ -74,12 +63,13 @@ nonisolated extension ShareInboxClient: DependencyKey {
           await ShareSuggestion.remove(serverKey: ShareConversation.serverKey(for: serverID), sessionIDs: sessionIDs)
         }
       },
-      syncDictation: { enabled in
+      removeRetiredSendingData: {
         queue.async {
-          ShareDictationSettings.sync(enabled)
-#if DEBUG
-          ShareDictationSettings.syncLabScriptFromEnvironment()
-#endif
+          KeychainStorage.deviceOnly(service: "ai.opencode.mobilecode.share", accessGroup: AppGroup.identifier).remove("server")
+          if AppGroup.containerURL != nil, let defaults = UserDefaults(suiteName: AppGroup.identifier) {
+            defaults.removeObject(forKey: "experimental-share-sheet-dictation")
+            defaults.removeObject(forKey: "lab-share-dictation-script")
+          }
         }
       }
     )
@@ -88,23 +78,8 @@ nonisolated extension ShareInboxClient: DependencyKey {
   static let testValue = Self(
     consume: { [] },
     publishTargets: { _ in },
-    publishCredentials: { _, _ in },
     removeTargets: { _ in }
   )
-}
-
-nonisolated extension ShareCredentials {
-  /// Writes `credentials` unless the item already holds them. With
-  /// `keepsCallback` and no callback, the server's last one stays.
-  static func publish(_ credentials: ShareCredentials, to store: ShareCredentialStore, keepsCallback: Bool = true) {
-    let stored = store.load()
-    var credentials = credentials
-    if keepsCallback, credentials.callbackURL == nil, let stored, stored.serverID == credentials.serverID {
-      credentials.callbackURL = stored.callbackURL
-    }
-    guard stored != credentials else { return }
-    store.save(credentials)
-  }
 }
 
 nonisolated extension DependencyValues {
@@ -126,8 +101,9 @@ nonisolated struct SharedComposerDraft: Equatable, Sendable {
   var chips: [ComposerAutocompleteChip] = []
   /// Where a New Session draft should start.
   var projectID: String?
-  /// Continue in OpenCode: the composer takes the keyboard when it opens.
+  /// The composer takes the keyboard when it opens.
   var focusesComposer = false
+  var fromShare = false
   /// Send Later: sent as soon as the composer has it (unless something was
   /// already typed there), under the share sheet's message ID when it tried.
   var send: Send?
@@ -161,6 +137,7 @@ nonisolated struct SharedComposerDraft: Equatable, Sendable {
     attachments = share.images.map { OpenCodeOutgoingAttachment(id: $0.id, data: $0.data, mime: $0.mime) }
     files = share.files
     self.projectID = projectID
+    fromShare = true
     switch share.handoff.resolvedDelivery {
     case .draft: break
     case .openInComposer: focusesComposer = true
@@ -184,6 +161,7 @@ nonisolated struct SharedComposerDraft: Equatable, Sendable {
     chips.appendUnique(other.chips)
     projectID = other.projectID ?? projectID
     focusesComposer = focusesComposer || other.focusesComposer
+    fromShare = fromShare || other.fromShare
     send = !sending || !allSend ? nil : wasEmpty ? other.send : Send()
     if sending, send == nil { focusesComposer = true }
   }
@@ -256,6 +234,7 @@ extension SessionFeature.State {
       autocomplete.chips.appendUnique(shared.chips)
     }
     clearEditedUndoDraft()
+    if shared.fromShare, session == nil { holdsSharedItems = true }
     unstartedUploadIDs.append(contentsOf: shared.files.map(\.id))
     if shared.focusesComposer || (shared.send != nil && !composerWasEmpty) { composerFocusRequest += 1 }
     if let send = shared.send, composerWasEmpty { sharedSend = send }

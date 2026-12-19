@@ -915,7 +915,7 @@ struct TeamFeedbackTests {
 
   @Test func inviteURLParsingAcceptsMemberTokenNameAndBaseURLAndRejectsInvalidLinks() throws {
     let parsed = try #require(TeamFeedbackInvite(
-      url: URL(string: "opencode://team/join?member=Alex&name=Alex%20M&t=pbcap_testtoken123456")!
+      url: URL(string: "ohcode://team/join?member=Alex&name=Alex%20M&t=pbcap_testtoken123456")!
     ))
     #expect(parsed.memberID == "alex")
     #expect(parsed.memberName == "Alex M")
@@ -924,7 +924,7 @@ struct TeamFeedbackTests {
     #expect(parsed.ingestURL == TeamFeedbackInvite.defaultIngestURL)
 
     let customBase = try #require(TeamFeedbackInvite(
-      url: URL(string: "opencode-ios://team/join?member=ryan&token=pbcap_ryantoken999&url=https%3A%2F%2Fproblems.kitlangton.com")!
+      url: URL(string: "ohcode://team/join?member=ryan&token=pbcap_ryantoken999&url=https%3A%2F%2Fproblems.kitlangton.com")!
     ))
     #expect(customBase.memberID == "ryan")
     #expect(customBase.memberName == nil)
@@ -932,25 +932,25 @@ struct TeamFeedbackTests {
     #expect(customBase.ingestURL.absoluteString == "https://problems.kitlangton.com/api/scrawl/opencode-ios")
 
     for invalid in [
-      "opencode-ios://scrawl?url=http://127.0.0.1:4875&token=pbcap_testtoken123456",
-      "opencode://pair?code=123456&url=https://box.example",
-      "opencode://team/join?member=alex",
-      "opencode://team/join?member=alex&t=short",
-      "opencode://team/join?member=../bad&t=pbcap_testtoken123456",
+      "ohcode://scrawl?url=http://127.0.0.1:4875&token=pbcap_testtoken123456",
+      "ohcode://pair?code=123456&url=https://box.example",
+      "ohcode://team/join?member=alex",
+      "ohcode://team/join?member=alex&t=short",
+      "ohcode://team/join?member=../bad&t=pbcap_testtoken123456",
       "https://problems.kitlangton.com/team/join?member=alex&t=pbcap_testtoken123456",
-      "opencode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fevil.example%2Fapi%2Fscrawl%2Fopencode-ios",
-      "opencode://team/join?member=alex&t=pbcap_testtoken123456&url=http%3A%2F%2Fproblems.kitlangton.com%2Fapi%2Fscrawl%2Fopencode-ios",
-      "opencode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fproblems.kitlangton.com%40evil.example",
-      "opencode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fproblems.kitlangton.com.evil.example",
-      "opencode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fevil-problems.kitlangton.com",
-      "opencode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2F%2570roblems.kitlangton.com",
-      "opencode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fproblems.kitlangton.com%252F.evil.example",
+      "ohcode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fevil.example%2Fapi%2Fscrawl%2Fopencode-ios",
+      "ohcode://team/join?member=alex&t=pbcap_testtoken123456&url=http%3A%2F%2Fproblems.kitlangton.com%2Fapi%2Fscrawl%2Fopencode-ios",
+      "ohcode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fproblems.kitlangton.com%40evil.example",
+      "ohcode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fproblems.kitlangton.com.evil.example",
+      "ohcode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fevil-problems.kitlangton.com",
+      "ohcode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2F%2570roblems.kitlangton.com",
+      "ohcode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fproblems.kitlangton.com%252F.evil.example",
     ] {
       #expect(TeamFeedbackInvite(url: URL(string: invalid)!) == nil, "Expected nil for \(invalid)")
     }
 
     let workerHost = try #require(TeamFeedbackInvite(
-      url: URL(string: "opencode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fopencode-team-board.anomalyco.workers.dev")!
+      url: URL(string: "ohcode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fopencode-team-board.anomalyco.workers.dev")!
     ))
     #expect(workerHost.destinationHost == "opencode-team-board.anomalyco.workers.dev")
     #expect(parsed.destinationHost == "problems.kitlangton.com")
@@ -1390,10 +1390,10 @@ struct TeamFeedbackTests {
 
   @Test func enrolledEndpointBuildsFinalHealthAndIngestRequestURLsWithoutDoubleIngest() throws {
     let parsedFromRoot = try #require(TeamFeedbackInvite(
-      url: URL(string: "opencode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fproblems.kitlangton.com")!
+      url: URL(string: "ohcode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fproblems.kitlangton.com")!
     ))
     let parsedFromIngestSuffix = try #require(TeamFeedbackInvite(
-      url: URL(string: "opencode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fproblems.kitlangton.com%2Fapi%2Fscrawl%2Fopencode-ios%2Fingest")!
+      url: URL(string: "ohcode://team/join?member=alex&t=pbcap_testtoken123456&url=https%3A%2F%2Fproblems.kitlangton.com%2Fapi%2Fscrawl%2Fopencode-ios%2Fingest")!
     ))
     #expect(parsedFromRoot.ingestURL.absoluteString == "https://problems.kitlangton.com/api/scrawl/opencode-ios")
     #expect(parsedFromIngestSuffix.ingestURL.absoluteString == "https://problems.kitlangton.com/api/scrawl/opencode-ios")

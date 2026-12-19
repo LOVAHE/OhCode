@@ -41,7 +41,6 @@
 	misses. A curated list: never NSAllowsArbitraryLoads, so public hosts still need
 	HTTPS. ATS silently ignores malformed keys, so verify changes with
 	AppFeatureTests.transportSecurityAllowsPrivateOverlays (TEST_RUNNER_OPENCODE_ATS_PROBE=1).
-	OpenCodeShare/Info.plist keeps an identical copy for the share extension's sends.
 	-->
 	<key>NSAppTransportSecurity</key>
 	<dict>
@@ -137,9 +136,9 @@
 		<key>UIApplicationSupportsMultipleScenes</key>
 		<true/>
 	</dict>
-	<!-- opencode://session/<id>, opencode://new-session: open only, never start a call (SystemAction).
-	opencode://pair?code=<code>&url=<origin>: same-phone pairing without preview prefetch (OpenCodePairingLink).
-	opencode-ios://scrawl?…: ScrawlKit's setup links (.scrawl() in OpenCodeApp). -->
+	<!-- ohcode://session/<id>, ohcode://new-session: open only, never start a call (SystemAction).
+	ohcode://pair?code=<code>&url=<origin>: same-phone pairing without preview prefetch (OpenCodePairingLink).
+	ohcode://scrawl?…: ScrawlKit's setup links (.scrawl() in OpenCodeApp). -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -147,8 +146,7 @@
 			<string>ai.opencode.mobilecode</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>opencode</string>
-				<string>opencode-ios</string>
+				<string>ohcode</string>
 			</array>
 		</dict>
 	</array>

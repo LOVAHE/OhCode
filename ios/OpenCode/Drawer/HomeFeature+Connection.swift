@@ -143,9 +143,8 @@ extension HomeFeature {
   @inline(never)
   private func reduceTranscriptCacheFlush(_ state: inout State) -> Effect<Action> {
     // Leaving the app is when the share sheet becomes reachable: it
-    // offers these sessions and sends with this server's credentials.
+    // offers these sessions.
     shareInbox.publishTargets(state.shareTargetsPublication)
-    shareInbox.publishCredentials(ShareCredentials(server: state.server), true)
     return .merge(
       .run { _ in
         await transcriptCachePersistence.flush()
@@ -163,8 +162,7 @@ extension HomeFeature {
     server.name = state.server.name
     server.reportedHostname = server.reportedHostname ?? state.server.reportedHostname
     state.server = server
-    // The share sheet offers this server's sessions and sends with its
-    // credentials, as soon as it's connected.
+    // The share sheet offers this server's sessions as soon as it's connected.
     shareInbox.publishTargets(state.shareTargetsPublication)
     let openCodeClient = openCodeClient
     let connected = server
@@ -178,8 +176,7 @@ extension HomeFeature {
         }
       },
       state.sessionDetail == nil ? .none : .send(.sessionDetail(.presented(.eventStreamConnected(server)))),
-      forwardToSubagents(state, .eventStreamConnected(server)),
-      publishShareCredentials(server)
+      forwardToSubagents(state, .eventStreamConnected(server))
     )
   }
 

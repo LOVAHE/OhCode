@@ -96,7 +96,7 @@ struct DiagnosticsView: View {
         } footer: {
           Text(teamEnrollment != nil
             ? "Hold three fingers anywhere to record voice, taps, drawings, screen frames and redacted diagnostics for the shared Team Feedback queue."
-            : "Open your personal opencode://team/join link to send three-finger Scrawl recordings and redacted diagnostics to the shared Team Feedback queue.")
+            : "Open your personal ohcode://team/join link to send three-finger Scrawl recordings and redacted diagnostics to the shared Team Feedback queue.")
         }
       }
 

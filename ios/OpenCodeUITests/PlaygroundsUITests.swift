@@ -162,7 +162,7 @@ final class PlaygroundsUITests: FixtureUITestCase {
     let server = try InProcessTuneSocketServer()
     defer { server.stop() }
     let port = try await server.start()
-    let link = "opencode://tune?u=ws://127.0.0.1:\(port)/phone&c=\(server.code)"
+    let link = "ohcode://tune?u=ws://127.0.0.1:\(port)/phone&c=\(server.code)"
     launch(arguments: ["-tuning-enabled", "YES", "-tuning-playground", "composer", "-tuning-link", link], environment: [:])
     let host = app.descendants(matching: .any)["playground-host-composer"].firstMatch
     XCTAssertTrue(host.waitForExistence(timeout: 8))
@@ -193,7 +193,7 @@ final class PlaygroundsUITests: FixtureUITestCase {
     let server = try InProcessTuneSocketServer()
     defer { server.stop() }
     let port = try await server.start()
-    let link = "opencode://tune?u=ws://127.0.0.1:\(port)/phone&c=\(server.code)"
+    let link = "ohcode://tune?u=ws://127.0.0.1:\(port)/phone&c=\(server.code)"
     // No tweaks from an earlier run: a value already set sends no echo.
     launch(arguments: ["-tuning-enabled", "YES", "-tuning-overrides", "<7b7d>", "-tuning-playground", "transcript", "-tuning-link", link], environment: [:])
     try await waitUntil(timeout: 8) { server.status["controlsOnMac"] as? Bool == true }
@@ -273,7 +273,7 @@ final class PlaygroundsUITests: FixtureUITestCase {
     let server = try InProcessTuneSocketServer()
     defer { server.stop() }
     let port = try await server.start()
-    let link = "opencode://tune?u=ws://127.0.0.1:\(port)/phone&c=\(server.code)"
+    let link = "ohcode://tune?u=ws://127.0.0.1:\(port)/phone&c=\(server.code)"
     for appearance in ["dark", "light"] {
       proofAppearance = appearance
       let beforeLaunch = server.receivedMessages().count

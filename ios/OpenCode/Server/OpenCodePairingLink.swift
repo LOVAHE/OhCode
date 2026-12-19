@@ -21,7 +21,7 @@ nonisolated struct OpenCodePairingLink: Equatable, Sendable {
   /// triggering a Safari or Messages webpage preview (`GET /auth/connect/<code>`).
   var deepLinkURL: URL? {
     var components = URLComponents()
-    components.scheme = "opencode-ios"
+    components.scheme = "ohcode"
     components.host = "pair"
     components.queryItems = [URLQueryItem(name: "code", value: code)]
       + candidateOrigins.map { URLQueryItem(name: "url", value: $0) }
@@ -135,14 +135,14 @@ nonisolated struct OpenCodePairingLink: Equatable, Sendable {
   }
 
   /// Whether `text` uses the app's pairing deep-link scheme and host
-  /// (`opencode://pair`, `opencode-ios://pair`, `opencode://connect`,
-  /// `opencode-ios://connect`), even when its query or code is malformed so the
+  /// (`ohcode://pair`, `ohcode://connect`), even when its query or code is
+  /// malformed so the
   /// caller can show a pairing error rather than ignoring the tap or treating
   /// it as an HTTP server address.
   static func isPairingScheme(_ text: String) -> Bool {
     guard let components = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
           let scheme = components.scheme?.lowercased(),
-          scheme == "opencode" || scheme == "opencode-ios",
+          scheme == "ohcode",
           let host = components.host?.lowercased()
     else { return false }
     return host == "pair" || host == "connect"
@@ -172,7 +172,7 @@ nonisolated struct OpenCodePairingLink: Equatable, Sendable {
   }
 
   /// The URL to copy or share: for a valid pairing link, its non-fetching
-  /// `opencode-ios://pair` deep link so Safari or Messages previews cannot
+  /// `ohcode://pair` deep link so Safari or Messages previews cannot
   /// consume the single-use code; `nil` for a malformed pairing link; the URL
   /// itself for everything else.
   static func shareableURL(for url: URL) -> URL? {

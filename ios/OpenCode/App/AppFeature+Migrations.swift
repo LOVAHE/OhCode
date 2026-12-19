@@ -9,7 +9,7 @@ extension AppFeature {
     ExperimentalFeature.removeRetiredSwitches(in: defaultAppStorage)
     removeAgentSelectionFromAllIfNeeded()
     ExperimentalFeature.adoptNewExperimentsIntoAll()
-    shareInbox.syncDictation(experimentalFeatures(.shareSheetDictation))
+    removeRetiredShareSendingIfNeeded()
     removeRetiredOrbStyles()
     removeConsoleSignInIfNeeded()
 #if APP_STORE
@@ -95,6 +95,13 @@ extension AppFeature {
     keychainStorage.remove("console-account")
   }
 
+  private func removeRetiredShareSendingIfNeeded() {
+    @Shared(.shareSendingRetired) var retired = false
+    guard !retired else { return }
+    $retired.withLock { $0 = true }
+    shareInbox.removeRetiredSendingData()
+  }
+
   /// Moves saved voice engines to GPT-Live once per install: Realtime always
   /// moves (same OpenAI provider); Grok Voice moves only when the saved OpenAI
   /// key is already verified for GPT-Live, so a Grok-only or unverified setup
@@ -146,6 +153,10 @@ extension SharedKey where Self == AppStorageKey<Bool>.Default {
   /// this install (`removeAgentSelectionFromAllIfNeeded`).
   static var agentSelectionLeftAll: Self {
     Self[.appStorage("agent-selection-left-all"), default: false]
+  }
+
+  static var shareSendingRetired: Self {
+    Self[.appStorage("share-sending-retired"), default: false]
   }
 }
 

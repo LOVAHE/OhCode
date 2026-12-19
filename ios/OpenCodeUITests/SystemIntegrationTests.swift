@@ -59,11 +59,11 @@ final class SystemIntegrationTests: SessionLabUITestCase {
 
   func testLinksOpenTheSessionAndANewDraft() async throws {
     try await launchOnADraft()
-    app.open(try XCTUnwrap(URL(string: "opencode://session/\(sessionID)")))
+    app.open(try XCTUnwrap(URL(string: "ohcode://session/\(sessionID)")))
     try await assertShowsTheSession()
     capture("link-opened-session")
 
-    app.open(try XCTUnwrap(URL(string: "opencode://new-session")))
+    app.open(try XCTUnwrap(URL(string: "ohcode://new-session")))
     try await waitUntil(timeout: 10) { !self.header.exists }
     capture("link-opened-draft")
   }

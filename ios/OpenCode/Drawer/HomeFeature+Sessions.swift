@@ -268,6 +268,8 @@ extension HomeFeature {
       case let .keepDraft(target, draft):
         state.sharedDrafts[target, default: SharedComposerDraft()].append(draft)
         return .none
+      case .sendToRequested:
+        return presentSendTo(&state)
       case let .toggleRead(sessionID):
         guard let session = state.sessions.first(where: { $0.id == sessionID }) else { return .none }
         return .send(state.isUnread(session) ? .markRead(sessionID) : .markUnread(sessionID))

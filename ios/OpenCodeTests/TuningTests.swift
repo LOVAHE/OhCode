@@ -450,21 +450,21 @@ struct TuningWireTests {
     #expect(wire["b"] as? Int == 3)
   }
   @Test func linksParseAndRefuseAnythingElse() throws {
-    let link = try #require(TuningLink("opencode://tune?u=ws://my-mac.tail1234.ts.net:4791/phone&c=K7Q2MX"))
+    let link = try #require(TuningLink("ohcode://tune?u=ws://my-mac.tail1234.ts.net:4791/phone&c=K7Q2MX"))
     #expect(link.socketURL.absoluteString == "ws://my-mac.tail1234.ts.net:4791/phone")
     #expect(link.code == "K7Q2MX")
     #expect(link.hostLabel == "my-mac.tail1234.ts.net")
     #expect(TuningLink(link.url.absoluteString) == link)
-    #expect(TuningLink("opencode://tune?u=http://my-mac:4791/phone&c=K7Q2MX") == nil)
-    #expect(TuningLink("opencode://tune?u=ws://my-mac:4791/phone&c=no") == nil)
-    #expect(TuningLink("opencode://tune?u=ws://my-mac:4791/phone&c=K7Q2M%26") == nil)
-    #expect(TuningLink("opencode://session?u=ws://my-mac:4791/phone&c=K7Q2MX") == nil)
+    #expect(TuningLink("ohcode://tune?u=http://my-mac:4791/phone&c=K7Q2MX") == nil)
+    #expect(TuningLink("ohcode://tune?u=ws://my-mac:4791/phone&c=no") == nil)
+    #expect(TuningLink("ohcode://tune?u=ws://my-mac:4791/phone&c=K7Q2M%26") == nil)
+    #expect(TuningLink("ohcode://session?u=ws://my-mac:4791/phone&c=K7Q2MX") == nil)
     // Only a Mac on the tailnet, the local network, or this device.
     for host in ["127.0.0.1", "100.101.102.103", "192.168.1.20", "10.0.0.4", "my-mac.local", "my-mac", "[::1]"] {
-      #expect(TuningLink("opencode://tune?u=ws://\(host):4791/phone&c=K7Q2MX") != nil, "\(host)")
+      #expect(TuningLink("ohcode://tune?u=ws://\(host):4791/phone&c=K7Q2MX") != nil, "\(host)")
     }
     for host in ["example.com", "8.8.8.8", "100.200.1.1", "evil.ts.net.example.com", "134744072", "[2606:4700:4700::1111]"] {
-      #expect(TuningLink("opencode://tune?u=wss://\(host)/phone&c=K7Q2MX") == nil, "\(host)")
+      #expect(TuningLink("ohcode://tune?u=wss://\(host)/phone&c=K7Q2MX") == nil, "\(host)")
     }
   }
 
@@ -548,7 +548,7 @@ struct TuningWireTests {
   }
 
   @Test func aLinkCarriesTheMacsOtherAddresses() throws {
-    let text = "opencode://tune?u=ws://my-mac.tail1234.ts.net:4791/phone&a=ws://192.168.1.20:4791/phone&a=ws://8.8.8.8:4791/phone&c=K7Q2MX"
+    let text = "ohcode://tune?u=ws://my-mac.tail1234.ts.net:4791/phone&a=ws://192.168.1.20:4791/phone&a=ws://8.8.8.8:4791/phone&c=K7Q2MX"
     let link = try #require(TuningLink(text))
     // A public address is never taken.
     #expect(link.candidates.map(\.absoluteString) == ["ws://my-mac.tail1234.ts.net:4791/phone", "ws://192.168.1.20:4791/phone"])
@@ -582,7 +582,7 @@ struct TuningFeatureTests {
     func drop(_ error: any Error = URLError(.networkConnectionLost)) { continuation.value?.finish(throwing: error) }
   }
 
-  private let link = "opencode://tune?u=ws://127.0.0.1:4791/phone&c=K7Q2MX"
+  private let link = "ohcode://tune?u=ws://127.0.0.1:4791/phone&c=K7Q2MX"
 
   @Test(arguments: [false, true])
   func echoesUseTheConnectedMacsCapabilities(batchEchoes: Bool) async {
@@ -649,7 +649,7 @@ struct TuningFeatureTests {
     let store = makeStore(server, tuning: tuning, clock: clock, playgroundCommands: playgroundCommands)
 
     await store.send(.linkReceived(link)) {
-      $0.$linkText.withLock { $0 = "opencode://tune?u=ws://127.0.0.1:4791/phone&c=K7Q2MX" }
+      $0.$linkText.withLock { $0 = "ohcode://tune?u=ws://127.0.0.1:4791/phone&c=K7Q2MX" }
     }
     await store.receive(\.remote.connecting) { $0.remote = .connecting }
     await eventually(timeout: .seconds(1), step: .milliseconds(5), yield: true) { !server.sent.value.isEmpty }

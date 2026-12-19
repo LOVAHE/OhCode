@@ -37,7 +37,7 @@ struct CallTriggerTests {
     let quick = SystemQuickAction.action(type: SystemQuickAction.Kind.startCall.rawValue, userInfo: nil)
     #expect(quick?.origin == .quickAction)
     // Links never start calls, and stay unattributed.
-    #expect(SystemAction(url: URL(string: "opencode://last-session")!)?.origin == .other)
+    #expect(SystemAction(url: URL(string: "ohcode://last-session")!)?.origin == .other)
   }
 
   @Test func onlyAQuickReleaseIsATap() {

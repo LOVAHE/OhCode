@@ -170,7 +170,7 @@ def resolve_target(raw: str) -> ResolvedTarget:
     if not target:
         raise ValueError("proof: missing <scenario or lab link>")
 
-    # 1. URL / deep-link form: lab://..., opencode://..., http://127.0.0.1:...
+    # 1. URL / deep-link form: lab://..., ohcode://..., http://127.0.0.1:...
     if "://" in target:
         parsed = urlparse(target)
         scheme = parsed.scheme.lower()
@@ -178,7 +178,7 @@ def resolve_target(raw: str) -> ResolvedTarget:
         if scheme in ("http", "https"):
             if host not in ("127.0.0.1", "localhost", "::1"):
                 raise ValueError(
-                    f"proof: refusing non-loopback URL '{target}'; only loopback lab links or lab:// / opencode:// links are allowed"
+                    f"proof: refusing non-loopback URL '{target}'; only loopback lab links or lab:// / ohcode:// links are allowed"
                 )
         elif scheme not in ("lab", "opencode", "opencode-ios"):
             raise ValueError(f"proof: unsupported link scheme '{scheme}://' in '{target}'")

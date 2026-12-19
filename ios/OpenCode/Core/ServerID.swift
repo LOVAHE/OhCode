@@ -7,8 +7,6 @@ import Synchronization
 /// 14 random base62 characters. Ascending IDs sort as text in the order they
 /// were made, next to the server's and desktop's; descending ones (sessions)
 /// invert the time so the newest sorts first.
-///
-/// Foundation only: the share extension mints its IDs here too.
 nonisolated enum ServerID {
   static let randomLength = 14
   private static let alphabet = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".utf8)

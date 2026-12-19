@@ -280,6 +280,7 @@ struct HomeView: View {
     .traceUploads(store.scope(\.traces, action: \.traces))
 #endif
     .feedbackForm(store.scope(\.feedback, action: \.feedback))
+    .sendToSheet(store)
     .modifier(SessionKeyboardShortcutsModifier(
       store: store,
       search: search,

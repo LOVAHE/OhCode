@@ -4,7 +4,7 @@ import Foundation
 /// How the system names a session, shared by the app and the share
 /// extension: the Share Sheet's suggestions (`INSendMessageIntent`'s
 /// conversation identifier), the share sheet's local notifications, and the
-/// links that open the app. A session is `<serverKey>:<sessionID>`, where the
+/// link that opens the app. A session is `<serverKey>:<sessionID>`, where the
 /// key is a short hash of the server's persistence ID, so no address ever
 /// reaches the system.
 nonisolated enum ShareConversation {
@@ -31,19 +31,16 @@ nonisolated enum ShareConversation {
   /// Opens the app without asking it to do anything: the share waiting in
   /// the App Group says where to go. `SystemAction(url:)` doesn't know the
   /// host, so it routes nowhere and only the share is delivered.
-  static let continueURL = URL(string: "opencode://share")!
+  static let continueURL = URL(string: "ohcode://share")!
 
   static func isContinueURL(_ url: URL) -> Bool {
     url.scheme?.lowercased() == continueURL.scheme && url.host?.lowercased() == continueURL.host
   }
 
-  /// The `userInfo` key of a share sheet's notification: tapping it opens the
-  /// session it sent to (`SystemAction`, through the app's one router).
+  /// The `userInfo` key of the "sent" notification earlier share sheets
+  /// posted: tapping one still opens the session it sent to (`SystemAction`,
+  /// through the app's one router).
   static let notificationKey = "opencode-share"
-
-  static func notificationPayload(serverKey: String, sessionID: String) -> [String: String] {
-    ["server": serverKey, "session": sessionID]
-  }
 
   /// The session a share notification's payload names.
   static func destination(in userInfo: [AnyHashable: Any]) -> (serverKey: String, sessionID: String)? {

@@ -6,7 +6,7 @@ import UIKit
 /// Where the phone's tuning link goes: `scripts/tune-server.ts` on a Mac,
 /// over the tailnet or loopback (the simulator). Shown on the tune page as a
 /// QR code and printed by `bun scripts/tune.ts link`:
-/// `opencode://tune?u=ws://my-mac.tail1234.ts.net:4791/phone&c=K7Q2MX`.
+/// `ohcode://tune?u=ws://my-mac.tail1234.ts.net:4791/phone&c=K7Q2MX`.
 nonisolated struct TuningLink: Equatable, Sendable {
   var socketURL: URL
   /// The Mac's other addresses (its Wi-Fi or USB network), tried in turn
@@ -20,7 +20,7 @@ nonisolated struct TuningLink: Equatable, Sendable {
 
   init?(_ text: String) {
     guard let components = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-          components.scheme == "opencode", components.host == "tune",
+          components.scheme == "ohcode", components.host == "tune",
           let address = components.queryItems?.first(where: { $0.name == "u" })?.value,
           let code = components.queryItems?.first(where: { $0.name == "c" })?.value,
           let socketURL = Self.privateWebSocketURL(address),
@@ -39,7 +39,7 @@ nonisolated struct TuningLink: Equatable, Sendable {
 
   var url: URL {
     var components = URLComponents()
-    components.scheme = "opencode"
+    components.scheme = "ohcode"
     components.host = "tune"
     components.queryItems = [.init(name: "u", value: socketURL.absoluteString)]
       + alternates.map { .init(name: "a", value: $0.absoluteString) }

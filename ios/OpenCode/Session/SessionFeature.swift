@@ -278,6 +278,7 @@ struct SessionFeature {
     /// Bumped when something asks for the keyboard in this composer (a
     /// share continued in the app); the view focuses the field on a change.
     var composerFocusRequest = 0
+    var holdsSharedItems = false
     /// A Send Later share the composer took while empty: Home sends it
     /// (`sharedSendRequested`) once it lands here.
     var sharedSend: SharedComposerDraft.Send?
@@ -609,6 +610,7 @@ struct SessionFeature {
     case fillEarlierHistory
     case earlierHistoryResponse(sessionID: String, generation: Int, cursor: String?, Result<OpenCodeTranscriptPage, OpenCodeClientError>)
     case sendTapped
+    case sendToTapped
     /// Sends the Send Later share the composer took (`sharedSend`).
     case sharedSendRequested
     case queueTapped
@@ -832,6 +834,7 @@ struct SessionFeature {
       case deleteSession(String)
       /// A recording's words for another session's composer, unsent.
       case keepDraft(SharedDraftTarget, SharedComposerDraft)
+      case sendToRequested
       case reportProblem
       /// Send Feedback, from the header's menu: Home opens the form.
       case sendFeedback

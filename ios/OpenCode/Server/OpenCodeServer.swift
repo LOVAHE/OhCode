@@ -1,8 +1,6 @@
 import Foundation
 
-/// A saved server: where it is, and how to authorize. Foundation only, so the
-/// share extension compiles it too (it sends with the credentials the app
-/// shares through `ShareCredentials`).
+/// A saved server: where it is, and how to authorize.
 nonisolated struct OpenCodeServer: Equatable, Codable, Sendable, Identifiable {
   /// The address currently in use; every request goes here.
   var url: String

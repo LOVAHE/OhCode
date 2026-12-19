@@ -97,9 +97,9 @@ import Testing
     #expect(client.sessionID() == "ses_fffffffffffc00000000000000")
   }
 
-  @Test func shareSheetIDsUseTheSameShape() {
-    let first = ShareSendRequest.newMessageID()
-    let second = ShareSendRequest.newMessageID()
+  @Test func liveIDsUseTheSameShape() {
+    let first = ServerID.Generator.live.next("msg_")
+    let second = ServerID.Generator.live.next("msg_")
     #expect(Self.matches(first, prefix: "msg_") && first < second)
     let date = Date(timeIntervalSince1970: 1_800_000_000)
     // The session's randomness is the message ID's random tail, not its time.
