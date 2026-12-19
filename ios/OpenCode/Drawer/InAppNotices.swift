@@ -2,9 +2,8 @@ import Dependencies
 import Foundation
 import Sharing
 import UIKit
-import UserNotifications
 
-/// In-App Notices (Settings → Experimental): what the drawer button says
+/// In-App Notices (Settings → Sessions): what the drawer button says
 /// about other sessions while the app is open. Off by default.
 nonisolated enum InAppNoticeMode: String, CaseIterable, Identifiable, Sendable {
   case off
@@ -182,69 +181,6 @@ nonisolated struct InAppNoticeSignal: Equatable, Sendable {
   }
 }
 
-/// Removes delivered notifications from Notification Center.
-nonisolated struct DeliveredNotificationsClient: Sendable {
-  /// Every notification for these sessions (their thread identifiers).
-  var removeAll: @Sendable (_ sessionIDs: Set<String>) async -> Void
-  /// Only their needs-input notifications, once the request is answered.
-  var removeNeedsInput: @Sendable (_ sessionIDs: Set<String>) async -> Void
-}
-
-nonisolated extension DeliveredNotificationsClient: DependencyKey {
-  static let liveValue = Self(
-    removeAll: { await DeliveredNotifications.remove(sessionIDs: $0, needsInputOnly: false) },
-    removeNeedsInput: { await DeliveredNotifications.remove(sessionIDs: $0, needsInputOnly: true) }
-  )
-  static let testValue = Self(removeAll: { _ in }, removeNeedsInput: { _ in })
-}
-
-nonisolated enum DeliveredNotifications {
-  /// Statuses a needs-input notification carries in `opencode.status`.
-  static let needsInputStatuses: Set<String> = ["needs-input", "permission", "question", "form"]
-
-  static func sessionID(of content: UNNotificationContent) -> String? {
-    if let payload = content.userInfo["opencode"] as? [String: Any] {
-      if payload["v"] != nil {
-        return NotificationContent.threadSessionID(of: content)
-          ?? NotificationContent.verifiedPayload(in: content.userInfo)?.payload.sessionID
-      }
-      if let id = payload["sessionID"] as? String { return id }
-    }
-    return content.threadIdentifier.isEmpty ? nil : content.threadIdentifier
-  }
-
-  static func isNeedsInput(_ content: UNNotificationContent) -> Bool {
-    // Encrypted previews are run completions, not local pending-request notices.
-    guard let payload = content.userInfo["opencode"] as? [String: Any], payload["v"] == nil,
-          let status = payload["status"] as? String else { return false }
-    return needsInputStatuses.contains(status)
-  }
-
-  /// Off the main actor: a push the extension couldn't decrypt is retried here.
-  @concurrent
-  static func remove(sessionIDs: Set<String>, needsInputOnly: Bool) async {
-    guard !sessionIDs.isEmpty else { return }
-    let center = UNUserNotificationCenter.current()
-    let identifiers = await center.deliveredNotifications().compactMap { notification -> String? in
-      let content = notification.request.content
-      guard !needsInputOnly || isNeedsInput(content) else { return nil }
-      guard let id = sessionID(of: content), sessionIDs.contains(id) else { return nil }
-      return notification.request.identifier
-    }
-    guard !identifiers.isEmpty else { return }
-    center.removeDeliveredNotifications(withIdentifiers: identifiers)
-  }
-
-  /// How a notification arriving in the foreground shows. The session on
-  /// screen shows nothing; while In-App Notices is on, the drawer button
-  /// tells of the others, so they go only to Notification Center.
-  static func presentation(sessionID: String?, visibleSessionID: String?, mode: InAppNoticeMode) -> UNNotificationPresentationOptions {
-    guard let sessionID else { return [.banner, .sound, .list] }
-    if sessionID == visibleSessionID { return [] }
-    return mode == .off ? [.banner, .sound, .list] : [.list]
-  }
-}
-
 /// VoiceOver announcements that don't move focus.
 nonisolated struct AccessibilityAnnouncer: Sendable {
   var announce: @MainActor @Sendable (_ text: String, _ urgent: Bool) -> Void
@@ -264,11 +200,6 @@ nonisolated extension DependencyValues {
   var inAppNoticeSettings: InAppNoticeSettings {
     get { self[InAppNoticeSettings.self] }
     set { self[InAppNoticeSettings.self] = newValue }
-  }
-
-  var deliveredNotifications: DeliveredNotificationsClient {
-    get { self[DeliveredNotificationsClient.self] }
-    set { self[DeliveredNotificationsClient.self] = newValue }
   }
 
   var accessibilityAnnouncer: AccessibilityAnnouncer {

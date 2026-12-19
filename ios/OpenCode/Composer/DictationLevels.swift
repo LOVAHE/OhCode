@@ -3,7 +3,7 @@ import Foundation
 import Synchronization
 
 /// The microphone's live level while dictating, for the recording button's
-/// halo. Kept outside TCA, like `VoiceAudioLevels`, so per-buffer updates
+/// halo. Kept outside TCA, so per-buffer updates
 /// never become store actions.
 nonisolated final class DictationLevels: Sendable {
   static let shared = DictationLevels()

@@ -14,8 +14,8 @@ struct AudioSessionHapticsTests {
       otherAudio: false
     )
     #expect(
-      AudioSessionHaptics.traceLine(kind: "impact", appActive: true, callActive: false, audio: audio)
-        == "haptic_impact app=active audio=PlayAndRecord/VoiceChat allow=0 dictating=1 call=0 other=0"
+      AudioSessionHaptics.traceLine(kind: "impact", appActive: true, audio: audio)
+        == "haptic_impact app=active audio=PlayAndRecord/VoiceChat allow=0 dictating=1 other=0"
     )
   }
 
@@ -24,7 +24,7 @@ struct AudioSessionHapticsTests {
   /// makes another; with tracing on, every tap gets one.
   @Test func tracesEveryHapticOnlyWhileTracingOtherwiseOnlyWhatChanged() {
     let ambient = AudioSessionHaptics.Met(
-      appActive: true, callActive: false,
+      appActive: true,
       audio: .init(category: AVAudioSession.Category.ambient.rawValue, mode: AVAudioSession.Mode.default.rawValue,
                    allowsHaptics: true, dictating: false, otherAudio: false)
     )

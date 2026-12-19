@@ -885,6 +885,7 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     // A new transcript starts at rest under the header until it lays out.
     reportHeaderGeometry()
     visit = VisitState()
+    scrollEdgeBridge.resetTabBarCollapse()
     execute(visit.behavior.handle(.sessionChanged))
   }
 

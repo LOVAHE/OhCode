@@ -12,6 +12,7 @@ struct DiagnosticsTroubleshootingView: View {
 
   /// The Developer page's own diagnostics dependency.
   let diagnostics: DiagnosticsClient
+  @Environment(\.scenePhase) private var scenePhase
   @State private var enabled = false
   @State private var events: [DiagnosticsEvent] = []
   @State private var epochs: [Epoch] = []
@@ -75,8 +76,16 @@ struct DiagnosticsTroubleshootingView: View {
     .navigationTitle("Troubleshooting")
     .screenName("Settings › Developer › Troubleshooting")
     .navigationBarTitleDisplayMode(.inline)
-    .onReceive(NotificationCenter.default.publisher(for: DiagnosticsRecorder.didChange).receive(on: DispatchQueue.main)) { _ in reload() }
-    .onReceive(NotificationCenter.default.publisher(for: MotionWatch.didChange).receive(on: DispatchQueue.main)) { _ in reload() }
+    .onReceive(
+      NotificationCenter.default.publisher(for: DiagnosticsRecorder.didChange)
+        .merge(with: NotificationCenter.default.publisher(for: MotionWatch.didChange))
+        .throttle(for: .seconds(Self.reloadInterval), scheduler: DispatchQueue.main, latest: true)
+    ) { _ in
+      if scenePhase == .active { reload() }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active { reload() }
+    }
     .onAppear { reload() }
     .toolbar {
       ToolbarItemGroup(placement: .topBarTrailing) {
@@ -221,14 +230,22 @@ struct DiagnosticsTroubleshootingView: View {
     return ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
   }
 
+  static let reloadInterval: Double = 1
+
   @MainActor
   private func reload() {
-    enabled = diagnostics.isEnabled()
-    events = diagnostics.timeline()
-    epochs = Self.epochs(events)
-    metricsByRequest = Self.metricsByRequest(events)
-    motionJumps = diagnostics.motionJumps()
-    metricKitPayloads = diagnostics.metricKitPayloads()
+    let isEnabled = diagnostics.isEnabled()
+    if enabled != isEnabled { enabled = isEnabled }
+    let timeline = diagnostics.timeline()
+    if timeline.count != events.count || timeline.last?.id != events.last?.id || timeline.first?.id != events.first?.id {
+      events = timeline
+      epochs = Self.epochs(timeline)
+      metricsByRequest = Self.metricsByRequest(timeline)
+    }
+    let jumps = diagnostics.motionJumps()
+    if jumps.count != motionJumps.count || jumps.last?.id != motionJumps.last?.id { motionJumps = jumps }
+    let payloads = diagnostics.metricKitPayloads()
+    if payloads.count != metricKitPayloads.count { metricKitPayloads = payloads }
   }
 
   static func metricsByRequest(_ events: [DiagnosticsEvent]) -> [String: DiagnosticsEvent] {

@@ -86,8 +86,6 @@ extension PlaygroundFixtureEngine {
         }
       },
       sendDeliveredPrompt: { _, _, _, _ in "msg_pg_delivered" },
-      assistantReply: { _, _, _ in "Done." },
-      runReply: { _, _, _ in "Done." },
       uploadFile: { _, _, _, name in
         AsyncThrowingStream { continuation in
           continuation.yield(.finished(path: "/tmp/\(name)"))
@@ -222,7 +220,6 @@ extension PlaygroundFixtureEngine {
           return OpenCodeSession(id: sessionID, title: "Playground Session", projectID: "prj_ios", directory: Self.directory, updatedAt: .now)
         }
       },
-      notifyPluginStatus: { _ in .active },
       runningShells: { [weak self] _, _ in
         await MainActor.run { self?.shells ?? [] }
       },
@@ -265,7 +262,6 @@ extension PlaygroundFixtureEngine {
         }
       },
       moveSession: { _, _, _ in },
-      setAlwaysNotify: { _, _, _ in },
       compactSession: { [weak self] _, sessionID in
         await MainActor.run {
           self?.itemsBySession[sessionID, default: []].append(

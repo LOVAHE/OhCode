@@ -19,12 +19,6 @@ final class ComposerTapZoneLabTests: SessionLabUITestCase {
     app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
   }
 
-  private func environment(agents: Bool = false) -> [String: String] {
-    var environment = launchEnvironment
-    if agents { environment["OPENCODE_LAB_EXPERIMENTS"] = "agent-selection" }
-    return environment
-  }
-
   /// A drag on the transcript puts the keys away; a draft keeps it expanded.
   private func putKeyboardAway(_ field: XCUIElement) async throws {
     if keyboard.exists {
@@ -50,16 +44,13 @@ final class ComposerTapZoneLabTests: SessionLabUITestCase {
     try await Task.sleep(for: .milliseconds(600))
   }
 
-  /// Between the text and `control` (the model chip unless given), at its
-  /// middle and both its ends: each tap focuses the text. Then the
-  /// control's own target acts at its top and at the glass's bottom edge.
-  private func assertTapZones(
-    field: XCUIElement, _ state: String, control: XCUIElement? = nil,
-    opened: (() -> Bool)? = nil, close: (() async throws -> Void)? = nil
-  ) async throws {
-    let control = control ?? modelChip
-    let opened = opened ?? { self.pickerShown }
-    let close = close ?? { try await self.closePicker() }
+  /// Between the text and the model chip, at its middle and both its ends:
+  /// each tap focuses the text. Then the chip's own target acts at its top
+  /// and at the glass's bottom edge.
+  private func assertTapZones(field: XCUIElement, _ state: String) async throws {
+    let control = modelChip
+    let opened = { self.pickerShown }
+    let close = { try await self.closePicker() }
     let text = field.frame, target = control.frame
     let glass = composer.frame
     XCTAssertGreaterThanOrEqual(target.height, 43.5, "\(state): the target is 44 pt (\(target))")
@@ -102,11 +93,11 @@ final class ComposerTapZoneLabTests: SessionLabUITestCase {
     }
   }
 
-  private func typedDraft(agents: Bool = false) async throws -> XCUIElement {
+  private func typedDraft() async throws -> XCUIElement {
     try await start(
       mode: "complete",
       launchArguments: interfaceStyleArguments("dark"),
-      environment: environment(agents: agents)
+      environment: launchEnvironment
     )
     let field = answerField(named: "Message")
     XCTAssertTrue(field.waitForExistence(timeout: 10))
@@ -125,7 +116,7 @@ final class ComposerTapZoneLabTests: SessionLabUITestCase {
 
   /// A new session's empty composer rests expanded: the same zones.
   func testTapsBetweenTextAndModelFocusANewSession() async throws {
-    try await start(mode: "markdown", launchArguments: interfaceStyleArguments("dark"), environment: environment())
+    try await start(mode: "markdown", launchArguments: interfaceStyleArguments("dark"), environment: launchEnvironment)
     try await openDrawer()
     tap(button("New Session"))
     XCTAssertTrue(app.buttons["All Projects"].waitForExistence(timeout: 8), "A new session's draft opened")
@@ -133,28 +124,5 @@ final class ComposerTapZoneLabTests: SessionLabUITestCase {
     XCTAssertTrue(field.waitForExistence(timeout: 8))
     try await putKeyboardAway(field)
     try await assertTapZones(field: field, "new-session")
-  }
-
-  /// Agent Selection's chip is a `Menu`: its lowered target opens the menu,
-  /// and taps above it focus the text.
-  func testTapsBetweenTextAndAgentFocusTheDraft() async throws {
-    let field = try await typedDraft(agents: true)
-    let agent = app.buttons["composer-agent"]
-    XCTAssertTrue(agent.waitForExistence(timeout: 5))
-    try await waitUntilStill([field, agent])
-    let menu = app.descendants(matching: .any).matching(NSPredicate(
-      format: "(elementType == %d OR elementType == %d) AND (label BEGINSWITH 'Build' OR label BEGINSWITH 'Plan') AND identifier != 'composer-agent'",
-      XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.switch.rawValue
-    )).firstMatch
-    let loading = app.staticTexts["Loading Agents…"]
-    try await assertTapZones(
-      field: field, "agent", control: agent,
-      opened: { menu.exists || loading.exists },
-      close: {
-        self.tap(at: CGPoint(x: self.app.frame.midX, y: 120))
-        try await self.waitUntil(timeout: 4) { !menu.exists && !loading.exists }
-        try await Task.sleep(for: .milliseconds(600))
-      }
-    )
   }
 }

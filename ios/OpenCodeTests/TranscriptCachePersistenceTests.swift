@@ -193,7 +193,7 @@ struct TranscriptCachePersistenceTests {
     }
   }
 
-  @Test func weightedLRUEvictionOrdersNeedsInputWorkingPinnedUnreadAndRecency() async {
+  @Test func everyPrefetchedSessionIsKeptInPriorityThenRecencyOrderWithoutAFixedCap() async {
     let baseTime: TimeInterval = 1_700_000_000
     let now = Date(timeIntervalSince1970: baseTime + 1_000)
 
@@ -223,7 +223,7 @@ struct TranscriptCachePersistenceTests {
       $0.homeSnapshotDate = .constant(now)
     }
 
-    // Incrementally prefetch all 18 sessions; RAM caps at 8, persisted cache caps at 16.
+    // Incrementally prefetch all 18 sessions; RAM caps at 8, the persisted cache keeps them all.
     for session in allSessions {
       let items: [OpenCodeTranscriptItem] = [.userText(id: "m_\(session.id)", text: session.id)]
       await store.send(.transcriptPrefetched(sessionID: session.id, items: items)) {
@@ -233,16 +233,15 @@ struct TranscriptCachePersistenceTests {
     }
 
     let keptIDs = store.state.cachedTranscriptSnapshots.entries.map(\.sessionID)
-    #expect(keptIDs.count == CachedTranscriptSnapshots.maximumEntries)
+    #expect(keptIDs.count == allSessions.count)
     #expect(Array(keptIDs.prefix(4)) == [needsInput.id, working.id, pinned.id, unread.id])
-    // The two oldest regular sessions (ses_reg_01, ses_reg_02) were evicted first.
-    #expect(!keptIDs.contains("ses_reg_01"))
-    #expect(!keptIDs.contains("ses_reg_02"))
-    #expect(keptIDs.contains("ses_reg_03"))
-    #expect(keptIDs.contains("ses_reg_14"))
+    #expect(Array(keptIDs.dropFirst(4)) == regularSessions.reversed().map(\.id))
   }
 
-  @Test func fourteenDayTTLEvictsExpiredEntriesAndSkipsThemOnRestoreAndFallback() async {
+  @Test func conversationsAutoRemoveEvictsUnopenedEntriesAndSkipsThemOnRestoreAndFallback() async {
+    @Shared(.storageAutoRemove(.conversations)) var autoRemove
+    $autoRemove.withLock { $0 = .week }
+    defer { $autoRemove.withLock { $0 = StorageCategory.conversations.defaultAutoRemove } }
     let baseTime: TimeInterval = 1_700_000_000
     let expiredSession = makeSession("ses_expired", updatedAt: baseTime, idle: 100, viewed: 100)
     let touchedOldSession = makeSession("ses_touched", updatedAt: baseTime, idle: 100, viewed: 100)
@@ -277,7 +276,7 @@ struct TranscriptCachePersistenceTests {
       )
     }
 
-    // Restore skipped the 15-day-old entry but kept the entry accessed 2 days ago.
+    // A week's auto-remove skipped the 15-day-old entry but kept the entry accessed 2 days ago.
     #expect(initialState.transcriptCache[expiredSession.id] == nil)
     #expect(initialState.transcriptCache[touchedOldSession.id] == [.userText(id: "m_touched", text: "Touched recently")])
 
@@ -347,7 +346,7 @@ struct TranscriptCachePersistenceTests {
     #expect(store.state.cachedTranscriptSnapshots.entries.first?.lastAccessedAt == now)
   }
 
-  @Test func deletingSessionOrForgettingServerRemovesPersistedEntriesAndExcludesBackup() async throws {
+  @Test func deletingSessionKeepsItsTranscriptButForgettingServerRemovesItAndExcludesBackup() async throws {
     let otherServer = OpenCodeServer(url: "http://10.0.0.2:4096", username: "opencode", password: "")
     let s1 = makeSession("ses_1", updatedAt: 100, idle: 100, viewed: 100)
     let s2 = makeSession("ses_2", updatedAt: 200, idle: 100, viewed: 100)
@@ -372,7 +371,9 @@ struct TranscriptCachePersistenceTests {
       $0.recentlyDeletedIDs.remove(s1.id)
       $0.persistSnapshot(at: Date(timeIntervalSince1970: 0))
     }
-    #expect(homeStore.state.cachedTranscriptSnapshots.entries.map(\.sessionID) == [s2.id, "other_ses"])
+    #expect(homeStore.state.cachedTranscriptSnapshots.entries.map(\.sessionID) == [s1.id, s2.id, "other_ses"])
+    #expect(homeStore.state.cachedTranscriptSnapshots.entries.first?.deletedOnServerAt != nil)
+    #expect(homeStore.state.cachedTranscriptSnapshots.entries.first?.items == [.userText(id: "1", text: "1")])
 
     // Forgetting the server in AppFeature removes all remaining entries for that server.
     var appState = AppFeature.State()
@@ -383,8 +384,6 @@ struct TranscriptCachePersistenceTests {
     let appStore = TestStore(initialState: appState) {
       AppFeature()
     } withDependencies: {
-      $0.appIconBadge = .init(publish: { _, _ in }, forget: { _ in })
-      $0.sessionNotifications.forget = { _ in }
       $0.systemIntegration.removeServer = { _ in }
     }
 

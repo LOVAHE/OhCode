@@ -98,6 +98,25 @@ final class SessionScrollEdgeBridge {
     if showsJumpButton { showsJumpButton = false }
   }
 
+  private(set) var tabBarMinimized = false
+  @ObservationIgnored private var tabBarCollapse = SessionTabBarCollapse()
+
+  func readerScrolled(by delta: CGFloat, distanceFromBottom: CGFloat) {
+    setTabBarMinimized(tabBarCollapse.scrolled(by: delta, distanceFromBottom: distanceFromBottom))
+  }
+
+  func resetTabBarCollapse() {
+    tabBarCollapse = SessionTabBarCollapse()
+    setTabBarMinimized(false)
+  }
+
+  private func setTabBarMinimized(_ minimized: Bool) {
+    guard minimized != tabBarMinimized else { return }
+    withAnimation(Motion.layout.animation(minimized ? .exit : .enter, reduceMotion: MotionReduce.isEnabled)) {
+      tabBarMinimized = minimized
+    }
+  }
+
   func topSafeAreaChanged(_ value: CGFloat) {
     if value != topSafeArea { topSafeArea = value }
   }

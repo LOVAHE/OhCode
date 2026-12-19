@@ -80,46 +80,6 @@ final class OpticalInsetLabTests: SessionLabUITestCase {
     XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
   }
 
-  /// The call's “Call failed” pill: its hang-up glyph optically centred on
-  /// the capsule's end-cap, clear of the curve, as the background-work pill's;
-  /// and, right-aligned, its glass ending where the composer's does.
-  func testCallStatusPillGlyphSitsInItsEndCap() async throws {
-    var failures: [String] = []
-    for (tag, arguments) in Self.appearances {
-      app.terminate()
-      try await start(
-        mode: "markdown",
-        launchArguments: arguments + ["-voice-mode-enabled", "<true/>", "-voice-engine", "gpt-live", "-voice-server", "connected", "-tuning-enabled", "NO"],
-        environment: voiceDemo(launchEnvironment).merging([
-          "OPENCODE_LAB_VOICE_CONNECT_DELAY": "0.5", "OPENCODE_LAB_VOICE_DROP_AT": "0.5",
-        ]) { $1 }
-      )
-      _ = try await fixture(path: "/lab/voice-models", body: ["state": "ready"])
-      startCallFromDrawer()
-      let pill = app.buttons["call-status-capsule"].firstMatch
-      XCTAssertTrue(pill.waitForExistence(timeout: 15), "\(tag): the lost call's pill shows")
-      try await waitUntilStill([pill])
-      try await Task.sleep(for: .milliseconds(700))
-      // Slim glass, 5 pt above and below inside the 44 pt target.
-      let glass = pill.frame.insetBy(dx: 0, dy: 5)
-      let pixels = try snapshot()
-      // Only the end-cap, short of the label: the red glyph is darker than
-      // the label's white in dark, so the label would outweigh it.
-      let cap = CGRect(x: glass.minX + 1, y: glass.minY + 1, width: glass.height - 5, height: glass.height - 2)
-      let result = try optical([pixels], "\(tag)-gate-call-failed", .capsule(glass), anchor: .leadingCap, search: cap)
-      check(result, "\(tag) Call failed", into: &failures)
-      let composer = self.composer.frame
-      let pillEdge = trailingGlassEdge(pixels, y: glass.midY, near: glass.maxX)
-      let composerEdge = trailingGlassEdge(pixels, y: composer.midY, near: composer.maxX)
-      print(String(format: "OPTICAL %@-call-failed trailing edge %.2f, composer's %.2f", tag, pillEdge, composerEdge))
-      if abs(pillEdge - composerEdge) > Self.centreTolerance {
-        failures.append(String(format: "%@ Call failed: trailing edge %+.2f pt from the composer's", tag, pillEdge - composerEdge))
-      }
-      app.terminate()
-    }
-    XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
-  }
-
   private static let appearances: [(String, [String])] = [
     ("dark", ["-lab-interface-style", "dark"]),
     ("light", ["-lab-interface-style", "light"]),
@@ -294,22 +254,6 @@ final class OpticalInsetLabTests: SessionLabUITestCase {
     let result = try optical([try snapshot()], "\(tag)-gate-queued", .capsule(pill), anchor: .leadingCap, search: pill.insetBy(dx: 1, dy: 1))
     app.terminate()
     return result
-  }
-
-  /// Where glass on the row through `y` ends, within 6 pt of `near`: the
-  /// strongest luminance step there.
-  private func trailingGlassEdge(_ pixels: Snapshot, y: CGFloat, near: CGFloat) -> CGFloat {
-    let step = 1 / pixels.scale
-    func lum(_ x: CGFloat) -> Double {
-      guard let c = pixels.rgb(at: CGPoint(x: x, y: y)) else { return 0 }
-      return 0.2126 * Double(c.r) + 0.7152 * Double(c.g) + 0.0722 * Double(c.b)
-    }
-    var best = (near, 0.0)
-    for x in stride(from: near - 6, through: near + 6, by: step) {
-      let d = abs(lum(x) - lum(x + step))
-      if d > best.1 { best = (x, d) }
-    }
-    return best.0
   }
 
   /// A capsule's leading symbol: ink searched in the square at its end.

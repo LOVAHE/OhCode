@@ -63,7 +63,6 @@ struct SessionRefreshReviewTests {
     await store.receive(.refreshRequested(.settlement(messageID: "msg_reply")))
     await store.send(.externalRunStateChanged(isRunning: false))
     #expect(store.state.refresh?.followup == .runState)
-    await store.receive(.refreshRequested(.runState))
     await store.send(.refreshRequested(.invalidation))
     #expect(store.state.refresh?.followup == .runState)
     #expect(store.state.projectedMessageIDs == ["msg_reply"])

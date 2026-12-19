@@ -35,20 +35,6 @@ import UIKit.UIGestureRecognizerSubclass
       ) == expected)
     }
   }
-
-  /// Inbox Sidebar rows have swipe actions: either way, the drag is theirs,
-  /// while the list's gaps, the chrome and the card still close the drawer.
-  @Test func inboxSidebarRowsKeepTheirSwipes() {
-    let decide = { (origin: DirectionalPanGestureRecognizer.TouchOrigin, dx: CGFloat) in
-      DirectionalPanGestureRecognizer.decision(origin: origin, presented: true, rowsOwnSwipes: true, dx: dx, dy: 1)
-    }
-    #expect(decide(.drawerRow, -20) == .fail)
-    #expect(decide(.drawerRow, 20) == .fail)
-    #expect(decide(.drawerList, -20) == .begin)
-    #expect(decide(.drawerChrome, -20) == .begin)
-    #expect(decide(.exposedCard, -20) == .begin)
-    #expect(DirectionalPanGestureRecognizer.decision(origin: .content(horizontalScrollerOwnsRightwardDrag: false), presented: false, rowsOwnSwipes: true, dx: 20, dy: 1) == .begin)
-  }
 }
 
 @Suite struct DrawerSpringTests {
@@ -610,19 +596,23 @@ struct SessionDrawerSettleTests {
     #expect(harness.commits == 2)
   }
 
-  @Test func drawerDepthFollowsTheFingerAndResetsForReducedMotionAndSidebar() throws {
+  @Test func cardDepthFollowsTheFingerAndResetsForReducedMotionAndSidebar() throws {
     for reducesMotion in [false, true] {
       let harness = try Harness(reducedMotion: reducesMotion)
       defer { harness.close() }
       let drawer = try #require(harness.controller.children.first?.view)
+      let card = try #require(harness.controller.children.last?.view.superview)
       let dim = try #require(harness.controller.view.subviews.first { $0.backgroundColor == DrawerDim.color })
       let host = try #require(harness.controller.children.first as? UIHostingController<Color>)
       #expect(host.safeAreaRegions.isEmpty, "Home supplies fixed insets; depth must not change layout")
       harness.controller.beginDrag()
       for fraction in [CGFloat(0), 0.25, 0.5, 0.75, 1, 0.5] {
         harness.controller.drag(translation: 330 * fraction)
-        #expect(abs(drawer.transform.a - (reducesMotion ? 1 : 0.96 + 0.04 * fraction)) < 0.0001)
-        #expect(drawer.transform.a == drawer.transform.d, "Uniform scale; no stretching")
+        #expect(abs(card.transform.a - (reducesMotion ? 1 : 1 - 0.04 * fraction)) < 0.0001)
+        #expect(card.transform.a == card.transform.d, "Uniform scale; no stretching")
+        #expect(card.transform.b == 0 && card.transform.c == 0 && card.transform.ty == 0)
+        #expect(abs(card.transform.tx - 330 * fraction) < 0.0001, "The card's offset is still its transform's tx")
+        #expect(drawer.transform == .identity, "The list stays put at full size")
         #expect(dim.transform == .identity)
         #expect(dim.frame.minX == 0 && dim.frame.minY == 0)
         #expect(dim.frame.maxY == harness.controller.view.bounds.maxY, "Dimming covers the entire unscaled surface")
@@ -632,11 +622,13 @@ struct SessionDrawerSettleTests {
         content: Color.white, drawer: Color.black, chrome: Color.gray,
         preview: { _ in Color.white }, width: 330, reducedMotion: !reducesMotion
       )
-      #expect(abs(drawer.transform.a - (reducesMotion ? 0.98 : 1)) < 0.0001, "A live Reduce Motion change applies without resizing")
+      #expect(abs(card.transform.a - (reducesMotion ? 0.98 : 1)) < 0.0001, "A live Reduce Motion change applies without resizing")
+      #expect(drawer.transform == .identity)
       if !reducesMotion { continue }
-      #expect(drawer.transform.a < 1, "Recedes mid-drag before the sidebar takes over")
+      #expect(card.transform.a < 1, "Shrinks mid-drag before the sidebar takes over")
       harness.controller.setSidebar(true, animated: false)
-      #expect(drawer.transform == .identity, "An iPad sidebar never recedes")
+      #expect(card.transform == .identity, "Beside an iPad sidebar the card never shrinks")
+      #expect(drawer.transform == .identity, "An iPad sidebar never scales")
       #expect(host.safeAreaRegions == .container, "The sidebar keeps the window's safe area")
     }
   }
@@ -654,19 +646,22 @@ struct SessionDrawerSettleTests {
     harness.controller.beginDrag()
     harness.controller.drag(translation: 0)
     #expect(card.layer.cornerRadius == display, "rounded as soon as the drag starts")
+    func drawnRadius() -> CGFloat { card.layer.cornerRadius * card.transform.a }
     for translation in [CGFloat(20), 165, 330, 4] {
       harness.controller.drag(translation: translation)
-      #expect(card.layer.cornerRadius == display, "constant through the slide")
+      #expect(abs(drawnRadius() - display) < 0.001, "constant through the slide")
     }
     harness.controller.endDrag(velocity: 0)
-    #expect(card.layer.cornerRadius == display, "still rounded while it settles")
+    #expect(abs(drawnRadius() - display) < 0.001, "still rounded while it settles")
     try await harness.waitForSettle()
     #expect(card.layer.cornerRadius == 0, "square again once it rests shut")
+    #expect(card.transform == .identity, "full size again once it rests shut")
 
     harness.controller.setPresented(true, animated: true)
-    #expect(card.layer.cornerRadius == display, "an opening rounds from its first frame")
+    #expect(abs(drawnRadius() - display) < 0.001, "an opening rounds from its first frame")
     try await harness.waitForSettle()
-    #expect(card.layer.cornerRadius == display)
+    #expect(abs(drawnRadius() - display) < 0.001)
+    #expect(abs(card.transform.a - DrawerTunables.cardOpenScale.value) < 0.0001, "open, the card rests at its open scale")
   }
 
   @Test func reducedMotionStillRoundsTheDraggedCard() throws {

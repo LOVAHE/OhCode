@@ -12,9 +12,7 @@ import UIKit
 
 @main
 struct OpenCodeApp: App {
-  @UIApplicationDelegateAdaptor(NotificationAppDelegate.self) private var appDelegate
-  @Environment(\.scenePhase) private var scenePhase
-  @Dependency(\.voiceCallLog) private var voiceCallLog
+  @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
   static let store: StoreOf<AppFeature> = {
     LabMarks.mark("app_launch")
@@ -45,21 +43,21 @@ struct OpenCodeApp: App {
   }()
 
   init() {
-    // The transcript cache (up to 16 sessions, 4 MB) decodes off the main
-    // thread while UIKit connects the scene; the store's first read takes it.
+    // The transcript cache's index and hottest sessions (up to 16, 4 MB)
+    // decode off the main thread while UIKit connects the scene; the
+    // store's first read takes them.
     if !isTesting {
       @Dependency(\.transcriptCachePersistence) var transcriptCache
       transcriptCache.prefetch()
+      @Dependency(\.storage) var storage
+      storage.startMaintenance()
     }
     if !isTesting {
       let device = ProblemReportDevice.current
       AppLog.app.notice("Launch: \(AppVersion.current.label), \(device.distribution), \(device.model), \(device.system)")
     }
-    Task { await VoiceLiveActivityClient.liveValue.endAll() }
     Task { await DictationLiveActivityClient.liveValue.endAll() }
-    Task { await SessionLiveActivityClient.liveValue.endAll() }
     if !isTesting {
-      Task.detached(priority: .utility) { await VoiceCallLogClient.liveValue.recoverInterrupted() }
       // The shapes images were read at before, off the main thread so the
       // first transcript's images open at their own shape without a file read
       // in a view body.
@@ -76,9 +74,6 @@ struct OpenCodeApp: App {
     if !isTesting {
       MetricKitClient.liveValue.start()
       PerfRecording.launch()
-      SessionNotifications.shared.onOpen = { destination in
-        SceneWindows.store(for: destination, primary: Self.store).send(.notificationOpened(destination))
-      }
 #if !APP_STORE
       TuningOverlay.shared.start()
       TouchProbe.startIfEnabled()
@@ -88,7 +83,6 @@ struct OpenCodeApp: App {
     Self.installLabPasteboardImageIfRequested()
     Self.installLabPasteboardTextIfRequested()
     Self.resetLabModelPreferencesIfRequested()
-    LabVoiceKeys.seed(ProcessInfo.processInfo.environment)
     AnimationTimeScale.installLabHooksIfRequested()
     LabTapAuditTrace.start()
 #endif
@@ -185,11 +179,6 @@ struct OpenCodeApp: App {
     .commands {
       SessionNavigationCommands()
     }
-    .onChange(of: scenePhase) { _, phase in
-      guard phase == .background else { return }
-      let voiceCallLog = voiceCallLog
-      Task { await voiceCallLog.persistOpenCalls() }
-    }
   }
 
 #if DEBUG
@@ -230,23 +219,6 @@ enum OpenCodeLab {
   /// `-lab-increase-contrast YES`: UI tests can't switch the system setting.
   static var increasesContrast: Bool {
     ProcessInfo.processInfo.environment["OPENCODE_LAB_SERVER_URL"] != nil && UserDefaults.standard.bool(forKey: "lab-increase-contrast")
-  }
-}
-#endif
-
-#if DEBUG
-/// `OPENCODE_LAB_OPENAI_KEY` / `OPENCODE_LAB_XAI_KEY` (`NONE` or empty clears):
-/// seeded at launch so the first frame of every Voice view already sees them.
-enum LabVoiceKeys {
-  static func seed(_ environment: [String: String]) {
-    @Shared(.openAIAPIKey) var openAI: String?
-    @Shared(.xaiAPIKey) var xAI: String?
-    if let next = value(environment["OPENCODE_LAB_OPENAI_KEY"]), openAI != next { $openAI.withLock { $0 = next } }
-    if let next = value(environment["OPENCODE_LAB_XAI_KEY"]), xAI != next { $xAI.withLock { $0 = next } }
-  }
-
-  private static func value(_ raw: String?) -> String?? {
-    raw.map { $0.isEmpty || $0 == "NONE" ? nil : $0 }
   }
 }
 #endif

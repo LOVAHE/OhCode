@@ -250,7 +250,7 @@ struct PlusMenuTouchLifetimeTests {
       isOpen: open, handsOff: handsOff, items: [.camera, .photos, .files],
       buttonCenterX: 42, highlighted: nil, reduceMotion: true,
       colorScheme: .dark, dynamicTypeSize: .large,
-      onChoose: { _ in }, onPaste: { _ in }, onDismiss: {}
+      onChoose: { _ in }, onDismiss: {}
     )
   }
 

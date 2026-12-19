@@ -498,16 +498,9 @@ struct NewMessagesTests {
     }
   }
 
-  /// The reader's own message, spoken on a call or sent from another
-  /// client, reads what's above it: the divider goes, as after a send here.
-  @Test func voicePromptAdmittedClearsNewMessagesDivider() async {
-    var state = watching([user("m1"), reply("m2"), reply("m3")])
-    state.refresh = nil
-    state.newMessages = NewMessagesMark(itemID: "m3", lastItemID: "m3", generation: 1)
-    let store = resumeStore(state: state) { [] }
-    await store.send(.voicePromptAdmitted(sessionID: "ses_live"))
-    #expect(store.state.newMessages == nil)
-
+  /// The reader's own message, sent from another client, reads what's
+  /// above it: the divider goes, as after a send here.
+  @Test func anotherClientsPromptClearsNewMessagesDivider() async {
     var remote = watching([user("m1"), reply("m2"), reply("m3")])
     remote.newMessages = NewMessagesMark(itemID: "m3", lastItemID: "m3", generation: 1)
     let remoteStore = resumeStore(state: remote) { [] }

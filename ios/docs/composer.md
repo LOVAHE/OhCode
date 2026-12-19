@@ -304,11 +304,7 @@ extra attempts; the identity is observational only (network-resilience.md).
   Paste (when the pasteboard has an image). Tap opens; touch-and-hold (`composer.plusMenu.holdDuration`,
   or move) opens under the finger, slide highlights, release chooses. Releasing away
   leaves it open; back on the × closes. Paste takes taps only.
-- **Paste** is a real `UIPasteControl` so it never raises the paste alert. It's only
-  trusted at full opacity, unmasked, at the touched size, legible, with the target's
-  `pasteConfiguration` set before assignment. So the row is the control covered by an
-  opaque fill matched to the glass (`SystemPasteControl.glass`), with the cover hidden
-  from accessibility. `testPasteRowPastesAnotherAppsImageWithoutTheAlert`.
+- **Paste** is a regular menu row (`Button`) that triggers `.paste` via `onChoose`.
 - Haptics (`AttachmentMenuPress`): `.tap` on open, `.selection` per row reached, `.tap`
   on release-choose, nothing on close.
 - The + and a held mic are `excludedFromDrawerPan(isEnabled:)`, so a sideways drag
@@ -479,7 +475,7 @@ extra attempts; the identity is observational only (network-resilience.md).
   `ComposerMorph` stays drawn until Core Animation reports its fold removed
   (`completionCriteria: .removed`, guarded by the morph's generation like `PresenceGate`),
   then clears `.closing` with animations disabled so nothing retires early.
-- Content (`PlusPhotoSheetContent`): a `22 pt` translucent Liquid Glass grabber header
+- Content (`PlusPhotoSheetContent`): a `24 pt` translucent Liquid Glass grabber header
   (`plus-photo-grabber`, `36 × 5 pt` `.tertiary` capsule) sits above the 3-column photo grid,
   edge to edge in the glass (`composer.plusMenu.gridInset`, default 0), with the camera tile first and the
   newest 300 photos and videos three across from PhotoKit (`PhotoLibraryClient`,

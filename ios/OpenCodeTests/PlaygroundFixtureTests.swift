@@ -23,13 +23,12 @@ struct PlaygroundFixtureTests {
       if case let .single(.info(id, _)) = $0 { return id.hasPrefix(TranscriptTimeStamps.prefix) }
       return false
     })
-    // User groups (plain, attachments/pasted text, foldable long bubble, voice delegation, agent prompt)
+    // User groups (plain, attachments/pasted text, foldable long bubble, agent prompt)
     let userGroups = entries.compactMap { entry -> TranscriptUserMessage? in
       TranscriptUserMessage(entry: entry)
     }
-    #expect(userGroups.count >= 5)
-    #expect(userGroups.contains { $0.voiceDelegation?.callLogAttached == true })
-    #expect(userGroups.contains { $0.isFromAgent && $0.voiceDelegation == nil })
+    #expect(userGroups.count >= 4)
+    #expect(userGroups.contains { $0.isFromAgent })
     #expect(userGroups.contains { !$0.images.isEmpty && $0.files.contains { $0.pasted != nil } })
     // Compaction, model switch, tool groups, tool images, replyEnd with 5 links
     #expect(entries.contains { if case .single(.compaction) = $0 { true } else { false } })
@@ -84,14 +83,10 @@ struct PlaygroundFixtureTests {
       let built = engine.buildDrawerHomeState(configuration: .init(preset: .richMix, shortcuts: shortcuts))
       let hasCatchUp = !built.unreadKeys.isEmpty || !built.state.attentionSessionIDs.isEmpty
       switch shortcuts {
-      case .both:
-        #expect(hasCatchUp && built.whatsNewEnabled)
       case .catchUp:
-        #expect(hasCatchUp && !built.whatsNewEnabled)
-      case .whatsNew:
-        #expect(!hasCatchUp && built.whatsNewEnabled)
+        #expect(hasCatchUp)
       case .none:
-        #expect(!hasCatchUp && !built.whatsNewEnabled)
+        #expect(!hasCatchUp)
       }
     }
   }
@@ -138,7 +133,7 @@ struct PlaygroundFixtureTests {
       #expect(detail != nil, "\(state.rawValue)")
       switch state {
       case .empty:
-        #expect(detail?.draft.isEmpty == true && detail?.voice == nil && detail?.dictationHold == nil)
+        #expect(detail?.draft.isEmpty == true && detail?.dictationHold == nil)
       case .typingOneLine, .multiLine, .keyboardUp:
         #expect(detail?.draft.isEmpty == false)
       case .attachments:
@@ -156,22 +151,6 @@ struct PlaygroundFixtureTests {
         #expect(detail?.dictationHold?.armed == .cancel)
       case .dictationFinishing:
         #expect(detail?.isFinishingDictation == true)
-      case .callConnecting:
-        #expect(detail?.voice?.phase == .connecting)
-      case .callIdle, .callYouSpeaking, .callAgentSpeaking, .callBothSpeaking:
-        #expect(detail?.voice?.phase == .live)
-      case .callMuted:
-        #expect(detail?.voice?.isMuted == true)
-      case .callReconnecting:
-        #expect(detail?.voice?.isReconnecting == true)
-      case .callCaptions:
-        #expect(detail?.voice?.captions.isEmpty == false)
-      case .callNeedsInput:
-        #expect(detail?.voice?.targetNeedsInput == true)
-      case .callEnded:
-        #expect(detail?.voice?.phase == .dropped)
-      case .callFailed:
-        if case .failed = detail?.voice?.phase {} else { Issue.record("Expected failed call phase") }
       case .permissionDock:
         #expect(detail?.permissionRequests.isEmpty == false && detail?.isAnsweringRequest == true)
       case .questionDock:

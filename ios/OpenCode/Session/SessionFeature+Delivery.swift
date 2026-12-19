@@ -2,9 +2,8 @@ import ComposableArchitecture
 import Foundation
 extension SessionFeature {
   nonisolated enum DeliveryOutcome: Sendable {
-    /// `appliedModel` / `appliedAgent`: the model and agent this delivery
-    /// applied before its prompt.
-    case sent(sessionID: String, created: OpenCodeSession?, appliedModel: OpenCodeModelRef? = nil, appliedAgent: String? = nil)
+    /// `appliedModel`: the model this delivery applied before its prompt.
+    case sent(sessionID: String, created: OpenCodeSession?, appliedModel: OpenCodeModelRef? = nil)
     case failed(sessionID: String?, created: OpenCodeSession?, OpenCodeClientError)
     /// Stopped for what the reader asked: deleted (never posted, or taken
     /// back once admitted) or held by Stop before it was posted.
@@ -52,7 +51,6 @@ extension SessionFeature {
     clock: any Clock<Duration>,
     networkPath: NetworkPathClient,
     undeliveredPrompts: UndeliveredPrompts,
-    sessionNotifications: SessionNotificationsClient,
     pageReader: PageReaderClient
   ) -> PromptOutbox.Job {
     let deliver: PromptOutbox.Job = { handle in
@@ -154,8 +152,6 @@ extension SessionFeature {
           handle.report(.backgroundMoved(sessionID: sessionID, key: key, error))
         }
       }
-      // The agent this delivery switched the session to, for `.sent`.
-      var agentApplied: String?
       // The server has it: what was asked meanwhile reaches it now. A change
       // the server refused leaves the send as the server has it: still
       // there (a refused DELETE) or as it was posted (a refused PATCH).
@@ -168,7 +164,7 @@ extension SessionFeature {
             return .withdrawn(sessionID: sessionID, created: created)
           } catch {
             handle.report(.updateFailed(sessionID: sessionID, restoring: nil, error))
-            return .sent(sessionID: sessionID, created: created, appliedModel: appliedModel, appliedAgent: agentApplied)
+            return .sent(sessionID: sessionID, created: created, appliedModel: appliedModel)
           }
         }
         if let wanted = intent.changedDelivery {
@@ -184,7 +180,7 @@ extension SessionFeature {
         // Stopped while it was on its way, it's delivered all the same: Stop
         // never interrupts again on its own, which could end a run the
         // reader started since.
-        return .sent(sessionID: sessionID, created: created, appliedModel: appliedModel, appliedAgent: agentApplied)
+        return .sent(sessionID: sessionID, created: created, appliedModel: appliedModel)
       }
       // These are later user intents, not another attempt of the admitted send.
       func admitted(_ sessionID: String, _ created: OpenCodeSession?, appliedModel: OpenCodeModelRef? = nil) async -> DeliveryOutcome {
@@ -228,11 +224,6 @@ extension SessionFeature {
         // It landed after all, so nothing applied the model it carries (a
         // pick made since it failed, or the one it failed with): apply it
         // now, once, as its post would have. A failure leaves it waiting.
-        // Its agent too: a refusal leaves the pick waiting for the next send.
-        if let agent = handle.current().agent, !handle.current().waitsBehindRun,
-           (try? await openCodeClient.switchAgent(server, sessionID, agent)) != nil {
-          agentApplied = agent
-        }
         var applied: OpenCodeModelRef?
         if let model = handle.current().model, !handle.current().waitsBehindRun,
            (try? await openCodeClient.switchModel(server, sessionID, model)) != nil {
@@ -241,9 +232,6 @@ extension SessionFeature {
         log.info("\(sendID) already on the server")
         return await admitted(sessionID, created, appliedModel: applied)
       }
-      // Only sends from this phone carry a callback: the run that follows
-      // notifies this phone when it ends, through the server's notify plugin.
-      let callbackURL = await sessionNotifications.callbackURL(server)
       // The page is read now, once: never while browsing, never for a
       // message that didn't come from it.
       let first = handle.current()
@@ -270,25 +258,6 @@ extension SessionFeature {
         // prompt, never when it's picked; the server ignores an unchanged one.
         // A queued send waits behind the run, which its model mustn't switch
         // (`queuedPicks` applies it when the message starts).
-        // Agent Selection: the chosen agent goes first, the same way. A
-        // refused switch fails the send rather than posting it to the old agent.
-        if let agent = pending.agent, agentApplied != agent, !pending.waitsBehindRun {
-          handle.networkOperation.started()
-          atAttempt = signals.counts
-          do throws(OpenCodeClientError) {
-            try await openCodeClient.switchAgent(server, sessionID, agent)
-            agentApplied = agent
-            skippedLastWait = false
-          } catch {
-            attempts += 1
-            log.notice("\(sendID) couldn’t apply its agent to \(sessionID): \(error.logSummary)")
-            var error = error
-            if !error.isLocationMissing { error.message = "Couldn’t switch agent: \(error.message)" }
-            guard await waitToRetry(error) else { return failed(sessionID, created, error) }
-            handle.networkOperation.retried()
-            continue
-          }
-        }
         if let model = pending.model, !appliedModel, !pending.waitsBehindRun {
           handle.networkOperation.started()
           atAttempt = signals.counts
@@ -311,15 +280,13 @@ extension SessionFeature {
         attemptStarting()
         log.info("\(sendID) posting to \(sessionID), attempt \(attempts), \(pending.delivery.rawValue)")
         let postedAttachments = attachments
-        let posted: Result<Void, OpenCodeClientError> = await PromptNotification.$callbackURL.withValue(callbackURL) {
-          await PromptPageContext.$current.withValue(page) {
-            await PromptAutocompleteMentions.$current.withValue(pending.mentions) {
-              do throws(OpenCodeClientError) {
-                try await openCodeClient.sendPrompt(server, sessionID, pending.text, postedAttachments, pending.files.compactMap(\.reference), pending.messageID, pending.delivery)
-                return .success(())
-              } catch {
-                return .failure(error)
-              }
+        let posted: Result<Void, OpenCodeClientError> = await PromptPageContext.$current.withValue(page) {
+          await PromptAutocompleteMentions.$current.withValue(pending.mentions) {
+            do throws(OpenCodeClientError) {
+              try await openCodeClient.sendPrompt(server, sessionID, pending.text, postedAttachments, pending.files.compactMap(\.reference), pending.messageID, pending.delivery)
+              return .success(())
+            } catch {
+              return .failure(error)
             }
           }
         }

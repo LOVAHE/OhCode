@@ -51,8 +51,7 @@ extension SessionFeature.State {
 
     /// A draft's project can change until its first send leaves: from then on
     /// that send (and any retry) goes to the session it creates in it.
-    /// A call started here creates the session in it straight away.
-    var canChooseProject: Bool { session == nil && outboxDraftID == nil && callSessionID == nil && items.isEmpty }
+    var canChooseProject: Bool { session == nil && outboxDraftID == nil && items.isEmpty }
 
     static let recentProjectLimit = 5
 }

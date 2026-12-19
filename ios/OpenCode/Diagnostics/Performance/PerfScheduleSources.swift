@@ -24,7 +24,6 @@ nonisolated enum PerfScheduleSources {
     Rule(source: "home.cachedTranscriptRefresh", tokens: ["cachedTranscriptRefreshed"]),
     Rule(source: "home.attentionRefresh", tokens: ["attentionRefreshed"]),
     Rule(source: "home.activeAncestry", tokens: ["activeAncestryResolved"]),
-    Rule(source: "home.sessionActivityWait", tokens: ["sessionActivitySettled"]),
     Rule(source: "home.lastKnownActivityExpiry", tokens: ["lastKnownActivityExpired"]),
     Rule(source: "home.backgroundHoldEnded", tokens: ["backgroundHoldEnded"]),
     Rule(source: "reconnect.graceTimer", tokens: ["reconnectingGraceElapsed"]),

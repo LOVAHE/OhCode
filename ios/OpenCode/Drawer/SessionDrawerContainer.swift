@@ -43,9 +43,9 @@ struct SessionDrawerContainer<Content: View, Drawer: View, Chrome: View, Behind:
   var contentSessionID: String?
   /// Subagents pushed over the session, bottom first (`SessionPageStack`).
   var pages: [SessionStackPage] = []
-  /// Settings or What’s New is over Home: it takes the status bar's tap.
+  /// Settings is over Home: it takes the status bar's tap.
   var isCovered = false
-  /// Settings or What’s New covers Home completely and at rest, pausing the
+  /// Settings covers Home completely and at rest, pausing the
   /// card's running animations (`setScreenCovered`).
   var settingsCover: SettingsCover?
   /// The reader went back until `depth` pages remain.
@@ -273,7 +273,7 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     // touches), or open but drawn shut (the card takes none).
     guard mayRecoverCard, sidebarShown == nil, spring == nil, modeAnimator == nil else { return nil }
     let pose = drawnCardPose
-    guard abs(pose.m22 - 1) < 0.01, abs(pose.m41 - cardView.transform.tx) < 0.5 else { return nil }
+    guard abs(pose.m22 - cardScale(at: pose.m41)) < 0.01, abs(pose.m41 - cardView.transform.tx) < 0.5 else { return nil }
     let ajar = !isPresented && pose.m41 >= 1
     let shutWhileOpen = isPresented && abs(pose.m41) < 1 && drawerWidth > 0
     guard ajar || shutWhileOpen else { return nil }
@@ -365,9 +365,9 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     // stay pinned to its bottom (it covers them while search has it), and
     // its inset can't go stale and strand them mid-drawer. Dragging the list
     // puts search's keyboard away.
-    // Home passes fixed container insets from its unscaled GeometryReader.
-    // A phone drawer's scale must not feed new safe areas into its layout.
-    drawerHost.safeAreaRegions = recedes ? [] : .container
+    // Home passes fixed container insets from its GeometryReader, so a
+    // phone drawer takes no safe areas of its own into its layout.
+    drawerHost.safeAreaRegions = isPhoneDrawer ? [] : .container
     drawerHost.view.isHidden = !isPresented
     drawerHost.view.isUserInteractionEnabled = isPresented
     view.addSubview(drawerHost.view)
@@ -377,8 +377,8 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     drawerDimView.isUserInteractionEnabled = false
     drawerDimView.isAccessibilityElement = false
     drawerDimView.isHidden = !isPresented
-    // Full-size, outside the scaled host: the receding list must not expose
-    // a bright strip of window background around its edges in light mode.
+    // Full-size, under the card: the window background the shrinking card
+    // uncovers beside the list dims with it, never a bright strip.
     view.addSubview(drawerDimView)
 
     addChild(chromeHost)
@@ -408,6 +408,7 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     cardView.backgroundColor = ThemePalette.uiCanvas
     cardView.clipsToBounds = true
     cardView.layer.cornerCurve = .continuous
+    cardView.onSafeAreaInsetsChange = { [weak self] in self?.holdContentSafeArea() }
     view.addSubview(cardView)
 
     addChild(contentHost)
@@ -711,7 +712,7 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     guard presented != isPresented, sidebarShown == nil || !presented else { return }
     isPresented = presented
     // The drawer button opens it; a programmatic close is a session row,
-    // New Session, Catch Up or What’s New taking the card back, and those
+    // New Session or Catch Up taking the card back, and those
     // navigation taps stay quiet. Closing by hand (a drag, a tap on the
     // card, Escape) plays through `endDrag` and `closeDrawer`.
     if presented { onCommitted() }
@@ -798,7 +799,7 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
   /// A shut card about to move holds its keyboard: only the session's own
   /// screen on a phone, never Catch Up's stack or a pushed subagent.
   private func holdKeyboardIfShut() {
-    guard recedes, cardView.transform.tx == 0, catchUp == nil, !pageStack.canGoBack,
+    guard isPhoneDrawer, cardView.transform.tx == 0, catchUp == nil, !pageStack.canGoBack,
           !isContentSuspended else { return }
     keyboardHold.begin(content: contentHost.view)
   }
@@ -1077,13 +1078,12 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     guard catchUp == nil else { return }
     let progress = drawerWidth > 0 ? min(max(offset / drawerWidth, 0), 1) : 0
     if progress > 0 { setDrawerAvailable(true) }
-    cardView.transform = CGAffineTransform(translationX: offset, y: 0)
-    cardView.layer.cornerRadius = DrawerCorner.radius(isMoving: isCardMoving, offset: offset, display: displayCornerRadius)
+    let scale = cardScale(at: offset)
+    cardView.transform = DrawerCardScale.transform(offset: offset, scale: scale)
+    cardView.layer.cornerRadius = DrawerCorner.radius(isMoving: isCardMoving, offset: offset, display: displayCornerRadius) / scale
     dimmingView.alpha = progress
     let dimmingHidden = progress == 0 && UIView.inheritedAnimationDuration == 0
     if dimmingView.isHidden != dimmingHidden { dimmingView.isHidden = dimmingHidden }
-    let scale = DrawerDepth.scale(progress: progress, reducedMotion: reducedMotion || !recedes)
-    drawerHost.view.transform = CGAffineTransform(scaleX: scale, y: scale)
     drawerDimView.alpha = sidebarShown != nil ? 0 : DrawerDim.alpha(progress: progress, maximum: DrawerDim.maximum(for: traitCollection))
     applyAccessibilityAndHitTesting(drawerProgress: progress)
     keyboardHold.follow(card: cardView, dim: progress, color: DrawerScrim.color.resolvedColor(with: traitCollection))
@@ -1097,11 +1097,21 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
 #endif
   }
 
-  /// Only a phone's drawer recedes. An iPad keeps its drawer and sidebar in
-  /// the window's safe area, clear of its window controls. The device, not
-  /// the trait: `viewDidLoad` runs before the view has a window.
-  var recedes: Bool {
+  /// Only a phone's drawer shrinks the card beside it. An iPad keeps its
+  /// drawer and sidebar in the window's safe area, clear of its window
+  /// controls. The device, not the trait: `viewDidLoad` runs before the view
+  /// has a window.
+  var isPhoneDrawer: Bool {
     sidebarShown == nil && UIDevice.current.userInterfaceIdiom == .phone
+  }
+
+  func cardScale(at offset: CGFloat) -> CGFloat {
+    let progress = drawerWidth > 0 ? min(max(offset / drawerWidth, 0), 1) : 0
+    return DrawerCardScale.scale(progress: progress, reducedMotion: reducedMotion || !isPhoneDrawer)
+  }
+
+  func cardTransform(at offset: CGFloat) -> CGAffineTransform {
+    DrawerCardScale.transform(offset: offset, scale: cardScale(at: offset))
   }
 
 
@@ -1109,6 +1119,17 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
   override func viewSafeAreaInsetsDidChange() {
     super.viewSafeAreaInsetsDidChange()
     reportWindowBottomInset()
+    holdContentSafeArea()
+  }
+
+  func holdContentSafeArea() {
+    var held = UIEdgeInsets.zero
+    if catchUp == nil, !cardView.locksSafeAreaInsets, isPhoneDrawer {
+      let inherited = cardView.safeAreaInsets
+      held.top = max(view.safeAreaInsets.top - inherited.top, 0)
+      held.bottom = max(view.safeAreaInsets.bottom - inherited.bottom, 0)
+    }
+    if contentHost.additionalSafeAreaInsets != held { contentHost.additionalSafeAreaInsets = held }
   }
 
   /// The window's safe area never includes the keyboard.
@@ -1138,7 +1159,7 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
   /// - wait for 8 pt before choosing an axis, then fail immediately for vertical;
   /// - make descendant scroll pans wait for that decision (never simultaneous);
   /// - cancel a pending Button touch only after a horizontal pan wins;
-  /// - while open, a leftward drag anywhere (rows too, bar Inbox Sidebar's)
+  /// - while open, a leftward drag anywhere (rows too)
   ///   closes the drawer, and a rightward drag on the list
   ///   slides its rows to reveal their times;
   /// - yield to a horizontal code, table, or attachment scroller while it can

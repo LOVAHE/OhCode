@@ -127,14 +127,10 @@ final class PlaygroundSessionHost {
       @Shared(.pinnedSessionKeys) var pinnedKeys
       @Shared(.manuallyUnreadSessionKeys) var unreadKeys
       @Shared(.mutedSessionKeys) var mutedKeys
-      @Shared(.whatsNewSeenIDs) var seenWhatsNew
-      @Shared(.whatsNewButtonEnabled) var whatsNewEnabled
       @Shared(.savedServers) var savedServers
       $pinnedKeys.withLock { $0 = built.pinnedKeys }
       $unreadKeys.withLock { $0 = built.unreadKeys }
       $mutedKeys.withLock { $0 = built.mutedKeys }
-      $seenWhatsNew.withLock { $0 = built.whatsNewSeenIDs }
-      $whatsNewEnabled.withLock { $0 = built.whatsNewEnabled }
       $savedServers.withLock {
         $0 = configuration.preset == .offline
           ? [PlaygroundFixtureEngine.server, PlaygroundFixtureEngine.studioServer, PlaygroundFixtureEngine.kitboxServer]
@@ -172,52 +168,11 @@ final class PlaygroundSessionHost {
     values.undeliveredPrompts = UndeliveredPrompts()
     values.linkPreviewClient = LinkPreviewFixtures.immediateClient
     values.systemIntegration = .testValue
-    values.sessionNotifications = .testValue
-    values.notificationPermission = .testValue
     values.inAppNoticeSettings = .testValue
-    values.deliveredNotifications = .testValue
-    values.appIconBadge = .testValue
-    values.voiceLiveActivity = .testValue
     values.dictationLiveActivity = .testValue
-    values.sessionLiveActivity = .testValue
-    values.voiceCallLog = .testValue
     values.shareInbox = .testValue
     values.traceUploader = .testValue
     values.problemReportCapture = .testValue
-    values.liveSocketWarmer = .testValue
-    values.raiseToEar = .testValue
-    values.realtimePreflight = RealtimePreflightClient(verify: { _, _ in })
-    values.voiceCall = VoiceCallClient(
-      start: { _, _ in
-        AsyncThrowingStream { continuation in
-          let task = Task {
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            continuation.yield(.connected)
-            let start = ContinuousClock.now
-            var script = VoiceScriptedDemo.script
-            while !Task.isCancelled {
-              let elapsed = (ContinuousClock.now - start).seconds
-              let levels = VoiceScriptedDemo.levels(at: elapsed.truncatingRemainder(dividingBy: VoiceScriptedDemo.loop))
-              VoiceAudioLevels.shared.setLevels(user: levels.user, assistant: levels.agent)
-              while let next = script.first, next.time <= elapsed {
-                continuation.yield(next.event)
-                script.removeFirst()
-              }
-              try? await Task.sleep(for: .milliseconds(16))
-            }
-          }
-          continuation.onTermination = { _ in
-            task.cancel()
-            VoiceAudioLevels.shared.reset()
-          }
-        }
-      },
-      completeFunction: { _, _ in },
-      setMuted: { _ in },
-      updateInstructions: { _, _ in },
-      end: {}
-    )
     let dictationContinuations = LockIsolated<[Int: AsyncThrowingStream<String, Error>.Continuation]>([:])
     let nextPress = LockIsolated(0)
     values.dictation = DictationClient(
@@ -257,17 +212,6 @@ final class PlaygroundSessionHost {
         dictationContinuations.withValue { $0.removeValue(forKey: press) }?.finish()
       }
     )
-
-    // Seed an API key and voice mode in the playground's in-memory keychain/appStorage
-    // so the composer shows the Voice Call button by default.
-    withDependencies {
-      $0 = values
-    } operation: {
-      @Shared(.voiceModeEnabled) var voiceModeEnabled = false
-      @Shared(.openAIAPIKey) var openAIAPIKey: String?
-      $voiceModeEnabled.withLock { $0 = true }
-      $openAIAPIKey.withLock { $0 = "sk-playground-fixture" }
-    }
   }
 }
 #endif

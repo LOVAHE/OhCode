@@ -153,7 +153,7 @@ struct MultipleWindowsTests {
   @Test func onlyTheFirstWindowDoesAppWideWork() {
     #expect(AppFeature.Action.systemActionsTask.isAppWide)
     #expect(AppFeature.Action.pendingSharesRequested.isAppWide)
-    #expect(AppFeature.Action.home(.systemPublishRequested(voiceAvailable: true)).isAppWide)
+    #expect(AppFeature.Action.home(.systemPublishRequested).isAppWide)
     #expect(!AppFeature.Action.home(.sessionTapped("a")).isAppWide)
   }
 
@@ -186,19 +186,6 @@ struct MultipleWindowsTests {
     #expect(reads.sent == 2)
     _ = try await reads.run("other", read)
     #expect(reads.sent == 3)
-  }
-
-  @MainActor @Test func aCallBelongsToOneWindow() {
-    let first = SceneWindow()
-    let second = SceneWindow()
-    SceneWindows.noteCall(first, active: true)
-    defer { SceneWindows.noteCall(first, active: false) }
-    #expect(SceneWindows.callIsElsewhere(second))
-    #expect(!SceneWindows.callIsElsewhere(first))
-    SceneWindows.noteCall(second, active: true)
-    #expect(SceneWindows.callIsElsewhere(second), "The first call keeps the line")
-    SceneWindows.noteCall(first, active: false)
-    #expect(!SceneWindows.callIsElsewhere(second))
   }
 
   @MainActor @Test func oneWindowIsAlwaysTheFrontWindow() {
@@ -463,30 +450,6 @@ struct AppWideWorkTests {
     #expect(handled.value == ["primary"], "An intent running in the background is handled with no scene connected")
     #expect(listens.value == 1)
     _ = window
-  }
-
-  @Test func aNotificationNeverGoesToAClosedWindow() {
-    let server = OpenCodeServer(url: "https://saved.example", username: "kit", password: "test")
-    let session = OpenCodeSession(id: "ses_shown", title: "Shown", projectID: "prj_app", directory: "/work/app", updatedAt: Date(timeIntervalSince1970: 300))
-    var state = AppFeature.State()
-    state.home = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [session], activeSessionIDs: []))
-    state.home?.sessionDetail = SessionFeature.State(server: server, session: session, cachedItems: [])
-    let showing = Store(initialState: state) { AppFeature() }
-
-    let roster = WindowRoster(multipleWindows: true)
-    let work = AppWideWork(roster: roster)
-    let primary = store("primary")
-    let first = window(roster, work)
-    let second = WindowStore(roster: roster, appWideWork: work) { _, _ in showing }
-    _ = first.resolve(target: nil, primary: primary)
-    _ = second.resolve(target: nil, primary: primary)
-    let destination = NotificationDestination(serverKey: server.persistenceID, sessionID: session.id)
-    #expect(SceneWindows.store(for: destination, roster: roster, work: work, active: nil) === showing)
-
-    // Closed; SwiftUI keeps its state. The tap goes to the window doing the app-wide work.
-    roster.detached(second)
-    #expect(SceneWindows.store(for: destination, roster: roster, work: work, active: nil) === primary)
-    _ = (first, second)
   }
 
   @Test func anIPhoneKeepsOneStoreThroughADisconnectAndReturn() async throws {

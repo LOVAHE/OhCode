@@ -408,8 +408,7 @@ nonisolated final class TeamFeedbackRuntime: Sendable {
       serverID: "",
       screen: screen,
       project: nil,
-      connection: "Connected",
-      call: nil
+      connection: "Connected"
     )
     let bundle = await ProblemReportsBuild.make(
       id: reportID,
@@ -465,9 +464,6 @@ nonisolated final class TeamFeedbackRuntime: Sendable {
       "build": report.device.build,
       "distribution": report.device.distribution,
     ]
-    if let liveActivities = report.device.liveActivities, !liveActivities.isEmpty {
-      deviceDict["liveActivities"] = liveActivities
-    }
 
     var bundleDict: [String: Any] = [
       "device": deviceDict,

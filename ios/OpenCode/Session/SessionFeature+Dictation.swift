@@ -12,14 +12,12 @@ extension SessionFeature {
       }
       // A tap while the engine is still finalizing is almost always a
       // double-tap on stop; restarting would race the pending teardown.
-      // A call owns the audio session while it lasts.
-      guard !state.isFinishingDictation, !state.callOwnsAudio else { return .none }
+      guard !state.isFinishingDictation else { return .none }
       haptics.play(.tap)
       return startDictation(&state)
 
     case .dictation(.micPressBegan):
-      // A call owns the audio session while it lasts.
-      guard !state.isDictating, !state.callOwnsAudio else { return .none }
+      guard !state.isDictating else { return .none }
       if case let .finishing(send) = state.dictationPhase {
         // Sent from the locked bar and pressed again before its last words
         // landed: that message finalizes and goes out on its own, with its
@@ -114,7 +112,6 @@ extension SessionFeature {
     case .dictation(let .stopped(errorMessage, recording, audio)) where recording != state.dictationRecording:
       guard let sending = state.sendingDictation, sending.recording == recording else { return .none }
       state.sendingDictation = nil
-      if state.isVoiceAvailable { state.dictationEndedAt = date.now }
       guard errorMessage == nil else {
         haptics.play(.error)
         return .none
@@ -211,18 +208,8 @@ extension SessionFeature {
     // Every keystroke comes through here: an in-place mutation of `dictation`
     // notifies its observers even if it changes nothing.
     guard state.dictation.phase != .idle || state.dictation.hold != nil else { return .none }
-    let endedAt: Date? = state.dictationPhase != .idle && state.isVoiceAvailable ? date.now : nil
-    return DictationFeature.stop(&state.dictation, endedAt: endedAt, dictation: dictation)
+    return DictationFeature.stop(&state.dictation, dictation: dictation)
       .map(Action.dictation)
-  }
-
-  /// Something else takes the mic (a call): stops at once, keeping the
-  /// words heard so far in the draft, as an interruption does. Finishes
-  /// once the recording is discarded and dictation has let go of the audio
-  /// session.
-  func yieldDictation(_ state: inout State) -> Effect<Action> {
-    if let hold = state.dictationHold { state.draft = hold.text }
-    return .concatenate(stopDictation(&state), releaseDictationHold(.call))
   }
 
   /// Ends a dictation audio session still held ready after a recording, if

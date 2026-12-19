@@ -22,8 +22,8 @@ final class DriveWorkingOrderTests: FixtureUITestCase {
     try await Task.sleep(for: .seconds(6))
 
     let token = String(UUID().uuidString.prefix(6))
-    let text = "Voice delegation. Instruction is the user's own spoken words since the previous delegation.\n{\n  \"instruction\" : \"improve the desk lockbox \(token) slow 5000\"\n}"
-    let message = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'voice-message' AND value CONTAINS %@", token)).firstMatch
+    let text = "improve the desk lockbox \(token) slow 5000"
+    let message = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", token)).firstMatch
     let working = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Working'")).firstMatch
     let sent = Date()
     _ = try await fixture(path: "/api/session/\(id)/prompt", body: ["text": text, "delivery": "steer"])

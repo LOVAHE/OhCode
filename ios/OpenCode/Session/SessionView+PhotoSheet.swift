@@ -40,6 +40,7 @@ final class PhotoSheetPresentation {
   var menuTakesBack = false
   var restingComposer: CGRect?
   var focusReturn: SessionFeature.State.TaskIdentity?
+  var holdsKeyboardPlace = false
   var pickerGeneration = 0
   var pickerFrame = CGRect.zero
 }
@@ -87,9 +88,9 @@ extension SessionView {
 
   /// Photos as a sheet the menu's glass grows into (ChatGPT's): Apple's
   /// photo picker inline, with Back, the camera and Add along its foot. The
-  /// menu's rows blur out as its content blurs in. With the keyboard up it
-  /// rests on the keys, in the app's window: the picker runs out of process
-  /// and can't be drawn on the keys' own window.
+  /// menu's rows blur out as its content blurs in. It takes the keyboard's
+  /// place: the keys go as it grows (the picker runs out of process and
+  /// can't be drawn on their window) and come back as it leaves.
   var photoSheetSurface: some View {
     photoSheetMorph(inKeyboardBand: false) { photoSheetContent }
     .photosPicker(
@@ -116,6 +117,7 @@ extension SessionView {
         photoSheetFoldsToComposer = false
         photoSheetDetent.isExpanded = false
         finishPhotoFocusReturn()
+        releasePhotoSheetKeyboardPlace(expectingKeyboard: false, animated: true)
       }
     }
     .onChange(of: showsAllPhotos) { _, shown in
@@ -134,7 +136,7 @@ extension SessionView {
       onDragEnded: { settlePhotoSheet(predicted: $0, velocity: $1) },
       onDragCancelled: { settlePhotoSheet(predicted: nil, velocity: 0) },
       onToggleExpand: togglePhotoSheetExpand,
-      onDismiss: { closePhotoSheet(restoresFocus: false) }
+      onDismiss: { closePhotoSheet() }
     )
   }
 
@@ -146,7 +148,7 @@ extension SessionView {
       frame: photoSheetPresentation.pickerFrame,
       allowsVideos: store.supportsFileUploads,
       generation: photoSheetPresentation.pickerGeneration,
-      onDismiss: { closePhotoSheet(restoresFocus: false) }
+      onDismiss: { closePhotoSheet() }
     )
   }
 
@@ -183,13 +185,9 @@ extension SessionView {
       openedFrom: photoSheetSource == .zero ? nil : photoSheetSource,
       landsOn: photoSheetLandsOn,
       sourceRadius: AttachmentMenuMetrics.cornerRadius,
-      contentHasKeyboard: true,
-      keyboardStaysAsItFolds: true,
-      target: { screen, keyboardTop in
+      target: { screen in
         let wide = screen.width > 600
-        return ComposerMorphGeometry.sheet(
-          top: top, column: wide ? column : nil, screen: screen, keyboardTop: keyboardTop, ceiling: ceiling
-        )
+        return ComposerMorphGeometry.sheet(top: top, column: wide ? column : nil, screen: screen, ceiling: ceiling)
       },
       contentKey: AnyHashable(photoSheetDetent.isExpanded),
       traceName: band ? "photo-band" : "photo-sheet",
@@ -214,7 +212,7 @@ extension SessionView {
       translatesDownward: photoSheetDetent.dragOriginExpanded == false,
       backdropBlur: band || reduceTransparency ? 0 : ComposerMorphTunables.photoBackdropBlur.value,
       backdropDim: band ? 0 : ComposerMorphTunables.photoBackdropDim.value * (reduceTransparency ? 1.6 : 1),
-      onDismiss: { closePhotoSheet(restoresFocus: false) },
+      onDismiss: { closePhotoSheet() },
       content: content
     )
   }
@@ -252,28 +250,20 @@ extension SessionView {
     }
   }
 
-  /// The sheet's resting top: the composer's (`composerSheetTop`), or
-  /// higher for `pickers.photos.height`, never above the header.
+  /// The sheet's resting top: tall enough, standing on the screen's bottom,
+  /// for `pickers.photos.rows` of the picker's grid between the grabber and
+  /// the foot, or higher for `pickers.photos.height`, never above the header.
   func photoSheetCompactTop(composer: CGRect) -> CGFloat {
-    let base = composerSheetTop(composer: composer)
-    let share = PickerTunables.photoHeight.value
-    guard share > 0, let window = scrollEdgeBridge.sendTransition.input?.window else { return base }
     let ceiling = headerHeight + ModelPickerTunables.headerGap.value
-    return max(min(base, window.bounds.height * (1 - share)), ceiling)
-  }
-
-  /// Where a sheet grown from the composer rests: the composer's top with
-  /// the keyboard up; with it down, as high as the composer would stand over
-  /// the keyboard or `mediumMax` (`470 pt`).
-  private func composerSheetTop(composer: CGRect) -> CGFloat {
-    let window = scrollEdgeBridge.sendTransition.input?.window
-    let keyboard = DockedKeyboard.frameInScreen?.height ?? 0
-    let software = keyboard > 120
-    if messageFieldFocused, software { return composer.minY }
-    let minLift = max(ComposerMorphTunables.leastLift.value, ModelPickerTunables.mediumMax.value - max(composer.height, 56))
-    let lift = software ? keyboard - (window?.safeAreaInsets.bottom ?? 0) : minLift
-    let bar = messageFieldFocused ? max(keyboard - (window?.safeAreaInsets.bottom ?? 0), 0) : 0
-    return composer.minY - max(lift - bar, 0)
+    guard let window = scrollEdgeBridge.sendTransition.input?.window ?? activeSceneWindow() else { return ceiling }
+    let bounds = window.bounds
+    let wide = bounds.width > 600 && composer.width > 0
+    let width = wide ? composer.width : bounds.width - ComposerMorphTunables.sideInset.value * 2
+    let floor = bounds.height - ComposerMorphTunables.bottomInset.value
+    var top = floor - PlusPhotoSheetContent.height(rows: PickerTunables.photoRows.value, width: width)
+    let share = PickerTunables.photoHeight.value
+    if share > 0 { top = min(top, bounds.height * (1 - share)) }
+    return max(top, ceiling)
   }
 
   private var photoSheetMenuRows: AnyView {
@@ -294,8 +284,7 @@ extension SessionView {
         isInteractive: isInteractive,
         entranceProgress: entranceProgress,
         menuWidth: attachmentMenuAnchors.menu.width,
-        onChoose: tapAttachmentRow,
-        onPaste: pasteAttachments
+        onChoose: tapAttachmentRow
       )
       .equatable()
     )
@@ -321,17 +310,21 @@ extension SessionView {
     }
     photoFocusReturn = nil
     photoSheetRestoresFocus = hadKeyboard
-    // Where the composer rests with the keyboard up: a photo taken with the
-    // sheet's camera flies to its place in it as the keyboard comes back.
+    // Where the composer rests with the keyboard up: the sheet folds, and a
+    // photo taken with its camera flies, to its place there as the keyboard
+    // comes back.
     photoSheetRestingComposer = hadKeyboard && scrollEdgeBridge.composerFrame != .zero ? scrollEdgeBridge.composerFrame : nil
     // The menu itself doesn't give the keyboard back: the sheet does.
     attachmentMenuRestoresFocus = false
     #if DEBUG
     ComposerMorphTrace.begin("photo-sheet", phase: "open")
     #endif
-    // The keyboard stays up (Kit: “When the keyboard is up and you open the
-    // photo picker, it puts the keyboard down. Why would it do that?”), and
-    // the sheet rests on it.
+    // The keys go as it grows, in its spring's turn, and the transcript keeps
+    // their place until they come back (ChatGPT's: the sheet takes it).
+    if hadKeyboard, !photoSheetPresentation.holdsKeyboardPlace {
+      photoSheetPresentation.holdsKeyboardPlace = true
+      scrollEdgeBridge.holdKeyboardPlace()
+    }
     let openAnimation = Motion.panelOpen.animation(reduceMotion: reducedMotion)
     photoSheet.armThenOpen(
       openAnimation,
@@ -341,6 +334,9 @@ extension SessionView {
       ComposerMorphTrace.mark("photo-sheet", "prepared")
       #endif
     } launch: {
+      if messageFieldFocused || scrollEdgeBridge.sendTransition.input?.isFirstResponder == true {
+        dismissComposerKeyboard()
+      }
     } opened: {
       #if DEBUG
       ComposerMorphTrace.mark("photo-sheet", "spring")
@@ -422,8 +418,8 @@ extension SessionView {
       }
       return
     }
-    // Usually the keyboard never left; its edge only rides the keyboard's
-    // curve when it has to come back.
+    // The keyboard went as the sheet opened: unless it's somehow still up,
+    // the sheet's edge rides its curve as it comes back.
     let keyboardStayed = scrollEdgeBridge.sendTransition.input?.isFirstResponder == true
     var raised = false
     photoSheet.launchThenFold(animation, reduceMotion: reducedMotion) {
@@ -434,6 +430,7 @@ extension SessionView {
     } landed: {
       handMenuBackOnLanding()
     }
+    releasePhotoSheetKeyboardPlace(expectingKeyboard: true, animated: true)
   }
 
   /// The menu takes its glass back as the fold lands, in that commit: until
@@ -454,13 +451,14 @@ extension SessionView {
   }
 
   /// Dismisses the sheet and the menu (Add, the ×, a tap outside, or dragging
-  /// down): the sheet scales into the + and fades, keeping its content sharp.
-  func closePhotoSheet(restoresFocus: Bool = true, velocity: CGFloat = 0, completion: @escaping () -> Void = {}) {
+  /// down): the sheet scales into the + and fades, keeping its content sharp,
+  /// and the keyboard comes back if it was up.
+  func closePhotoSheet(velocity: CGFloat = 0, completion: @escaping () -> Void = {}) {
     guard photoSheet.isOpening else { return }
     #if DEBUG
     ComposerMorphTrace.begin("photo-sheet", phase: "close")
     #endif
-    let restores = photoSheetRestoresFocus && restoresFocus
+    let restores = photoSheetRestoresFocus
     var destination = attachmentMenuAnchors.seed
     if restores, let rest = photoSheetRestingComposer {
       // Fold toward the + above the returning keyboard, not its stale position
@@ -497,6 +495,7 @@ extension SessionView {
       PhotoReturnTrace.mark("focus-after")
       #endif
     }
+    releasePhotoSheetKeyboardPlace(expectingKeyboard: restores, animated: true)
     // Keep expansion owned by the photo sheet through UIKit's synchronous
     // layout. Clearing it before focus arrived collapsed the composer by
     // 44 pt, then expanded it again in the keyboard's first frame.
@@ -523,6 +522,7 @@ extension SessionView {
       reduceMotion: reducedMotion,
       contentFollowsFold: true
     )
+    releasePhotoSheetKeyboardPlace(expectingKeyboard: false, animated: true)
   }
 
   func resetPhotoSheet() {
@@ -539,6 +539,16 @@ extension SessionView {
     photoFlights.cancelAll()
     photoSheetRestoresFocus = false
     photoSheetKeepsMenu = false
+    releasePhotoSheetKeyboardPlace(expectingKeyboard: false, animated: false)
+  }
+
+  private func releasePhotoSheetKeyboardPlace(expectingKeyboard: Bool, animated: Bool) {
+    guard photoSheetPresentation.holdsKeyboardPlace else { return }
+    photoSheetPresentation.holdsKeyboardPlace = false
+    scrollEdgeBridge.releaseKeyboardPlace(
+      expectingKeyboardReturn: expectingKeyboard || scrollEdgeBridge.sendTransition.input?.isFirstResponder == true,
+      animated: animated && !reducedMotion
+    )
   }
 
   /// The hidden composer can reject the first responder handoff during the
@@ -643,12 +653,6 @@ extension SessionView {
     let windows = scene?.windows ?? []
     return windows.first { $0.isKeyWindow && $0.windowLevel == .normal }
       ?? windows.first { !$0.isHidden && $0.windowLevel == .normal }
-  }
-
-  func pasteAttachments(_ providers: [NSItemProvider]) {
-    attachmentMenuRestoresFocus = true
-    startImageImport(providers.map(ComposerImageSource.itemProvider))
-    closeAttachmentMenu()
   }
 
   /// Picker taps attach immediately: images on the inline image path,

@@ -10,7 +10,6 @@
       "ImagePreviewLabTests/testCompareImageBento",
       "BrowserCompareTests",
       "OpenLinksInAppsCompareTests",
-      "WhatsNewCompareTests",
       "CatchUpFinishCompareTests",
       "SettingsCompareTests",
       "ServerDetailsLabTests",
@@ -22,7 +21,6 @@
       "HeaderCompareTests",
       "PasteCardCompareTests",
       "TitleLoadingCompareTests",
-      "VoiceLinkCompareTests",
       "DrawerDemoTests",
       "TourTests",
       "HomeInboxDemoTests",
@@ -44,24 +42,15 @@
       "GauntletTests/testCompareDrawerRunningRows",
       "GauntletTests/testCompareDrawerTitleOffline",
       "GauntletTests/testCaptureDrawerShowcase",
-      "FloatingCallTests/testFloatingCallCompare",
-      "FloatingCallTests/testFloatingCallDraggedToLeadingSide",
       "DrawerTypographyCompareTests",
       "DrawerStyleStillsTests",
       "LinkIconsLabTests/testStills",
       "LinkIconsLabTests/testCompareLinkIcons",
       "DrawerStyleCompareTests",
       "QueuedMessagesCompareTests",
-      "LivingOrbLabTests/testStateColourTour",
-      "FloatingCallTests/testFloatingCallMotionTour",
       "OnboardingPlaygroundLabTests/testRecordVariants",
       "OpticalInsetLabTests/testSurveyAppGlyphInsets",
-      "OpticalInsetLabTests/testSurveyComposerGlyphInsets",
-      "LivingOrbLabTests/testOneShapeStages",
-      "LivingOrbLabTests/testOneShapeControlsClearTheKeyboard",
-      "LivingOrbLabTests/testRimSpinnerConnects",
-      "LivingOrbLabTests/testLiftAndSpinUp",
-      "LivingOrbLabTests/testRedialLoop"
+      "OpticalInsetLabTests/testSurveyComposerGlyphInsets"
     ]
   }
 }

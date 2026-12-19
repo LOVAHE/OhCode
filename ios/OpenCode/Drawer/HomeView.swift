@@ -11,12 +11,10 @@ struct HomeView: View {
   @Bindable var store: StoreOf<HomeFeature>
   @Environment(\.scenePhase) var scenePhase
   @Environment(\.accessibilityReduceMotion) var reducedMotion
-  @Environment(\.isTuningPlayground) private var isTuningPlayground
 #if !APP_STORE
   @Environment(\.composerPlaygroundBridge) private var composerPlaygroundBridge
 #endif
   @Dependency(\.haptics) var haptics
-  @Dependency(\.sessionNotifications) private var sessionNotifications
   @State var isSessionDrawerPresented: Bool
   /// True when an app-level sheet, alert, or onboarding covers Home in this window.
   let isBlockedByAppOverlay: Bool
@@ -37,7 +35,6 @@ struct HomeView: View {
   @Environment(\.displayScale) private var displayScale
   @Environment(\.accessibilityReduceTransparency) var reducedTransparency
   @Environment(\.colorSchemeContrast) var contrast
-  @Environment(\.floatingCallCenter) var floatingCallCenter
   @State var pinDrag = DrawerPinDrag()
   /// New Session and Settings, measured, so the last row scrolls clear of
   /// them at any text size.
@@ -46,11 +43,6 @@ struct HomeView: View {
   @State var drawerNewSessionWidth: CGFloat = 0
   /// How far the drawer's list has scrolled beneath its title.
   @State var headerScroll = DrawerHeaderScrollState()
-  /// Settings changes these outside any Home action; the view sees them and
-  /// tells Home, so the Start Call quick action follows.
-  private var isVoiceAvailable: Bool {
-    store.voicePreferences.isAvailable(server: store.server)
-  }
   @State var timeReveal = DrawerTimeReveal()
   /// How far the rows slide to uncover their times.
   @ScaledMetric(relativeTo: .footnote) private var timeRevealReach: CGFloat = 76
@@ -59,8 +51,7 @@ struct HomeView: View {
   @State var catchUpFocusRequests = 0
   @State private var catchUpPreviews = CatchUpPreviewStores()
   @Shared(.savedServers) private var savedServers
-  /// Inbox Sidebar (experimental): the drawer lists sessions as an inbox.
-  @Shared(.experimental(.inboxSidebar)) var inboxSidebarSwitch
+  @SharedReader(.sessionNavigationStyle) var navigationStyle
   @State var serverSwap = ServerSwapMotion()
   /// The header shows the search field in place of the title.
   @State var search = DrawerSearchState()
@@ -111,7 +102,8 @@ struct HomeView: View {
             onCatchUpOpen: store.catchUp == nil ? nil : { store.send(.catchUpOpenTapped) },
             listContext: openSessionContext,
             onConnectionAction: serverConnectionAction,
-            sidebarShown: usesSidebar ? isSidebarShown : nil
+            sidebarShown: usesSidebar ? isSidebarShown : nil,
+            tabBar: sessionTabBar
           ),
           drawer: DeferredDrawerContent {
             sessionDrawer(width: drawerWidth, insets: drawerInsets(geometry.safeAreaInsets))
@@ -134,10 +126,8 @@ struct HomeView: View {
           onArrived: {
             if !$0 { pinDrag.cancelDrag(immediate: true) }
             // The Archived page belongs to one visit too: once the drawer is
-            // shut, it opens on the inbox again.
-            if !$0, store.inboxSidebarStatus.archived.isShown { store.send(.inboxSidebar(.archived(.pageShown(false)))) }
-            // So does a selection.
-            if !$0, store.inboxSidebarStatus.selection != nil { store.send(.inboxSidebar(.selection(.ended))) }
+            // shut, it opens on the session list again.
+            if !$0, store.archiveStatus.archived.isShown { store.send(.archive(.archived(.pageShown(false)))) }
             if $0, search.isSearching, !search.isFocused { search.requestFocus() }
             store.send(.sessionDrawerArrived(isOpen: $0))
           },
@@ -152,7 +142,6 @@ struct HomeView: View {
           contentSessionID: DrawerKeyboard.closingSession(chosen: chosenSessionID, shown: selectedSessionID),
           pages: stackPages(
             root: sessionStore,
-            call: sessionStore.scope(\.voice, action: \.voice.presented),
             sidebarShown: usesSidebar ? isSidebarShown : nil
           ).map(\.page),
           isCovered: store.isSettingsShown,
@@ -160,7 +149,7 @@ struct HomeView: View {
           onPagesPopped: { depth in
             // The reader went back one page: a web page closes; a subagent
             // pops to the screen beneath it.
-            let entries = stackPages(root: sessionStore, call: nil, sidebarShown: nil)
+            let entries = stackPages(root: sessionStore, sidebarShown: nil)
             guard entries.indices.contains(depth) else {
               store.send(.subagentsPopped(toDepth: depth))
               return
@@ -174,23 +163,10 @@ struct HomeView: View {
         // The hosted drawer and card own the full screen; their own views
         // already account for the safe area with the insets passed above.
         .ignoresSafeArea()
-        // A floating call stays put above everything while the card slides,
-        // sessions change and Settings or a sheet opens: the call belongs to
-        // the root session, and its orb has a window of its own.
-        .background {
-          let call: StoreOf<VoiceFeature>? = sessionStore.scope(\.voice, action: \.voice.presented)
-          // Nor while the App Store build's consent sheet asks before the first call.
-          FloatingCallWindowAnchor(call: call.flatMap { $0.phase.showsCard || $0.pendingAIConsent != nil ? nil : $0 })
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
         // Beside a sidebar the drawer button has no label, so In-App
-        // Notices acts as Off, banners included.
+        // Notices acts as Off.
         .onChange(of: usesSidebar, initial: true) { _, sidebar in
           if sidebar { isSessionDrawerPresented = false }
-          if !isTuningPlayground {
-            sessionNotifications.setShowsDrawerLabel(!sidebar)
-          }
           store.send(.drawerLabelAvailabilityChanged(!sidebar))
         }
         // A computer just paired: open its sessions as the drawer button does.
@@ -273,13 +249,12 @@ struct HomeView: View {
 #endif
     // The tuning panel lists what's on screen.
     .tuningContext(tuningContext)
-    .task(id: "\(store.server.persistenceID)|\(isVoiceAvailable)") {
-      store.send(.systemPublishRequested(voiceAvailable: isVoiceAvailable))
+    .task(id: store.server.persistenceID) {
+      store.send(.systemPublishRequested)
     }
 #if !APP_STORE
     .traceUploads(store.scope(\.traces, action: \.traces))
 #endif
-    .feedbackForm(store.scope(\.feedback, action: \.feedback))
     .sendToSheet(store)
     .modifier(SessionKeyboardShortcutsModifier(
       store: store,
@@ -357,10 +332,9 @@ struct HomeView: View {
   /// What the session's stack shows, bottom first: each subagent pushed over
   /// the session, and a web page over whichever screen opened it (D-40, Push
   /// In). Back (the back button, the back swipe, VoiceOver's escape) goes to
-  /// the screen beneath; the root's call shows on whichever subagent is on top.
+  /// the screen beneath.
   private func stackPages(
     root: StoreOf<SessionFeature>,
-    call: StoreOf<VoiceFeature>?,
     sidebarShown: Bool?
   ) -> [StackEntry] {
     var entries: [StackEntry] = []
@@ -392,8 +366,7 @@ struct HomeView: View {
                 defaultDirectory: store.defaultDirectory
               ),
               sidebarShown: sidebarShown,
-              onBack: { store.send(.subagentsPopped(toDepth: index)) },
-              hostedCall: call
+              onBack: { store.send(.subagentsPopped(toDepth: index)) }
             )
           )
         )
@@ -510,15 +483,10 @@ struct HomeView: View {
   /// and the search button, whose glass
   /// stretches over the title into the search field (`DrawerSearchPill`).
   var drawerHeader: some View {
-    let inbox = ExperimentalFeature.inboxSidebar.isActive(inboxSidebarSwitch)
-    return ZStack(alignment: .trailing) {
+    ZStack(alignment: .trailing) {
       HStack(spacing: DrawerTunables.searchGap.value) {
         drawerTitle
           .frame(maxWidth: .infinity, alignment: .leading)
-        // Inbox Sidebar: Select stands beside search and fades with the title.
-        if inbox {
-          InboxSelectButton(store: store, willSelect: endSearch)
-        }
         DrawerUsageButton(server: store.server)
       }
       .padding(.leading, DrawerMetrics.textInset)
@@ -532,7 +500,6 @@ struct HomeView: View {
         onEnd: endSearch
       )
     }
-    .modifier(InboxSelectionSwap(store: store, isOn: inbox) { InboxSelectionHeader(store: store) })
     .windowControlsClearance()
   }
 

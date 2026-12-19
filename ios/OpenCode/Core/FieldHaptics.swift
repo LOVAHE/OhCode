@@ -57,9 +57,7 @@ final class LiveFieldHaptics {
 
   private var isLabRunWithoutHardwareHaptics: Bool {
 #if DEBUG
-    let env = ProcessInfo.processInfo.environment
-    if env["OPENCODE_LAB_VOICE_HAPTICS"] != nil { return false }
-    return VoiceLabDemo.isEnabled || VoiceLabDemo.hasStandInServer || env["OPENCODE_LAB_SERVER_URL"] != nil
+    return ProcessInfo.processInfo.environment["OPENCODE_LAB_SERVER_URL"] != nil
 #else
     return false
 #endif

@@ -42,40 +42,6 @@ struct DotScopeSimulationTests {
     #expect(scope.isPaused)
   }
 
-  /// At the ear the proximity sensor turns the screen off: the call's orb
-  /// draws nothing until it clears, then picks up again.
-  @Test @MainActor func scopeDrawsNothingWhileProximityBlanksTheScreen() async throws {
-    let renderer = try #require(DotScopeRenderer.make())
-    let counter = ScopeDrawCounter(renderer)
-    let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-    let window = UIWindow(windowScene: scene)
-    let controller = UIViewController()
-    window.rootViewController = controller
-    let scope = MTKView.makeDotScope(device: renderer.device, delegate: counter)
-    var blanked = false
-    scope.isScreenBlanked = { blanked }
-    scope.frame = CGRect(x: 0, y: 100, width: 390, height: 56)
-    controller.view.addSubview(scope)
-    window.isHidden = false
-    defer { scope.isPaused = true; scope.delegate = nil; window.isHidden = true; window.rootViewController = nil }
-    scope.setRendering(isStill: false, isPaused: false, redraw: false)
-    try await Task.sleep(for: .milliseconds(300))
-    #expect(counter.draws > 0)
-
-    blanked = true
-    NotificationCenter.default.post(name: UIDevice.proximityStateDidChangeNotification, object: UIDevice.current)
-    #expect(scope.isPaused)
-    counter.draws = 0
-    try await Task.sleep(for: .milliseconds(500))
-    #expect(counter.draws == 0, "No frames while the screen is off")
-
-    blanked = false
-    NotificationCenter.default.post(name: UIDevice.proximityStateDidChangeNotification, object: UIDevice.current)
-    #expect(!scope.isPaused)
-    try await Task.sleep(for: .milliseconds(250))
-    #expect(counter.draws > 0)
-  }
-
   @Test @MainActor func coveredScopeEnvironmentPausesMetalDisplayLink() async throws {
     let counter = ScopeDrawCounter(try #require(DotScopeRenderer.make()))
     func content(covered: Bool, still: Bool = false) -> AnyView {
@@ -404,91 +370,6 @@ struct DotScopeSimulationTests {
     #expect(simulation.glow.x < 0.1)
   }
 
-  @Test func soundSchedulerPingsOnceAfterALateWake() {
-    var scheduler = DotScopeSimulation.SoundScheduler()
-    scheduler.setStage(.connecting)
-    scheduler.advance(by: 0.6)
-    #expect(scheduler.poll() == [.sweepRight])
-    // Waking 2.2 s late crosses four passes (2–5); only the latest one pings.
-    scheduler.advance(by: 2.2)
-    #expect(scheduler.poll() == [.sweepRight])
-  }
-
-  @Test func soundSchedulerJoiningLateSkipsTheTurnaroundsItMissed() throws {
-    // The engine came up 0.6 s after the tap: the beam already turned at Mute (0.57 s).
-    var scheduler = DotScopeSimulation.SoundScheduler()
-    scheduler.setStage(.connecting, elapsed: 0.6)
-    #expect(scheduler.poll().isEmpty)
-    let ring = try #require(scheduler.nextRing)
-    #expect(ring.pass == 2 && ring.cue == .sweepLeft)
-    #expect(abs((scheduler.nextRingDelay ?? 0) - (DotScopeSimulation.SoundScheduler.pingTime(2) - 0.6)) < 1e-9)
-    scheduler.advance(by: 0.5)
-    #expect(scheduler.poll().isEmpty)
-    scheduler.advance(by: 0.04)
-    #expect(scheduler.poll() == [.sweepLeft], "The first ping is the next turnaround the beam reaches")
-  }
-
-  @Test func soundSchedulerEmitsPingPerPassAndStaysSilentOnReconnect() {
-    // Opening directly onto a call in progress stays silent.
-    var liveStart = DotScopeSimulation.SoundScheduler()
-    liveStart.setStage(.live)
-    liveStart.advance(by: 1.0)
-    #expect(liveStart.poll().isEmpty)
-
-    // Pre-connect failure / hang-up before connecting plays no .ended glide.
-    var preConnectEnd = DotScopeSimulation.SoundScheduler()
-    preConnectEnd.setStage(.connecting)
-    preConnectEnd.advance(by: 0.6)
-    #expect(preConnectEnd.poll() == [.sweepRight])
-    preConnectEnd.setStage(.ending)
-    #expect(preConnectEnd.poll().isEmpty, "A call that never connected must not play .ended")
-
-    // Connecting schedules alternating sweepRight / sweepLeft pings at each
-    // turnaround, every 0.55 s pass; the launch out of the call button has none.
-    var callScheduler = DotScopeSimulation.SoundScheduler()
-    callScheduler.setStage(.connecting)
-    callScheduler.advance(by: 0.01)
-    #expect(callScheduler.poll().isEmpty)
-    callScheduler.advance(by: 0.02) // elapsed = 0.03 s (pass 0: launching from the call button)
-    #expect(callScheduler.poll().isEmpty)
-    callScheduler.advance(by: 0.50) // elapsed = 0.53 s
-    #expect(callScheduler.poll().isEmpty)
-    callScheduler.advance(by: 0.06) // elapsed = 0.59 s (pass 1: Mute → End at 0.57 s)
-    #expect(callScheduler.poll() == [.sweepRight])
-    callScheduler.advance(by: 0.55) // elapsed = 1.14 s (pass 2: End → Mute at 1.12 s)
-    #expect(callScheduler.poll() == [.sweepLeft])
-    callScheduler.advance(by: 0.55) // elapsed = 1.69 s (pass 3: Mute → End at 1.67 s)
-    #expect(callScheduler.poll() == [.sweepRight])
-    callScheduler.advance(by: 0.55) // elapsed = 2.24 s (pass 4: End → Mute at 2.22 s)
-    #expect(callScheduler.poll() == [.sweepLeft])
-
-    // First connect emits .connected once, and nothing while live.
-    callScheduler.setStage(.live)
-    #expect(callScheduler.poll() == [.connected])
-    callScheduler.advance(by: 2.0)
-    #expect(callScheduler.poll().isEmpty)
-
-    // Mid-call reconnect (live → connecting → live) is completely silent.
-    callScheduler.setStage(.connecting)
-    callScheduler.advance(by: 2.5)
-    #expect(callScheduler.poll().isEmpty, "Mid-call reconnect must not ping")
-    callScheduler.setStage(.live)
-    #expect(callScheduler.poll().isEmpty, "Mid-call reconnect must not play the connect chord")
-
-    // Hanging up a connected call plays .ended.
-    callScheduler.setStage(.ending)
-    #expect(callScheduler.poll() == [.ended])
-  }
-
-  @Test func hapticCueMappingMatchesScannerPingsAndControls() {
-    #expect(VoiceCallHaptic.forCue(.sweepRight) == .sweepPass)
-    #expect(VoiceCallHaptic.forCue(.sweepLeft) == .sweepPass)
-    #expect(VoiceCallHaptic.forCue(.connected) == .connected)
-    #expect(VoiceCallHaptic.forCue(.ended) == .ended)
-    #expect(VoiceCallHaptic.forMute(isMuted: true) == .muted)
-    #expect(VoiceCallHaptic.forMute(isMuted: false) == .unmuted)
-  }
-
   @Test func providedBandsReplaceTheStandIn() {
     var lows = DotScopeSimulation(), highs = DotScopeSimulation()
     let low = (0..<16).map { $0 < 4 ? Float(0.9) : 0.1 }, high = (0..<16).map { $0 >= 12 ? Float(0.9) : 0.1 }
@@ -498,68 +379,6 @@ struct DotScopeSimulationTests {
     }
     #expect(lows.you.bands[0] > 0.8)
     #expect(field(&lows) != field(&highs))
-  }
-
-  @Test func connectingPassPingsLineUpWithBeamTurnarounds() {
-    var scheduler = DotScopeSimulation.SoundScheduler()
-    scheduler.setStage(.connecting)
-
-    let leftEdge = DotScopeSimulation.Scan.edgeInset
-    let rightEdge = grid.width - DotScopeSimulation.Scan.edgeInset
-    // The beam starts on the call button, at End's end of the bar, and heads for Mute.
-    #expect(abs(front(elapsed: 0) - (grid.width - DotScopeSimulation.Scan.launchInset)) < 0.5)
-    var emitted: [(cue: DotScopeSimulation.Cue, front: Float, time: Double)] = []
-    var midPassHeads: [Float] = []
-
-    let steps = Int((2.3 / DotScopeSimulation.stepDuration).rounded())
-    for step in 1...steps {
-      scheduler.advance(by: DotScopeSimulation.stepDuration)
-      let elapsed = Float(Double(step) * DotScopeSimulation.stepDuration)
-      let beam = DotScopeSimulation.Scan.connectingBeam(elapsed: elapsed)
-      for cue in scheduler.poll() {
-        emitted.append((cue, front(elapsed: elapsed), Double(step) * DotScopeSimulation.stepDuration))
-      }
-      let pass = elapsed / DotScopeSimulation.Scan.sweepPass
-      let along = pass - floor(pass)
-      if abs(along - 0.5) < 0.01 {
-        midPassHeads.append(beam.head)
-      }
-    }
-
-    #expect(emitted.map(\.cue) == [.sweepRight, .sweepLeft, .sweepRight, .sweepLeft])
-    for event in emitted {
-      switch event.cue {
-      case .sweepRight:
-        #expect(abs(event.front - leftEdge) <= 2.5, "sweepRight at \(event.time)s should fire at left turnaround (\(leftEdge)), got \(event.front)")
-      case .sweepLeft:
-        #expect(abs(event.front - rightEdge) <= 2.5, "sweepLeft at \(event.time)s should fire at right turnaround (\(rightEdge)), got \(event.front)")
-      default:
-        Issue.record("Unexpected cue \(event.cue)")
-      }
-    }
-    #expect(midPassHeads.allSatisfy { $0 > 3.4 }, "Each pass should swell in brightness through the middle")
-  }
-
-  /// Where the connecting beam's front is `elapsed` seconds into the call, in
-  /// points: what the call's cue and haptic timings are placed against.
-  private func front(elapsed: Float) -> Float {
-    let beam = DotScopeSimulation.Scan.connectingBeam(elapsed: elapsed)
-    return DotScopeSimulation.Scan.beamX(progress: beam.progress, width: grid.width) + beam.overshoot
-  }
-
-  @Test(arguments: [0.0, 1.0 / 60, 2.0 / 60])
-  func theBeamLeavesTheCallButtonFromTheFirstFrame(delay: Double) {
-    let frame = 1.0 / 60
-    let fronts = (0..<7).map { n in front(elapsed: Float(delay + Double(n) * frame)) }
-    let button = grid.width - DotScopeSimulation.Scan.launchInset
-    #expect(fronts[0] <= button + 0.01 && fronts[0] > button - 35, "It starts at the call button: \(fronts)")
-    for (a, b) in zip(fronts, fronts.dropFirst()) {
-      #expect(a - b > 5, "Moving toward Mute every frame, with no hold: \(fronts)")
-      #expect(a - b < 20, "Smoothly, with no jump: \(fronts)")
-    }
-    // Out from under the button and into the scope's window within a few frames.
-    let window = grid.width - DotScopeSimulation.windowInset - DotScopeSimulation.windowFade / 2
-    #expect(fronts[5] < window, "\(fronts)")
   }
 }
 

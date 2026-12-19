@@ -445,6 +445,33 @@ struct ShareComposerAppTests {
     await store.skipInFlightEffects()
   }
 
+  @Test func sendToCanMoveTheShareAgain() async {
+    let persistence = ComposerPersistence.inMemory()
+    let store = TestStore(initialState: draftHome()) { HomeFeature() } withDependencies: {
+      $0.composerPersistence = persistence
+      $0.openCodeClient.viewSession = { _, _, _ throws(OpenCodeClientError) in }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.sharesReceived([sharedToNewSession(text: "Why does this fail?")]))
+    await store.send(.sessionDetail(.presented(.sendToTapped)))
+    await store.receive(\.sessionDetail.presented.delegate.sendToRequested)
+    await store.send(.sendTo(.presented(.sessionTapped(target.id))))
+    await store.receive(\.sessionTapped)
+    #expect(store.state.sessionDetail?.session?.id == target.id)
+    #expect(store.state.sessionDetail?.offersSendTo == true, "Still the share, so it can move on")
+    await store.send(.sessionDetail(.presented(.sendToTapped)))
+    await store.receive(\.sessionDetail.presented.delegate.sendToRequested)
+    #expect(store.state.sendTo?.sessions.map(\.id) == [current.id], "Never offers the session it's in")
+    await store.send(.sendTo(.presented(.sessionTapped(current.id))))
+    await store.receive(\.sessionTapped)
+    let detail = store.state.sessionDetail
+    #expect(detail?.session?.id == current.id)
+    #expect(detail?.draft == "Why does this fail?")
+    #expect(detail?.offersSendTo == true)
+    #expect(persistence.loadDraft(server.persistenceID, target.id) == nil, "Nothing left behind")
+    await store.skipInFlightEffects()
+  }
+
   @Test func filesStillUploadingMoveToUploadAgain() {
     let staged = ComposerStagedFile(id: UUID(3), name: "report.pdf", mime: "application/pdf", size: 12, url: URL(filePath: "/tmp/report.pdf"))
     let uploaded = ComposerFileAttachment(id: UUID(4), uploaded: .init(name: "notes.txt", mime: "text/plain", path: "/work/notes.txt"))

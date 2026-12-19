@@ -368,14 +368,6 @@ final class PerformanceLabTests: GauntletUITestCase {
 
 @MainActor
 final class PerformanceVoiceLabTests: SessionLabUITestCase {
-  override var launchEnvironment: [String: String] {
-    super.launchEnvironment.merging([
-      "OPENCODE_LAB_VOICE_DEMO": "1",
-      "OPENCODE_LAB_VOICE_MUTE_OUTPUT": "1",
-      "OPENCODE_LAB_VOICE_SCRIPT": ProcessInfo.processInfo.environment["PERF_VOICE_SCRIPT"] ?? "",
-    ]) { $1 }
-  }
-
   override func setUpWithError() throws {
     try super.setUpWithError()
     try XCTSkipUnless(ProcessInfo.processInfo.environment["NATIVE_PERF"] == "1")
@@ -385,65 +377,6 @@ final class PerformanceVoiceLabTests: SessionLabUITestCase {
   func testIdleTranscript() async throws {
     try await start(mode: "long")
     measureSteadyState()
-  }
-
-  func testQuietVoiceCall() async throws {
-    try await startCall()
-    try await mute()
-    try await Task.sleep(for: .seconds(12))
-    // Prove the empty recording loaded instead of the fallback speech loop.
-    XCTAssertFalse(text(containing: "Can you check why the upload test").exists)
-    try await mark("voice_perf_quiet")
-    measureSteadyState()
-    capture("perf-quiet-voice")
-    endVoiceCall()
-  }
-
-  func testBackgroundVoiceCall() async throws {
-    try await startCall()
-    XCUIDevice.shared.press(.home)
-    try await Task.sleep(for: .seconds(2))
-    measureSteadyState()
-    app.activate()
-    XCTAssertTrue(callOrb.waitForExistence(timeout: 5))
-    endVoiceCall()
-  }
-
-  func testCoveredVoiceCall() async throws {
-    try await startCall()
-    try await mute()
-    try await openDrawer()
-    tap(button("Settings"))
-    XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-    try await mark("voice_perf_covered")
-    measureSteadyState()
-    capture("perf-covered-voice")
-    tap(settingsBackButton)
-    app.terminate()
-  }
-
-  private func startCall() async throws {
-    try await start(mode: "long")
-    startCallFromDrawer()
-    XCTAssertTrue(callOrb.waitForExistence(timeout: 5))
-    try await Task.sleep(for: .seconds(3))
-  }
-
-  /// Mutes from the orb's panel, then minimizes it.
-  private func mute() async throws {
-    tap(callOrb)
-    tap(button("Mute"))
-    tap(button("Minimize"))
-    try await waitUntilStill([callOrb])
-  }
-
-  private func mark(_ name: String) async throws {
-    var request = URLRequest(url: try XCTUnwrap(URL(string: serverURL + "/lab/mark")))
-    request.httpMethod = "POST"
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONSerialization.data(withJSONObject: ["name": name])
-    let (_, response) = try await URLSession.shared.data(for: request)
-    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
   }
 
   private func measureSteadyState() {

@@ -60,7 +60,7 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
     XCTAssertTrue(grid.waitForExistence(timeout: 3), "The grid opened (\(label))", file: file, line: line)
     try await waitUntilStill([grid])
     save(label)
-    assertSheetRestsOnAnyKeyboard(label, file: file, line: line)
+    assertSheetTakesTheKeyboardsPlace(label, file: file, line: line)
     XCTAssertFalse(modelSheet.exists, "No model sheet over it (\(label))", file: file, line: line)
     XCTAssertTrue(camera.waitForExistence(timeout: 2), "The camera (\(label))", file: file, line: line)
     XCTAssertTrue(camera.isHittable, "The camera takes taps (\(label))", file: file, line: line)
@@ -135,7 +135,7 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
       tap(app.buttons["Photos"])
       XCTAssertTrue(grid.waitForExistence(timeout: 5))
       try await waitUntilStill([grid])
-      XCTAssertTrue(keyboard.exists, "Photos keep the keyboard (\(path))")
+      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 3), "Photos put the keyboard away (\(path))")
       if path == "system" {
         tap(app.buttons["plus-photo-all-photos"])
         XCTAssertTrue(app.buttons["Collections"].firstMatch.waitForExistence(timeout: 30))
@@ -150,18 +150,11 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
         let from = grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 180)))
       } else {
-        // Just above the sheet, which stands taller on the keyboard.
+        // Just above the sheet.
         let top = app.buttons["plus-photo-grabber"].frame.minY
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: grid.frame.midX, dy: top - 16)).tap()
       }
       try await waitUntil(timeout: 5) { !self.grid.exists }
-      if path == "tap" {
-        // An outside tap dismisses modally and leaves typing as it was
-        // (testOutsideDismissalSwallowsHeaderTranscriptAndComposerTaps).
-        try await Task.sleep(for: .milliseconds(600))
-        XCTAssertTrue(keyboard.exists, "The keyboard stays after an outside tap")
-        continue
-      }
       XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Keyboard returns after \(path)")
     }
     XCTAssertTrue(app.descendants(matching: .any)["pending-attachment-1"].waitForExistence(timeout: 10))
@@ -242,16 +235,16 @@ final class PickerInteractionsLabTests: SessionLabUITestCase {
     try await assertPhotoSheetInFront("draft-keyboard-up")
   }
 
-  /// Photos keep the keyboard (Kit: “Why would it do that?”): the sheet rests on it.
-  /// With the keyboard down it runs down to the screen's foot.
-  private func assertSheetRestsOnAnyKeyboard(_ label: String, file: StaticString, line: UInt) {
+  /// Photos take the keyboard's place (ChatGPT's): the keys go, the sheet
+  /// runs down to the screen's foot, and the picker shows four whole rows of
+  /// its three-across grid.
+  private func assertSheetTakesTheKeyboardsPlace(_ label: String, file: StaticString, line: UInt) {
     let back = app.buttons["plus-photo-back"]
     let screen = app.windows.firstMatch.frame
-    if keyboard.exists, keyboard.frame.minY < screen.maxY - 120 {
-      XCTAssertLessThanOrEqual(back.frame.maxY, keyboard.frame.minY + 2, "The sheet rests on the keys (\(label))", file: file, line: line)
-    } else {
-      XCTAssertGreaterThan(back.frame.maxY, screen.maxY - 50, "The sheet reaches the foot (\(label))", file: file, line: line)
-    }
+    XCTAssertFalse(keyboard.exists && keyboard.frame.minY < screen.maxY - 120, "The keys went (\(label))", file: file, line: line)
+    XCTAssertGreaterThan(back.frame.maxY, screen.maxY - 50, "The sheet reaches the foot (\(label))", file: file, line: line)
+    let rows = grid.frame.height / ((grid.frame.width - 4) / 3 + 2)
+    XCTAssertGreaterThanOrEqual(rows, 4, "Four whole rows (\(label)): \(grid.frame)", file: file, line: line)
   }
 
   func testPhotosAfterBackAndAfterAdding() async throws {

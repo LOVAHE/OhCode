@@ -5,80 +5,6 @@ import Testing
 
 @MainActor
 struct AppFeatureTests {
-
-  @Test
-  func notificationForRemovedServerDoesNotConnect() async {
-    let store = TestStore(initialState: AppFeature.State()) { AppFeature() }
-    await store.send(.notificationOpened(.init(serverKey: "removed", sessionID: "ses_missing"))) {
-      $0.notificationError = "This server is no longer saved on this iPhone. Connect to it again to open the session."
-    }
-    #expect(store.state.home == nil)
-    await store.finish()
-  }
-
-  @Test
-  func notificationOpensCachedSessionWithoutRebuildingAReconnectingHome() async {
-    let server = OpenCodeServer(url: "https://saved.example", username: "opencode", password: "test")
-    let target = OpenCodeSession(id: "ses_cached", title: "Cached", projectID: "project", directory: "/work", updatedAt: .now)
-    var state = AppFeature.State()
-    state.$savedServers.withLock { $0 = [server] }
-    state.home = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [target], activeSessionIDs: []))
-    state.home?.connectionStatus = .reconnecting
-    state.home?.transcriptCache[target.id] = []
-    let store = TestStore(initialState: state) { AppFeature() } withDependencies: {
-      $0.openCodeClient.getSession = { _, _ throws(OpenCodeClientError) in
-        Issue.record("A listed session must open without a server round trip")
-        throw OpenCodeClientError(message: "unreachable")
-      }
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.notificationOpened(.init(serverKey: server.persistenceID, sessionID: target.id)))
-    await store.receive(.home(.sessionTapped(target.id)))
-    #expect(store.state.home?.connectionStatus == .reconnecting)
-    #expect(store.state.home?.sessionDetail?.session == target)
-    #expect(store.state.pendingNotification == nil)
-    await store.skipInFlightEffects()
-  }
-
-  @Test
-  func notificationLoadsSessionOutsideTheRecentList() async {
-    let server = OpenCodeServer(url: "https://saved.example", username: "opencode", password: "test")
-    let target = OpenCodeSession(id: "ses_old", title: "Older session", projectID: "project", directory: "/work", updatedAt: .init(timeIntervalSince1970: 100))
-    var state = AppFeature.State()
-    state.$savedServers.withLock { $0 = [server] }
-    state.home = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [], activeSessionIDs: []))
-    let store = TestStore(initialState: state) { AppFeature() } withDependencies: {
-      $0.openCodeClient.getSession = { requestedServer, sessionID in
-        #expect(requestedServer == server)
-        #expect(sessionID == target.id)
-        return target
-      }
-      $0.openCodeClient.transcript = { _, _, _ in
-        let (stream, _) = AsyncStream<Void>.makeStream()
-        for await _ in stream {}
-        return []
-      }
-    }
-    defer { state.$savedServers.withLock { $0 = [] } }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.notificationOpened(.init(serverKey: server.persistenceID, sessionID: target.id)))
-    await store.receive(\.notificationSessionLoaded)
-    await store.receive(.home(.sessionTapped(target.id)))
-    #expect(store.state.home?.sessionDetail?.session == target)
-    #expect(store.state.pendingNotification == nil)
-    #expect(store.state.notificationError == nil)
-    await store.skipInFlightEffects()
-  }
-
-  @Test
-  func abandonedOrMalformedNotificationsOpenNothing() async {
-    let target = OpenCodeSession(id: "ses_old", title: "Old", projectID: "project", directory: "/work", updatedAt: .distantPast)
-    let store = TestStore(initialState: AppFeature.State()) { AppFeature() }
-    await store.send(.notificationSessionLoaded(.init(serverKey: "old-server", sessionID: target.id), .success(target)))
-    await store.send(.notificationOpened(.init(serverKey: "old-server", sessionID: "ses_/../../config")))
-    #expect(store.state.home == nil)
-    await store.finish()
-  }
   @Test
   func connectsToServer() async {
     let snapshot = OpenCodeHomeSnapshot(projects: [], sessions: [], activeSessionIDs: [])
@@ -265,14 +191,13 @@ struct AppFeatureTests {
       snapshot: .init(projects: [], sessions: [], activeSessionIDs: [])
     ))
 
-    // A session cached before Always Notify has no `alwaysNotify`.
+    // A cached session's optional fields may be missing.
     let beforeAlwaysNotify = Data(#"{"serverID":"kit|https://saved.example","snapshot":{"projects":[],"sessions":[{"id":"ses_1","title":"Release","projectID":"global","directory":"/tmp","updatedAt":800000000,"cost":0.5}],"activeSessionIDs":[]}}"#.utf8)
     let session = try #require(try JSONDecoder().decode(CachedHomeSnapshot.self, from: beforeAlwaysNotify).snapshot.sessions.first)
     #expect(session == OpenCodeSession(
       id: "ses_1", title: "Release", projectID: "global", directory: "/tmp",
       updatedAt: Date(timeIntervalSinceReferenceDate: 800000000), cost: 0.5
     ))
-    #expect(!session.alwaysNotify)
   }
 
   @Test
@@ -963,17 +888,12 @@ struct AppFeatureTests {
     initial.$savedServer.withLock { $0 = studio }
     initial.$savedServers.withLock { $0 = [studio, targetServer] }
     var home = HomeFeature.State(server: studio, snapshot: snapshot)
-    var detail = SessionFeature.State(server: studio, session: session)
-    detail.voice = VoiceFeature.State(server: studio, session: session)
-    home.sessionDetail = detail
-    home.voiceCallActivity = .init(phase: .live, isMuted: false, startedAt: Date(timeIntervalSince1970: 100))
+    home.sessionDetail = SessionFeature.State(server: studio, session: session)
     home.dictationActivity = .init(title: "Live call", startedAt: Date(timeIntervalSince1970: 100))
     initial.manualEntryDraft = draftServer
     initial.home = home
 
-    let voiceEnded = LockIsolated(false)
     let dictationEnded = LockIsolated(false)
-    let awakeStates = LockIsolated<[Bool]>([])
     let switchGate = AsyncStream<Void>.makeStream()
 
     let store = TestStore(initialState: initial) { AppFeature() } withDependencies: {
@@ -983,19 +903,13 @@ struct AppFeatureTests {
       $0.openCodeClient.homeSnapshot = { _ throws(OpenCodeClientError) in
         OpenCodeHomeSnapshot(projects: [], sessions: [], activeSessionIDs: [])
       }
-      $0.voiceLiveActivity.update = { state, _ in
-        if state == nil { voiceEnded.setValue(true) }
-      }
       $0.dictationLiveActivity.update = { state, _ in
         if state == nil { dictationEnded.setValue(true) }
-      }
-      $0.screenAwake.set = { awake in
-        awakeStates.withValue { $0.append(awake) }
       }
     }
     store.exhaustivity = .off
 
-    // 1. Active voice call and dictation on Home are untouched by invalid or loopback unsolicited pairing links.
+    // 1. Active dictation on Home is untouched by invalid or loopback unsolicited pairing links.
     let malformedLinks = [
       "ohcode://connect?url=https://mini-trial.taila8e7c7.ts.net:4196&username=opencode&password=synthetic-pw",
       "https://opencode.abc123.opentunnel.xyz/auth/connect/Ab3_x-9Q?extra=1#frag",
@@ -1010,15 +924,13 @@ struct AppFeatureTests {
       #expect(store.state.connection == .connected, "Invalid link \(raw) must not alter connection state")
       #expect(store.state.home != nil, "Invalid link \(raw) must not clear Home")
       #expect(store.state.manualEntryDraft == draftServer, "Invalid link \(raw) must not drop manual draft")
-      #expect(store.state.home?.voiceCallActivity != nil, "Invalid link \(raw) must not end an active call")
       #expect(store.state.home?.dictationActivity != nil, "Invalid link \(raw) must not end active dictation")
-      #expect(store.state.keepsScreenAwake)
       await store.send(.pairingErrorDismissed) {
         $0.pairingError = nil
       }
     }
 
-    // Transcript and in-app browser taps on malformed pairing links also preserve Home and active call/dictation.
+    // Transcript and in-app browser taps on malformed pairing links also preserve Home and active dictation.
     let brokenTap = try #require(URL(string: "https://opencode.abc123.opentunnel.xyz/auth/connect/bad!code"))
     let expectedInvalidMessage = invalidPairingCodeMessage
     await store.send(.home(.sessionDetail(.presented(.linkTapped(brokenTap))))) {
@@ -1033,9 +945,7 @@ struct AppFeatureTests {
     await store.send(.pairingErrorDismissed) {
       $0.pairingError = nil
     }
-    #expect(!voiceEnded.value)
     #expect(!dictationEnded.value)
-    #expect(!awakeStates.value.contains(false))
 
     // 2. During an in-flight server switch over Home, invalid unsolicited pairing links do not cancel the switch,
     // clear switchingTo, or overwrite .connecting when dismissed.

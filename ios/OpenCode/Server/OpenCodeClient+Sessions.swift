@@ -4,7 +4,10 @@ import Foundation
 nonisolated extension OpenCodeClient {
   nonisolated static let waitPollTimeout: TimeInterval = 25
 
-  /// A long poll re-armed until the run settles. Each `/wait` and each
+  /// While an event stream to the server is open, the run's end comes from
+  /// it (`OpenCodeRunWatch`) after at most one active probe, and nothing
+  /// long-polls; once no stream is open, it's a long poll re-armed until
+  /// the run settles. Each `/wait` and each
   /// active probe is sent once: this loop is the wait's retry layer. A poll
   /// that runs out while the session is active re-arms at once (the run is
   /// still going); a fast failure waits the shared session-wait backoff, for
@@ -21,7 +24,23 @@ nonisolated extension OpenCodeClient {
     let callerOwnsRetries = NetworkRetry.policy == .once
     let maxPasses = 12
     var passes = 0
+    @Dependency(\.runWatch) var runWatch
     while !Task.isCancelled {
+      if let mark = runWatch.mark(serverID: server.persistenceID, sessionID: sessionID) {
+        var isActive: Bool? = true
+        if !mark.isRunning {
+          isActive = try? await NetworkRetry.$policy.withValue(.once) {
+            try await requestIsSessionActive(server, sessionID: sessionID)
+          }
+        }
+        if isActive == false { return }
+        if isActive == true {
+          switch await runWatch.waitForEnd(serverID: server.persistenceID, sessionID: sessionID, after: mark) {
+          case .idle: return
+          case .streamLost: continue
+          }
+        }
+      }
       let started = Date()
       do throws(OpenCodeClientError) {
         _ = try await perform(
@@ -239,28 +258,6 @@ nonisolated extension OpenCodeClient {
       idempotency: .idempotent,
       server: server
     )
-  }
-
-  @concurrent
-  static func requestSetAlwaysNotify(
-    _ server: OpenCodeServer,
-    sessionID: String,
-    callbackURL: URL?
-  ) async throws(OpenCodeClientError) {
-    // PATCH replaces the whole metadata object, so merge into what's there.
-    let current = try await perform(path: "/api/session/\(sessionID)", server: server)
-    let info = (try? JSONSerialization.jsonObject(with: current.data) as? [String: Any])?["data"] as? [String: Any]
-    var metadata = info?["metadata"] as? [String: Any] ?? [:]
-    if let callbackURL {
-      metadata["notification"] = ["always": true, "callbackURL": callbackURL.absoluteString]
-    } else {
-      metadata.removeValue(forKey: "notification")
-    }
-    guard let body = try? JSONSerialization.data(withJSONObject: ["metadata": metadata]) else {
-      throw OpenCodeClientError(message: "Couldn’t update the session")
-    }
-    // Sets the whole metadata object to the same value each time.
-    _ = try await perform(path: "/api/session/\(sessionID)", method: "PATCH", body: body, idempotency: .idempotent, server: server)
   }
 
   @concurrent

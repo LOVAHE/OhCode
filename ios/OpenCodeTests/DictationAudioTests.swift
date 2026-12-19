@@ -162,30 +162,6 @@ struct DictationAudioTests {
     func wait(_ seconds: TimeInterval) { now.withValue { $0 += seconds } }
   }
 
-  @Test func aCallRecoversAndReleasesAfterNewerDictationComesAndGoes() async throws {
-    let owner = AudioSessionOwner()
-    let fake = FakeVoiceAudioSession(outputPorts: [.bluetoothHFP])
-    let engine = VoiceAudioEngine(session: fake, owner: owner, note: { _, _ in })
-    let call = try await engine.start()
-    let dictation = Harness(owner: owner)
-    _ = try dictation.audio.activate()
-    #expect(owner.activeCount == 2)
-    await engine.handleInterruption(.began)
-    fake.clearEvents()
-    await engine.handleInterruption(.ended)
-    #expect(fake.events.contains(.setActive(true)), "Dictation cannot revoke call recovery")
-    dictation.audio.deactivate()
-    #expect(owner.activeCount == 1)
-    #expect(!dictation.session.calls.contains("inactive notify=true"))
-    #expect(dictation.session.allowHapticsAndSystemSoundsDuringRecording,
-      "Dictation must not mute haptics while another holder is recording")
-    await call.stop()
-    #expect(owner.activeCount == 0)
-    #expect(fake.events.filter { $0 == .deactivated }.count == 1)
-    await call.stop()
-    #expect(fake.events.filter { $0 == .deactivated }.count == 1)
-  }
-
   // MARK: Setup
 
   @Test func activatesA2DPPlayAndRecordWithTheSpeakerAndNeverHFP() throws {
@@ -363,17 +339,6 @@ struct DictationAudioTests {
     #expect(!left.session.isActive)
   }
 
-  @Test func aCallEndsAnyHold() throws {
-    for end in [DictationEnd.cancel, .insert, .send] {
-      let harness = Harness()
-      try harness.press(end)
-      harness.audio.endHold(.call)
-      #expect(harness.audio.hold == nil)
-      #expect(!harness.session.isActive)
-      #expect(harness.session.preferredSampleRate == 0)
-    }
-  }
-
   @Test func anotherAppStartingToPlayEndsTheHold() throws {
     let harness = Harness()
     try harness.press(.insert)
@@ -414,14 +379,6 @@ struct DictationAudioTests {
     #expect(harness.session.calls == ["rate=0", "buffer=0"])
     #expect(harness.session.isActive)
     #expect(harness.lines.value.last?.hasPrefix("dictation_session_released reason=claimed") == true)
-
-    // Nor does an explicit release once it's the call's.
-    let late = Harness()
-    try late.press(.send)
-    late.generation.withValue { $0 += 1 }
-    late.session.clearCalls()
-    late.audio.endHold(.call)
-    #expect(late.session.calls.isEmpty)
   }
 
   @Test func aStoppedMicUnderACallLeavesItsSettings() throws {
@@ -581,47 +538,6 @@ struct DictationAudioTests {
     #expect(send.audio.hold?.seconds == 12)
   }
 
-  /// A call starting while a recording finalizes: no hold after it, and
-  /// only the rate and buffer dictation asked for are cleared, never the
-  /// call's session itself.
-  @Test func aCallWhileFinishingRulesOutAHoldAndClearsDictationsPreferences() throws {
-    let harness = Harness()
-    harness.playMedia()
-    try harness.finishing()
-    harness.audio.endHold(.call)
-    harness.generation.withValue { $0 += 1 }
-    harness.session.clearCalls()
-    harness.audio.release(.insert, owner: 1)
-    #expect(harness.audio.hold == nil)
-    #expect(harness.session.calls == ["rate=0", "buffer=0"])
-    #expect(harness.session.isActive)
-    #expect(harness.lines.value.last == "dictation_session_released reason=claimed end=insert held=0s other=1")
-
-    // Before the call has claimed it: the same, never a deactivation the
-    // call's setup could race.
-    let early = Harness()
-    early.playMedia()
-    try early.finishing()
-    early.audio.endHold(.call)
-    early.session.clearCalls()
-    early.audio.release(.send, owner: 1)
-    #expect(early.audio.hold == nil)
-    #expect(early.session.calls == ["rate=0", "buffer=0"])
-    #expect(early.lines.value.last == "dictation_session_released reason=call end=send held=0s other=1")
-
-    // A rate and buffer the call set since are its own.
-    let theirs = Harness()
-    theirs.playMedia()
-    try theirs.finishing()
-    theirs.audio.endHold(.call)
-    theirs.generation.withValue { $0 += 1 }
-    theirs.session.preferredSampleRate = 24_000
-    theirs.session.preferredIOBufferDuration = 0.02
-    theirs.session.clearCalls()
-    theirs.audio.release(.insert, owner: 1)
-    #expect(theirs.session.calls.isEmpty)
-  }
-
   /// A newer press's session is never touched by an older press's release.
   @Test func anOlderPressesReleaseLeavesTheNewerRecording() throws {
     let harness = Harness()
@@ -771,61 +687,8 @@ struct DictationHoldReportingTests {
       $0.isVisible = false
       $0.isLoading = false
     }
-    // A call takes the mic: any hold ends. Nothing held: it starts at once.
-    await store.send(.voiceTapped) { Self.startedCall(&$0) }
-    await store.send(.voice(.dismiss)) { $0.voice = nil }
     await store.finish()
-    #expect(releases.value == [.sent, .left, .call])
-  }
-
-  /// Dictation still holding the session: the call starts only once it has
-  /// let go, so its setup never races dictation's deactivation.
-  @Test func aCallStartsOnlyOnceDictationHasLetGo() async {
-    let releases = LockIsolated<[DictationHoldRelease]>([])
-    let letGo = LiveDictationTests.Gate()
-    let store = TestStore(initialState: Self.state()) { SessionFeature() } withDependencies: {
-      $0.dictation.holdsAudio = { true }
-      $0.dictation.releaseHold = { reason in
-        let first = releases.withValue { $0.append(reason); return $0.count == 1 }
-        if first { await letGo.wait() }
-      }
-    }
-
-    await store.send(.voiceTapped)
-    for _ in 0..<500 where releases.value.isEmpty { try? await Task.sleep(for: .milliseconds(2)) }
-    #expect(releases.value == [.call])
-    #expect(store.state.voice == nil, "the call started before dictation let go")
-    await letGo.open()
-    await store.receive(\.callAudioYielded) { Self.startedCall(&$0) }
-    await store.send(.voice(.dismiss)) { $0.voice = nil }
-    await store.finish()
-    #expect(releases.value == [.call, .call])
-  }
-
-  /// Raise to Talk waits the same way, and the call hears it's at the ear.
-  @Test func raiseToTalkWaitsForDictationToo() async {
-    var state = Self.state()
-    state.$voiceModeEnabled.withLock { $0 = true }
-    state.$openAIAPIKey.withLock { $0 = "sk-test" }
-    defer {
-      state.$voiceModeEnabled.withLock { $0 = false }
-      state.$openAIAPIKey.withLock { $0 = nil }
-    }
-    let routes = LockIsolated<[Bool]>([])
-    let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
-      $0.dictation.holdsAudio = { true }
-      $0.dictation.releaseHold = { _ in }
-      $0.voiceCall.setAtEar = { atEar in routes.withValue { $0.append(atEar) } }
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-
-    await store.send(.raisedToEar)
-    #expect(store.state.voice == nil)
-    await store.receive(\.callAudioYielded)
-    await store.receive(\.atEarChanged)
-    await store.receive(\.voice)
-    #expect(store.state.voice?.isAtEar == true)
-    await store.skipInFlightEffects()
+    #expect(releases.value == [.sent, .left])
   }
 
   private static let server = OpenCodeServer(url: "http://127.0.0.1:9", username: "opencode", password: "pw")
@@ -835,14 +698,5 @@ struct DictationHoldReportingTests {
     var state = SessionFeature.State(server: server, session: session, cachedItems: [])
     state.isVisible = true
     return state
-  }
-
-  /// What starting a call on the session does to the screen.
-  private static func startedCall(_ state: inout SessionFeature.State) {
-    var voice = VoiceFeature.State(server: server, session: session)
-    voice.replyWatch.activeSessionIDs = state.activeFamilySessionIDs
-    voice.viewing = state.browser.viewing
-    state.voice = voice
-    state.syncVoiceTarget()
   }
 }

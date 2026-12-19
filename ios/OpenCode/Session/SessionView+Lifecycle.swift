@@ -15,14 +15,12 @@ extension SessionView {
       resetDictationPresentation()
       resetLocationPresentation()
       store.send(.visibilityChanged(scenePhase == .active))
-      markVisibleSession(scenePhase == .active)
       // A held mic's bar shows its scope at once.
       DotScopeRenderer.prepare()
     }
     .onChange(of: scenePhase) { _, phase in
       store.send(.sceneActiveChanged(phase == .active))
       store.send(.visibilityChanged(phase == .active))
-      markVisibleSession(phase == .active)
       if phase != .active {
         photoFlights.reset()
         modelListFocusRestore.cancel()
@@ -37,15 +35,11 @@ extension SessionView {
       scrollEdgeBridge.sendTransition.cancel()
       cancelImageImport()
       if store.isVisible { store.send(.visibilityChanged(false)) }
-      markVisibleSession(false)
-    }
-    .onChange(of: store.isCovered) { _, _ in
-      markVisibleSession(scenePhase == .active)
     }
   }
 
   var sessionWatchers: some View {
-    floatingCallCoverage(sessionLifecycle)
+    sessionLifecycle
     .onAppear {
       PickerTunables.register()
       ComposerMorphTunables.registerPlusMenuSheet()
@@ -58,9 +52,6 @@ extension SessionView {
       }
     }
 #endif
-    .onChange(of: store.session?.id) { _, _ in
-      markVisibleSession(scenePhase == .active)
-    }
     .onChange(of: store.taskIdentity) { _, _ in
       cancelImageImport()
       scrollEdgeBridge.resetShowsJumpButton()

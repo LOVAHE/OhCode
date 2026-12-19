@@ -2,8 +2,7 @@ import Foundation
 import UIKit
 
 /// One Home Screen quick action. iOS shows at most four: the static New
-/// Session (Info.plist), then Start Call while Voice is set up, then the most
-/// recent sessions to fill the rest.
+/// Session (Info.plist), then the most recent sessions to fill the rest.
 nonisolated struct SystemQuickAction: Equatable, Sendable {
   static let limit = 4
   /// New Session is declared in Info.plist, so it shows before first launch.
@@ -11,7 +10,6 @@ nonisolated struct SystemQuickAction: Equatable, Sendable {
 
   enum Kind: String, Sendable {
     case newSession = "ai.opencode.mobilecode.new-session"
-    case startCall = "ai.opencode.mobilecode.start-call"
     case openSession = "ai.opencode.mobilecode.open-session"
   }
 
@@ -23,22 +21,16 @@ nonisolated struct SystemQuickAction: Equatable, Sendable {
   var sessionID: String?
 
   /// The dynamic items for the server on screen.
-  static func items(for server: SessionDirectory.Server?, voiceAvailable: Bool) -> [Self] {
+  static func items(for server: SessionDirectory.Server?) -> [Self] {
     guard let server else { return [] }
-    var items: [Self] = []
-    if voiceAvailable {
-      items.append(Self(kind: .startCall, title: "Start Call", subtitle: server.lastViewed?.title, systemImage: "waveform", serverKey: server.key))
+    return server.sessions.prefix(limit - staticCount).map { session in
+      Self(kind: .openSession, title: session.title, subtitle: session.projectName, systemImage: "bubble.left", serverKey: server.key, sessionID: session.id)
     }
-    for session in server.sessions.prefix(limit - staticCount - items.count) {
-      items.append(Self(kind: .openSession, title: session.title, subtitle: session.projectName, systemImage: "bubble.left", serverKey: server.key, sessionID: session.id))
-    }
-    return items
   }
 
   var action: SystemAction? {
     switch kind {
     case .newSession: SystemAction(serverKey: serverKey, destination: .draft(projectID: nil))
-    case .startCall: SystemAction(serverKey: serverKey, destination: .lastViewed, startsCall: true, origin: .quickAction)
     case .openSession: sessionID.map { SystemAction(serverKey: serverKey, destination: .session($0)) }
     }
   }
@@ -78,7 +70,7 @@ extension UIApplicationShortcutItem {
 }
 
 /// Receives quick actions while the app is running; a cold launch's arrives
-/// in `NotificationAppDelegate.application(_:configurationForConnecting:options:)`.
+/// in `AppDelegate.application(_:configurationForConnecting:options:)`.
 final class SystemSceneDelegate: UIResponder, UIWindowSceneDelegate {
   func windowScene(
     _ windowScene: UIWindowScene,

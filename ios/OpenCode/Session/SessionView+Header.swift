@@ -24,13 +24,6 @@ extension SessionView {
     HeaderBlurTunables.resolved(for: headerEnvironment)
   }
 
-  /// Tells notifications which session is on screen, so its own don't show.
-  func markVisibleSession(_ visible: Bool) {
-    guard !isTuningPlayground else { return }
-    let shown = visible && store.isVisible && !store.isCovered
-    sessionNotifications.setVisibleSession(shown, store.session?.id)
-  }
-
 #if !APP_STORE
   func handlePlaygroundCommand(_ command: ComposerPlaygroundBridge.Command) {
     #if DEBUG
@@ -297,10 +290,6 @@ extension SessionView {
     }
   }
 
-  /// A hung-up floating call's shape is still flying into the call button:
-  /// the composer keeps the call's controls until it lands.
-  var callLanding: Bool { floatingCallCenter.isLanding }
-
   var showsSessionMenu: Bool {
     onCatchUpOpen == nil && store.session != nil
   }
@@ -414,10 +403,6 @@ extension SessionView {
       Button("Media", systemImage: "photo.on.rectangle") { store.send(.sessionMediaTapped) }
         .accessibilityIdentifier("session-menu-media")
       Button("Session Info", systemImage: "info.circle") { showSessionInfo() }
-      if FeedbackConfiguration.isAvailable {
-        Button("Send Feedback", systemImage: "text.bubble") { store.send(.sendFeedbackTapped) }
-          .accessibilityIdentifier("session-menu-feedback")
-      }
 #if !APP_STORE
       if developerMode {
         Button("Report a Problem", systemImage: "exclamationmark.bubble") {

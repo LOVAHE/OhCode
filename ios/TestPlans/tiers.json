@@ -26,17 +26,13 @@
       "title": "Drawer and Catch Up",
       "about": "The session drawer, its rows and indicators, Catch Up, session switching, back swipes, the drawer's gestures over the session card, and the app badge."
     },
-    "voice": {
-      "title": "Voice",
-      "about": "Voice calls, captions and the dot scope, Voice messages in the transcript, the voice picker, and the call's Live Activity."
-    },
     "media": {
       "title": "Media and Files",
       "about": "Images, the full-screen media viewer and its dismissal, agent files and their viewers, saving, and the in-app browser."
     },
     "settings": {
       "title": "Settings and System",
-      "about": "Settings and its pages, the connection card and server switching, What's New, diagnostics, network resilience, Tuning and Playgrounds, system integrations (links, quick actions, Spotlight) and sharing."
+      "about": "Settings and its pages, the connection card and server switching, diagnostics, network resilience, Tuning and Playgrounds, system integrations (links, quick actions, Spotlight) and sharing."
     }
   },
   "perf": {

@@ -148,41 +148,6 @@ extension TestIsolationGuard {
       }
     ),
     Probe(
-      name: "VoiceAudioLevels.shared",
-      expected: "muted=false,user=0.0,assistant=0.0",
-      isDirty: {
-        guard !VoiceAudioLevels.shared.isMuted else { return true }
-        let levels = VoiceAudioLevels.shared.snapshot()
-        return levels.user != 0 || levels.assistant != 0
-      },
-      snapshot: {
-        let levels = VoiceAudioLevels.shared.snapshot()
-        return "muted=\(VoiceAudioLevels.shared.isMuted),user=\(levels.user),assistant=\(levels.assistant)"
-      },
-      reset: {
-        VoiceAudioLevels.shared.reset()
-      }
-    ),
-    Probe(
-      name: "VoiceCallSounds.shared.activeClock",
-      expected: "connecting=false,live=false",
-      isDirty: {
-        VoiceCallSounds.shared.stageElapsed(for: .connecting) != nil
-          || VoiceCallSounds.shared.stageElapsed(for: .live) != nil
-      },
-      snapshot: {
-        let connecting = VoiceCallSounds.shared.stageElapsed(for: .connecting) != nil
-        let live = VoiceCallSounds.shared.stageElapsed(for: .live) != nil
-        return "connecting=\(connecting),live=\(live)"
-      },
-      reset: {
-        let id = UUID()
-        VoiceCallSounds.shared.startCallClock(id: id) { _ in }
-        _ = VoiceCallSounds.shared.endCallClock(id: id, playEndCue: false)
-        VoiceCallSounds.shared.cancelPendingStart(began: ContinuousClock.now + .seconds(60))
-      }
-    ),
-    Probe(
       name: "TestNetworkBlock.activeMockHosts",
       expected: "none",
       isDirty: { !TestNetworkBlock.registeredMockHosts().isEmpty },
@@ -241,27 +206,7 @@ extension TestIsolationGuard {
     ),
     sharedBoolProbe("Shared.developerMode", key: .developerMode),
     sharedBoolProbe("Shared.motionWatch", key: .motionWatch),
-    sharedBoolProbe("Shared.voiceDemoMode", key: .voiceDemoMode),
-    sharedBoolProbe("Shared.voiceModeEnabled", key: .voiceModeEnabled),
-    sharedBoolProbe("Shared.raiseToTalk", key: .raiseToTalk),
-    sharedProbe(
-      "Shared.voiceDelegatorChoice",
-      key: .voiceDelegatorChoice,
-      storageKind: .userDefaults,
-      expected: "",
-      initial: .builtIn,
-      snapshot: \.rawValue
-    ),
-    sharedProbe(
-      "Shared.voiceDelegatorSessionIDs",
-      key: .voiceDelegatorSessionIDs,
-      storageKind: .fileStorage,
-      expected: "[:]",
-      initial: [:]
-    ) { value in
-      value.isEmpty ? "[:]" : value.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
-    },
-  ] + agentSelectionProbes
+  ]
 
   nonisolated static func sharedProbe<K: SharedKey>(
     _ name: String,

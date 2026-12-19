@@ -109,6 +109,12 @@ extension TranscriptListViewController {
     // window resize): that isn't the reader, whatever is attached.
     let resized = abs(scrollView.bounds.height - lastSeenHeight) > 0.5
     lastSeenHeight = scrollView.bounds.height
+    if !resized, hasLaidOutContent, scrollView.isDragging || scrollView.isDecelerating {
+      scrollEdgeBridge.readerScrolled(
+        by: scrollView.contentOffset.y - previousOffset,
+        distanceFromBottom: TranscriptScrollBehavior.distanceFromBottom(viewport)
+      )
+    }
     // UIKit clamps a following reader down at once when the bottom inset
     // shrinks (the composer) or the end shrinks during layout. Undo it: ride
     // down with the viewport, or settle onto the new end.

@@ -23,10 +23,10 @@ read `.value` (in a SwiftUI body it redraws when the value changes):
 
 ```swift
 nonisolated enum DrawerTunables {
-  static let recedeScale = Tunable<CGFloat>("drawer.depth.recedeScale", "List recede scale", default: 0.96, in: 0.85...1, step: 0.005)
+  static let cardOpenScale = Tunable<CGFloat>("drawer.card.openScale", "Card scale when open", default: 0.96, in: 0.85...1, step: 0.005)
 }
 
-let scale = DrawerTunables.recedeScale.value
+let scale = DrawerTunables.cardOpenScale.value
 ```
 
 Timing isn't a feature tunable: a moment names a `Motion` role (`docs/motion.md`), and
@@ -40,7 +40,7 @@ only the signature moments declare their own `TunableSpring`.
   shows exactly the union of its enums' titles, so the test itself doesn't change.
 - `projectPicker.*` is included in the Session and Composer playground contexts.
 - Reducers read through the dependency: `@Dependency(\.tuning) var tuning`, then
-  `tuning.value(of: DrawerTunables.recedeScale)`. Tests get a fresh store at defaults.
+  `tuning.value(of: DrawerTunables.cardOpenScale)`. Tests get a fresh store at defaults.
 - Keep each declaration on one line in this form: `tune.ts bake` rewrites its
   `default:` literal.
 - A tunable appears in the panel once it's been read with tuning on. One read only
@@ -112,7 +112,7 @@ has four: 1 Today, 2 Compact, 3 Comfortable, 4 Airy. Text sizes are Dynamic
 Type styles (`DrawerTextStyle`), so they keep scaling, and the leading edge
 is derived (`DrawerMetrics.leadingEdge` = `rowEdge + textInset`), so the title,
 headers, shortcuts and rows stay on one edge however they're set. Drawer motion
-(`DrawerTunables`) also exposes `drawer.depth.recedeScale`, `drawer.dim.dark`,
+(`DrawerTunables`) also exposes `drawer.card.openScale`, `drawer.dim.dark`,
 `drawer.dim.light`, and `drawer.dim.power`; its springs are the Motion roles.
 Streamed text reveal (D-53, `transcript.textReveal.*`) has three presets
 (`transcript.textReveal`: 1 Today · chunk fade, 2 Soft Frontier Sweep, 3 Focus

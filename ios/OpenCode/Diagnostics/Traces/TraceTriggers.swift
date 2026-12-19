@@ -63,7 +63,7 @@ extension UIWindow {
 
 /// Counts what's on screen that screenshots must skip. `sheets` show
 /// credentials (the server and pairing sheets, the pairing camera) and skip
-/// every screenshot; `screens` (Settings, What’s New) show server addresses
+/// every screenshot; `screens` (Settings) show server addresses
 /// and account details and skip only problem reports, which leave the phone.
 enum CredentialSurface {
   struct Marks: Equatable {

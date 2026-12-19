@@ -60,7 +60,7 @@ struct DrawerSessionPagesReviewTests {
       style: DrawerListStyle()
     )
     func model() -> DrawerListModel {
-      DrawerListModel.build(state: store.state, inputs: inputs, liftedID: nil, catchUpMounted: false, whatsNewMounted: false)
+      DrawerListModel.build(state: store.state, inputs: inputs, liftedID: nil, catchUpMounted: false)
     }
     let before = model()
     await store.send(.sessionPages(.loadMoreRequested))

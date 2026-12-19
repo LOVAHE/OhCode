@@ -55,11 +55,11 @@ struct ScreenCaptureFeedbackTests {
     #expect(dim.map { $0.peak < (flash?.peak ?? 0) && $0.duration < (flash?.duration ?? 0) } == true, "Softer and shorter")
   }
 
-  /// The shutter outside a call is the app's own sound, registered from a
-  /// WAV so it follows the Ring/Silent switch everywhere.
+  /// The shutter is the app's own sound, registered from a WAV so it
+  /// follows the Ring/Silent switch everywhere.
   @Test func shutterWavIsMono16BitPCM() {
-    let samples = VoiceShutterSound.raw.map { $0 * (ShutterSystemSound.peak / VoiceShutterSound.peak) }
-    let wav = VoiceCallSoundBank.wavData(from: samples)
+    let samples = ShutterSystemSound.samples()
+    let wav = ShutterSystemSound.wavData(from: samples)
     func u32(_ at: Int) -> UInt32 { wav[at..<at + 4].enumerated().reduce(0) { $0 | UInt32($1.element) << (8 * $1.offset) } }
     func u16(_ at: Int) -> UInt16 { UInt16(wav[at]) | UInt16(wav[at + 1]) << 8 }
     #expect(String(decoding: wav[0..<4], as: UTF8.self) == "RIFF")

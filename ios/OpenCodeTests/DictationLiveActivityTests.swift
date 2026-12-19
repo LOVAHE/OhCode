@@ -87,10 +87,9 @@ struct DictationLiveActivityTests {
   }
 
   /// Only a live recording that's hands-free shows: not while the mic is
-  /// still preparing, and not during a call, but a call card left after one
-  /// failed or dropped doesn't count as a call.
+  /// still preparing.
   @Test
-  func onlyALiveHandsFreeRecordingOutsideACallShows() {
+  func onlyALiveHandsFreeRecordingShows() {
     var detail = SessionFeature.State(server: server, session: first)
     detail.dictationPhase = .preparing
     #expect(DictationLiveActivity.recording(in: detail) == nil)
@@ -99,12 +98,6 @@ struct DictationLiveActivityTests {
     detail.dictationHold = .init(text: "")
     #expect(DictationLiveActivity.recording(in: detail) == nil)
     detail.dictationHold?.isLocked = true
-    #expect(DictationLiveActivity.recording(in: detail) != nil)
-    var call = VoiceFeature.State(server: server, session: first)
-    call.phase = .live
-    detail.voice = call
-    #expect(DictationLiveActivity.recording(in: detail) == nil)
-    detail.voice?.phase = .dropped
     #expect(DictationLiveActivity.recording(in: detail) != nil)
   }
 

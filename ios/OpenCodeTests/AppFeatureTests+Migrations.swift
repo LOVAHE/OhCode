@@ -12,14 +12,9 @@ extension AppFeatureTests {
   @Test
   func theOldConsoleSignInLeavesTheKeychainOnce() async {
     @Shared(.consoleSignInRemoved) var signInRemoved = false
-    @Shared(.voiceEngineMigratedToGPTLive) var voiceEngineMigrated = false
-    let wasRemoved = signInRemoved, wasMigrated = voiceEngineMigrated
-    defer {
-      $signInRemoved.withLock { $0 = wasRemoved }
-      $voiceEngineMigrated.withLock { $0 = wasMigrated }
-    }
+    let wasRemoved = signInRemoved
+    defer { $signInRemoved.withLock { $0 = wasRemoved } }
     $signInRemoved.withLock { $0 = false }
-    $voiceEngineMigrated.withLock { $0 = true }
     let keychain = KeychainStorage.inMemory()
     keychain.set(Data(#"{"accessToken":"old"}"#.utf8), for: "console-account")
     keychain.set(Data(#""sk-phone""#.utf8), for: "openai-api-key")
@@ -75,58 +70,6 @@ extension AppFeatureTests {
 
     await store.send(.task)
     #expect(defaults.object(forKey: AppFeature.retiredOrbStyleKey) == nil)
-  }
-
-  /// Agent Selection left All Experiments. The first launch after turns off
-  /// the agent chip All turned on, and keeps one the person turned on: with
-  /// All off, or on before All (saved on).
-  @Test(arguments: [(true, false), (false, false), (true, true)])
-  func agentSelectionLeavesAllExperiments(all: Bool, savedBeforeAll: Bool) async {
-    let staysOn = !all || savedBeforeAll
-    let suite = "agent-selection-left-all-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(all, forKey: "experimental-all")
-    defaults.set(true, forKey: "experimental-agent-selection")
-    defaults.set(true, forKey: "experimental-hide-models")
-    if all {
-      defaults.set(savedBeforeAll, forKey: "experimental-all-saved-agent-selection")
-      defaults.set(false, forKey: "experimental-all-saved-hide-models")
-    }
-    let store = TestStore(initialState: AppFeature.State()) { AppFeature() } withDependencies: {
-      $0.defaultAppStorage = defaults
-      $0.keychainStorage = .inMemory()
-    }
-
-    await store.send(.task)
-    #expect(defaults.bool(forKey: "experimental-agent-selection") == staysOn)
-    #expect(defaults.bool(forKey: "experimental-all") == all, "All Experiments stays as it was")
-    #expect(defaults.bool(forKey: "experimental-hide-models"), "other experiments stay on")
-    #expect(defaults.object(forKey: "experimental-all-saved-agent-selection") == nil, "All no longer reads it")
-    #expect(defaults.bool(forKey: "agent-selection-left-all"))
-  }
-
-  /// It runs once: turning the agent chip back on by hand while All is on
-  /// keeps it on at the next launch.
-  @Test
-  func agentSelectionLeavesAllExperimentsOnce() async {
-    let suite = "agent-selection-left-all-once-\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: suite)!
-    defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set(true, forKey: "experimental-all")
-    defaults.set(true, forKey: "experimental-agent-selection")
-    defaults.set(false, forKey: "experimental-all-saved-agent-selection")
-    let store = TestStore(initialState: AppFeature.State()) { AppFeature() } withDependencies: {
-      $0.defaultAppStorage = defaults
-      $0.keychainStorage = .inMemory()
-    }
-
-    await store.send(.task)
-    #expect(!defaults.bool(forKey: "experimental-agent-selection"))
-
-    defaults.set(true, forKey: "experimental-agent-selection")
-    await store.send(.task)
-    #expect(defaults.bool(forKey: "experimental-agent-selection"), "turned on deliberately, it stays")
   }
 
   /// With the divider off, earlier builds stopped saving seen watermarks. The

@@ -32,13 +32,18 @@ extension SessionFeature {
 
   /// Back in front (or uncovered) with the server reachable: polls and the
   /// watchdog start again at once, and a request read that was owed its
-  /// retry gets it.
-  func resumeServerPolling(_ state: inout State) -> Effect<Action> {
+  /// retry gets it. Back from the background, the timer starts without a
+  /// read when the stream brought every change meanwhile, or when Home
+  /// starts a stream that was healthy over (its connection reads them).
+  func resumeServerPolling(_ state: inout State, fromBackground: Bool = false) -> Effect<Action> {
     guard state.pollsServer, state.session != nil else { return .none }
     let watchdog = watchdog(&state)
     guard state.hasRenderedFirstContentFrame else { return watchdog }
     let owesRetry = state.requestFailureAwaitingReconnect && state.requestLoadAttempt == nil
-    return .merge(watchdog, owesRetry ? startPendingWork(&state, attempt: .reconnect) : pollPendingWork(&state))
+    guard !owesRetry else { return .merge(watchdog, startPendingWork(&state, attempt: .reconnect)) }
+    let streamReads = fromBackground
+      && (streamCoveredAbsence(state) || (state.streamIsHealthy && streamRestartsOnReturn(state)))
+    return .merge(watchdog, pollPendingWork(&state, readsNow: !streamReads))
   }
 
   /// Permission/question prompts and queued input are both ephemeral server
@@ -51,7 +56,7 @@ extension SessionFeature {
   /// reconnect during a call) or under a cover it reads once, and the return
   /// or the uncover starts the timer. Each loop waits for its own read
   /// before the next tick, so a slow server isn't asked again over it.
-  func pollPendingWork(_ state: inout State) -> Effect<Action> {
+  func pollPendingWork(_ state: inout State, readsNow: Bool = true) -> Effect<Action> {
     guard let session = state.session, state.requestsConnectionIsAvailable else {
       state.pendingWorkPollSeconds = nil
       return .none
@@ -60,7 +65,7 @@ extension SessionFeature {
     let repeats = state.pollsServer
     state.pendingWorkPollSeconds = repeats ? seconds : nil
     let paced = sessionTimers.pendingWorkPacing
-    let readsNow: Effect<Action> = paced
+    let immediate: Effect<Action> = paced && readsNow
       ? .merge(requestPendingWork(.requests, &state), requestPendingWork(.inbox, &state))
       : .none
     let server = state.server
@@ -69,7 +74,7 @@ extension SessionFeature {
     // Tests that drive the watchdog's TestClock drive these sleeps too.
     let clock = watchdogClock ?? AnyClock(ContinuousClock())
     let requests = Effect<Action>.run { send in
-      var reads = !paced
+      var reads = !paced && readsNow
       while !Task.isCancelled {
         if reads {
           await readPendingRequests(server: server, session: session, family: family, extraDirectories: extraDirectories, send: send)
@@ -81,7 +86,7 @@ extension SessionFeature {
     }
     .cancellable(id: CancelID.requests, cancelInFlight: true)
     let inbox = Effect<Action>.run { send in
-      var reads = !paced
+      var reads = !paced && readsNow
       while !Task.isCancelled {
         if reads {
           await readQueuedInputs(server: server, sessionID: session.id, send: send)
@@ -92,7 +97,7 @@ extension SessionFeature {
       }
     }
     .cancellable(id: CancelID.inbox, cancelInFlight: true)
-    return .merge(readsNow, requests, inbox)
+    return .merge(immediate, requests, inbox)
   }
 
   func requestPendingWork(_ kind: State.PendingWorkKind, _ state: inout State) -> Effect<Action> {

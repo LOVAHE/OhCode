@@ -27,7 +27,6 @@ extension SessionView {
           #endif
 
           HStack(alignment: .center, spacing: ComposerTunables.leadingSpacing.value) {
-            ComposerAgentChip(store: store, isFolded: foldsComposerControls)
             OnePickerChip(
               store: store,
               controller: onePicker,
@@ -203,23 +202,10 @@ extension SessionView {
     .animation(reducedMotion ? nil : .easeOut(duration: 0.15), value: bar)
   }
 
-  /// An agent's screen request or link came up: the keyboard and the
-  /// composer's panels would stand over its card.
-  func clearOverClientToolCard() {
-    messageFieldFocused = false
-    // Closing the + menu mustn't bring the keyboard back.
-    attachmentMenuRestoresFocus = false
-    showsBackgroundWork = false
-    if attachmentMenu != .closed {
-      withAnimation(AttachmentMenuMotion.close(reduceMotion: reducedMotion)) { attachmentMenu = .closed }
-    }
-    closeModelPanels()
-  }
-
   /// A draft lists its recent projects above the composer until its first
-  /// send leaves (or a call creates its session).
+  /// send leaves.
   var showsDraftProjects: Bool {
-    store.canChooseProject && onCatchUpOpen == nil && !holdsClientToolCard
+    store.canChooseProject && onCatchUpOpen == nil
   }
 
   /// The first computer's starter prompts stand above the projects until
@@ -229,10 +215,9 @@ extension SessionView {
   }
 
   /// Composing, the list folds down to the chosen project, still above the
-  /// composer; a call takes the composer's place, so the list stays whole.
+  /// composer.
   var isComposingDraft: Bool {
-    guard store.voice == nil else { return false }
-    return messageFieldFocused || store.hasPromptContent
+    messageFieldFocused || store.hasPromptContent
       || store.dictationHold != nil || store.isDictating || store.isFinishingDictation
       || attachmentMenu != .closed || onePicker.isShown
   }

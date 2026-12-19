@@ -79,12 +79,12 @@ struct PerfReportTests {
     for index in 0..<6 {
       aggregate.record(action: "home.sessionDetail.presented.watchdogElapsed", at: Double(index) * 30_000, durationMs: 0.5, background: false)
     }
-    aggregate.record(action: "home.inboxSidebar.drawerUsage.loaded.success", at: 1_000, durationMs: 1, background: true)
+    aggregate.record(action: "home.drawerUsage.loaded.success", at: 1_000, durationMs: 1, background: true)
     #expect(aggregate.schedule["session.watchdog"]?.count == 6)
     #expect(aggregate.schedule["session.watchdog"]?.meanIntervalMs == 30_000)
     #expect(aggregate.schedule["drawer.usagePoll"]?.background == 1)
     #expect(aggregate.recentActions.count == 5)
-    #expect(aggregate.recentActions.last == "home.inboxSidebar.drawerUsage.loaded.success")
+    #expect(aggregate.recentActions.last == "home.drawerUsage.loaded.success")
     #expect(aggregate.actions["home.sessionDetail.presented.watchdogElapsed"]?.count == 6)
   }
 

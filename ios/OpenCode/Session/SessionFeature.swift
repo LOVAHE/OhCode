@@ -27,7 +27,7 @@ struct SessionFeature {
     /// the old session's polls and dictation running.
     var navigationID = 0
     /// Home assigns a fresh value per screen move (`detailGeneration`), even
-    /// when a live call or carried recording keeps `navigationID` unchanged.
+    /// when a carried recording keeps `navigationID` unchanged.
     var visit = 0
     var isVisible = false
     /// What was on screen when the reader last left (the drawer, another
@@ -111,6 +111,7 @@ struct SessionFeature {
     var lastProjectedMessageID: String?
     @ObservationStateIgnored var missedEvents: MissedEvents?
     @ObservationStateIgnored var transcriptWatermark: TranscriptWatermark?
+    @ObservationStateIgnored var owedReads = OwedReads()
     var resync: ResyncState?
     var refreshFailed = false
     var loadError: String?
@@ -176,7 +177,7 @@ struct SessionFeature {
     var isHiddenForGlance = false
     /// The receipt a read accepted during the glance owes, sent on return.
     var glanceReceipt: ViewReceipt?
-    /// Home swapped this detail in place under a live call or recording, so
+    /// Home swapped this detail in place under a recording, so
     /// the previous session's loops still run under this identity until
     /// `.task` stops them.
     var inheritsLiveWork = false
@@ -187,8 +188,8 @@ struct SessionFeature {
     /// run was in flight. Projected history omits it, so without this the
     /// message vanishes until the runner promotes it.
     var queuedInputs: [OpenCodePendingInput] = []
-    /// Placement for prompts first seen on this screen, including voice and
-    /// other clients. Kept until a transcript echo or explicit cancellation.
+    /// Placement for prompts first seen on this screen, including other
+    /// clients'. Kept until a transcript echo or explicit cancellation.
     var pendingPromptPositions: [String: PendingPromptPosition] = [:]
     /// Withdrawn here; hidden from inbox reads that started before the cancel.
     var cancelledInputIDs: Set<String> = []
@@ -223,9 +224,6 @@ struct SessionFeature {
     /// A draft's outbox lane, named by its first send, so every send made
     /// before the session exists goes to the session that send creates.
     var outboxDraftID: String?
-    /// The empty session a call started on this draft is creating in its
-    /// project (a client-minted ID), until it lands or fails.
-    var callSessionID: String?
     /// The session this screen's draft became: its transcript carries on
     /// from the draft's rather than starting over.
     var draftBecameSessionID: String?
@@ -273,7 +271,6 @@ struct SessionFeature {
     /// A queued send's pick whose message just started, for the effect that
     /// applies it (`applyQueuedPick`).
     var queuedPickDue: OpenCodeModelRef?
-    var agentSelection = AgentSelectionState()
     var projectFilter = ""
     var composerAttachments = ComposerAttachmentsFeature.State()
     /// Bumped when something asks for the keyboard in this composer (a
@@ -307,19 +304,13 @@ struct SessionFeature {
     var activePicker: ActivePicker?
     /// Edit's undo is on its way (`stageRevert`).
     var isUndoingLastMessage = false
-    /// A voice call that starts on this session and can retarget across sessions.
-    @Presents var voice: VoiceFeature.State?
-    /// A subagent pushed over its parent: its calls start on the session at
-    /// the bottom of the stack, which owns them (`Delegate.callRequested`),
-    /// and follow whichever screen is on top.
-    var callsFromRoot = false
     /// A pushed subagent covers this screen: it keeps reading, but only the
     /// screen on top announces a request's arrival.
     var isCovered = false
     /// Something sits over the transcript (a pushed subagent, its browser,
     /// Settings): what arrives isn't in front of the reader.
     var isTranscriptCovered = false
-    /// Covered, with no call on it and no Ask answering in its browser: the
+    /// Covered, with no Ask answering in its browser: the
     /// timed reads wait until it's back (`HomeFeature.State.syncPollingPause`).
     var isPollingPaused = false
     /// The in-app browser over this session (Experimental).
@@ -337,14 +328,6 @@ struct SessionFeature {
     @Shared(.recentModelIDs) var recentModelIDs: [String] = []
     @Shared(.modelVariants) var modelVariants: [String: String] = [:]
     @Shared(.modelDisplayNamesByServer) var modelDisplayNamesByServer: [String: ModelDisplayNames] = [:]
-    @Shared(.voiceModeEnabled) var voiceModeEnabled = false
-    @Shared(.openAIAPIKey) var openAIAPIKey: String?
-    @Shared(.xaiAPIKey) var xaiAPIKey: String?
-    @Shared(.voiceEngine) var voiceEngine = .gptLive
-    @Shared(.serverVoiceProvider) var serverVoiceProvider = .openAI
-    @Shared(.voiceServerChoice) var voiceServer
-    @Shared(.serverVoiceSupportByServer) var serverVoiceSupportByServer: [String: ServerVoiceSupport]
-    @Shared(.voiceModelsByServer) var voiceModelsByServer: [String: ServerVoiceModelsAnswer]
     @Shared(.uploadUnsupportedServerIDs) var uploadUnsupportedServerIDs: Set<String>
     @Shared(.returnKeySends) var returnKeySends = false
     @Shared(.sendVoiceAsAudio) var sendVoiceAsAudio = false
@@ -521,10 +504,10 @@ struct SessionFeature {
     @Presents var shellOutput: ShellOutputFeature.State?
 
     /// Something the person opened over this session: a picker or sheet
-    /// (model, project, requests, session), a call, folders, a shell's
-    /// output, the in-app browser, or an answer to a request.
+    /// (model, project, requests, session), folders, a shell's output, the
+    /// in-app browser, or an answer to a request.
     var presentsOverSession: Bool {
-      activePicker != nil || voice != nil || folderBrowser != nil || shellOutput != nil
+      activePicker != nil || folderBrowser != nil || shellOutput != nil
         || browser.isOpen || requestDock.isAnswering
     }
 
@@ -550,17 +533,6 @@ struct SessionFeature {
     /// sends in the lane, and a send being retried reads as sent until it
     /// fails for good (its retries are in the app log).
     var deliveryNotes: [String: DeliveryNote] { [:] }
-
-    /// The newest finished compaction in this screen's session.
-    var completedCompactionMark: VoiceFeature.State.CompactionMark? {
-      guard let session else { return nil }
-      for item in items.reversed() {
-        if case let .compaction(id, info) = item, (info?.status ?? .completed) == .completed {
-          return VoiceFeature.State.CompactionMark(sessionID: session.id, compactionID: id)
-        }
-      }
-      return nil
-    }
 
     func items(excluding promptIDs: Set<String>) -> [OpenCodeTranscriptItem] {
       guard !promptIDs.isEmpty else { return items }
@@ -625,18 +597,9 @@ struct SessionFeature {
     case sceneEnteredBackground
     /// Home paused or resumed this screen's timed reads (`isPollingPaused`).
     case pollingPauseChanged(Bool)
-    case voiceTapped
-    /// Dictation let go of the audio session: the call it waited for starts.
-    case callAudioYielded(atEar: Bool)
-    /// Raise to Talk: the phone came up to the user's ear.
-    case raisedToEar
-    /// Raise to Talk: the phone is at the ear, or left it.
-    case atEarChanged(Bool)
     case copyTextTapped(String)
     /// Selected text in an assistant reply quoted into the composer draft.
     case quoteTextTapped(String)
-    case voiceExitFinished
-    case voice(PresentationAction<VoiceFeature.Action>)
     case browser(BrowserFeature.Action)
     /// A choice from a reply link's menu. Share is presented by the view.
     case linkMenu(LinkMenuAction, URL)
@@ -667,8 +630,6 @@ struct SessionFeature {
     /// Send Now couldn't wake the session with a steering message left behind.
     case strandedSteerSendFailed(sessionID: String, generation: Int, inputID: String, OpenCodeClientError, restoring: OpenCodeDelivery? = nil)
     case sessionCreated(OpenCodeSession)
-    /// The empty session a call started on a draft asked for.
-    case callSessionResponse(Result<OpenCodeSession, OpenCodeClientError>)
     case promptFailed(sessionID: String?, OpenCodeClientError, PendingPrompt)
     case promptAdmitted(sessionID: String, messageID: String, requestEpoch: Int)
     /// The outbox is trying a send again after a failure that may pass.
@@ -676,7 +637,6 @@ struct SessionFeature {
     case remotePromptMissing(sessionID: String, messageID: String, requestEpoch: Int)
     case replyCompleted(sessionID: String)
     case transcriptResponse(sessionID: String, Result<[OpenCodeTranscriptItem], OpenCodeClientError>, pageCursor: AuthoritativeRefresh.PageCursor? = nil)
-    case voicePromptAdmitted(sessionID: String)
     case modelButtonTapped
     /// The composer grew into the model list (no sheet): refresh the catalog.
     /// Never touches the search: it arrives after the glass has grown, and
@@ -706,11 +666,6 @@ struct SessionFeature {
     case showAllModelsToggled
     /// A send the server admitted applied this model first.
     case modelApplied(sessionID: String, OpenCodeModelRef)
-    /// Agent Selection (`SessionFeature+Agents.swift`).
-    case agentApplied(sessionID: String, String)
-    case agentsRequested
-    case agentsResponse(Result<[OpenCodeAutocompleteAgent], OpenCodeClientError>)
-    case agentPicked(String)
     case projectButtonTapped
     /// The Project sheet finished sliding away.
     case projectPickerDismissed
@@ -799,7 +754,6 @@ struct SessionFeature {
     case requestDock(RequestDockFeature.Action)
     case sessionInfoTapped
     case reportProblemTapped
-    case sendFeedbackTapped
     /// A header-menu item: the Session sheet's action without opening it.
     case sessionMenu(SessionSheetFeature.Action)
     case sessionSheet(SessionSheetFeature.Action)
@@ -813,20 +767,14 @@ struct SessionFeature {
     /// List-level changes Home owns.
     @CasePathable
     enum Delegate: Equatable {
-      case openSession(OpenCodeSession, toolID: String? = nil)
+      case openSession(OpenCodeSession)
       /// Push a subagent of this session's family over this screen.
       case openSubagent(OpenCodeSession)
       /// Titles for linked session IDs the family doesn't hold.
       case resolveSessionLinks([String])
       /// A linked session ID was tapped: open it on this server.
       case openSessionLink(String)
-      /// A pushed subagent's call button: the root starts the call here.
-      case callRequested
       case togglePin(String)
-      /// From the voice agent: pin or unpin, not toggle.
-      case setPinned(OpenCodeSession, Bool)
-      /// From the voice agent: a new session's draft, in a project when given.
-      case openDraft(String?)
       case toggleRead(String)
       case toggleMute(String)
       case toggleOpenAtLaunch(String)
@@ -837,8 +785,6 @@ struct SessionFeature {
       case keepDraft(SharedDraftTarget, SharedComposerDraft)
       case sendToRequested
       case reportProblem
-      /// Send Feedback, from the header's menu: Home opens the form.
-      case sendFeedback
     }
 
     static var micTapped: Self { .dictation(.micTapped) }
@@ -926,9 +872,7 @@ struct SessionFeature {
   @Dependency(\.composerPersistence) var composerPersistence
   @Dependency(\.undeliveredPrompts) var undeliveredPrompts
   @Dependency(\.promptOutbox) var promptOutbox
-  @Dependency(\.sessionNotifications) var sessionNotifications
   @Dependency(\.haptics) var haptics
-  @Dependency(\.soundEffects) var soundEffects
   @Dependency(\.sceneWindow) var sceneWindow
   @Dependency(\.markdownStream) var markdownStream
   @Dependency(\.dictation) var dictation

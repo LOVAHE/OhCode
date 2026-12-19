@@ -44,17 +44,6 @@ struct ControlsAndShortcutsView: View {
           detail: "Share from Photos, Safari or Files, then choose OpenCode to send it to a session."
         )
       }
-      Section {
-        Button { store.send(.notificationSettingsTapped) } label: {
-          SettingsRow("Notification Settings", symbol: "bell.badge.fill", color: .red)
-        }
-        .foregroundStyle(.primary)
-        .accessibilityIdentifier("controls-notification-settings")
-      } header: {
-        Text("Notifications")
-      } footer: {
-        Text("Opens OpenCode’s notifications in iOS Settings.")
-      }
     }
     .listSectionSpacing(.compact)
     .navigationTitle("Controls & Shortcuts")
@@ -74,7 +63,6 @@ struct ControlsAndShortcutsView: View {
 
   private func tint(for control: OpenCodeControlInfo) -> Color {
     switch control.id {
-    case OpenCodeControlKind.startCall: .indigo
     case OpenCodeControlKind.openSession: .teal
     default: .blue
     }
@@ -121,10 +109,6 @@ struct ControlsAndShortcutsView: View {
         "Dictation", symbol: "mic.fill", color: .red,
         detail: "Tap the mic to dictate, then lock iPhone or leave the app."
       )
-      FeatureRow(
-        "Voice Calls", symbol: "waveform", color: .indigo,
-        detail: "During a call, lock iPhone or leave the app."
-      )
     } header: {
       Text("Live Activities")
     } footer: {
@@ -149,7 +133,6 @@ struct ControlsAndShortcutsView: View {
       // The App Shortcuts in AppShortcuts.swift that every build has, one
       // phrase each.
       FeatureRow("Ask OpenCode", symbol: "text.bubble", color: .blue, detail: "“Ask OpenCode”")
-      FeatureRow("Start Voice Call", symbol: "waveform", color: .indigo, detail: "“Call OpenCode”")
       FeatureRow("New Session", symbol: "square.and.pencil", color: .blue, detail: "“New OpenCode session”")
       FeatureRow("Open Session", symbol: "bubble.left", color: .teal, detail: "“Open <session> in OpenCode”")
       FeatureRow(

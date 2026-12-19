@@ -16,20 +16,12 @@ extension HomeFeature.State {
     case .reconnecting: "Reconnecting"
     case .disconnected: connectionErrorMessage.map { "Offline: \($0)" } ?? "Offline"
     }
-    let call = sessionDetail?.voice.map { voice in
-      var parts = [voice.statusText]
-      if voice.isReconnecting, voice.statusText != "Reconnecting…" { parts.append("reconnecting") }
-      if !voice.pendingWork.isEmpty { parts.append(voice.pendingWork.count == 1 ? "1 request working" : "\(voice.pendingWork.count) requests working") }
-      if voice.isMuted { parts.append("muted") }
-      return parts.joined(separator: " · ")
-    }
     return ProblemReportContext(
       sessionID: session?.id,
       serverID: ShareConversation.serverKey(for: server.persistenceID),
       screen: screen,
       project: session.flatMap { session in projects.first { $0.id == session.projectID }?.name },
-      connection: connection,
-      call: call
+      connection: connection
     )
   }
 

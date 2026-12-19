@@ -242,36 +242,6 @@ struct DiagnosticsRecorderTests {
   }
 
   @Test
-  func voiceSocketEventsAreStreamEventsWithTheirCodes() throws {
-    let recorder = DiagnosticsRecorder(enabled: true, defaults: nil)
-    let underlying = NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN))
-    let failure = NSError(domain: NSURLErrorDomain, code: URLError.unknown.rawValue, userInfo: [NSUnderlyingErrorKey: underlying])
-    let diagnostic = RealtimeTransportDiagnostic(error: failure, closeCode: .abnormalClosure, closeReason: "  ")
-    #expect(diagnostic.closeReason == nil)
-    #expect(diagnostic.errorCategory == .offline)
-    #expect(RealtimeTransportDiagnostic(error: RealtimeClientError.transportLost(diagnostic)) == diagnostic)
-
-    recorder.recordVoiceSocketEvent(
-      "voice_socket_dropped",
-      domain: diagnostic.domain,
-      code: diagnostic.code,
-      closeCode: diagnostic.closeCode,
-      underlyingDomain: diagnostic.underlyingDomain,
-      underlyingCode: diagnostic.underlyingCode,
-      closeReason: "going away",
-      errorCategory: diagnostic.errorCategory
-    )
-    recorder.recordMark("voice_socket_reconnected", sessionID: nil)
-
-    let events = recorder.snapshot()
-    #expect(events.map(\.kind) == [.stream, .stream])
-    let dropped = try #require(events.first)
-    #expect(dropped.reason == "domain=NSURLErrorDomain code=-1 closeCode=1006 underlying=NSPOSIXErrorDomain:57 closeReason=going away")
-    #expect(dropped.statusCode == -1)
-    #expect(recorder.exportText().contains("voice_socket_dropped status=-1 error=offline domain=NSURLErrorDomain"))
-  }
-
-  @Test
   func disabledPathRecordsNothing() {
     let clock = Clock()
     let recorder = DiagnosticsRecorder(enabled: false, defaults: nil, monotonicNow: { clock.now() })

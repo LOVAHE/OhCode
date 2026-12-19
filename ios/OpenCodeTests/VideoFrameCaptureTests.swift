@@ -47,7 +47,12 @@ struct VideoFrameCaptureTests {
     await store.finish()
 
     // A playable audio-only asset becomes ready but cannot supply a video frame.
-    let url = try #require(Bundle.main.url(forResource: "send", withExtension: "caf"))
+    let url = FileManager.default.temporaryDirectory.appending(component: "audio-only-\(UUID().uuidString).caf")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 2_400))
+    buffer.frameLength = 2_400
+    try AVAudioFile(forWriting: url, settings: format.settings).write(from: buffer)
     let ready = XCTestExpectation(description: "Draw observes the ready item")
     withObservationTracking { _ = playback.isItemReady } onChange: { ready.fulfill() }
     playback.player.isMuted = true

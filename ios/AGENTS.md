@@ -19,10 +19,9 @@ about 1,200 lines: add to the area file (`SessionView+Composer.swift`), not the 
 | Composer, attachments, dictation, model picker, requests, outbox | [OpenCode/Composer/AGENTS.md](OpenCode/Composer/AGENTS.md) | [composer.md](docs/composer.md) | `area composer` |
 | Drawer, Home, Catch Up, server switcher, notices | [OpenCode/Drawer/AGENTS.md](OpenCode/Drawer/AGENTS.md) | [drawer-and-settings.md](docs/drawer-and-settings.md) | `area drawer` |
 | Settings, connection, pairing, Onboarding, What’s New | [OpenCode/Settings/AGENTS.md](OpenCode/Settings/AGENTS.md) | [drawer-and-settings.md](docs/drawer-and-settings.md), [experiments.md](docs/experiments.md) | `area settings` |
-| Voice calls (GPT-Live WebRTC & Realtime) | [OpenCode/Voice/AGENTS.md](OpenCode/Voice/AGENTS.md) | [voice.md](docs/voice.md), [voice-gpt-live.md](docs/voice-gpt-live.md), [voice-resume.md](docs/voice-resume.md) | `area voice` |
 | Media viewer, agent files, link previews, Mermaid | [OpenCode/Media/AGENTS.md](OpenCode/Media/AGENTS.md) | [media.md](docs/media.md), [link-previews.md](docs/link-previews.md) | `area media` |
 | Experimental in-app browser | [OpenCode/Browser/AGENTS.md](OpenCode/Browser/AGENTS.md) | [experiments.md](docs/experiments.md) | `area media` |
-| Siri, controls, Spotlight, links, Live Activities, Share & Push bridges | [OpenCode/System/AGENTS.md](OpenCode/System/AGENTS.md), [OpenCodeShare/AGENTS.md](OpenCodeShare/AGENTS.md), [OpenCodeWidgets/AGENTS.md](OpenCodeWidgets/AGENTS.md), [OpenCodeNotifications/AGENTS.md](OpenCodeNotifications/AGENTS.md) | [system-integrations.md](docs/system-integrations.md), [drawer-and-settings.md](docs/drawer-and-settings.md) | `area settings`, `area voice` |
+| Siri, controls, Spotlight, links, Live Activities & Share bridges | [OpenCode/System/AGENTS.md](OpenCode/System/AGENTS.md), [OpenCodeShare/AGENTS.md](OpenCodeShare/AGENTS.md), [OpenCodeWidgets/AGENTS.md](OpenCodeWidgets/AGENTS.md) | [system-integrations.md](docs/system-integrations.md), [drawer-and-settings.md](docs/drawer-and-settings.md) | `area settings` |
 | Tunables, Tuning Panel, Playgrounds | [OpenCode/Tuning/AGENTS.md](OpenCode/Tuning/AGENTS.md) | [tuning.md](docs/tuning.md) | `area settings` |
 | Diagnostics, perf signposts, Developer Mode traces, Scrawl | [OpenCode/Diagnostics/AGENTS.md](OpenCode/Diagnostics/AGENTS.md) | [performance.md](docs/performance.md), [motion-tooling.md](docs/motion-tooling.md) | `area settings` |
 | Unit tests, UI/lab tests, scripts & release tooling | [OpenCodeTests/AGENTS.md](OpenCodeTests/AGENTS.md), [OpenCodeUITests/AGENTS.md](OpenCodeUITests/AGENTS.md), [scripts/AGENTS.md](scripts/AGENTS.md) | [SESSION_LAB.md](scripts/SESSION_LAB.md), [motion-tooling.md](docs/motion-tooling.md), [performance.md](docs/performance.md) | [TestPlans/README.md](TestPlans/README.md) |
@@ -114,8 +113,8 @@ Never add another `Logger`; `NSLog` only in DEBUG lab traces.
 One vocabulary (`Haptic`, `HapticsClient.swift`) through `@Dependency(\.haptics)` or
 `.haptic(_:trigger:condition:)`; never `UIFeedbackGenerator` or `.sensoryFeedback` (the
 share extension is the one exception). Copies play `.tap`; navigation and closing stay
-quiet; no-ops play nothing. Values and voice cues: [OpenCode/Core/AGENTS.md](OpenCode/Core/AGENTS.md),
-docs/voice.md; `HapticsAuditTests` pins it.
+quiet; no-ops play nothing. Values: [OpenCode/Core/AGENTS.md](OpenCode/Core/AGENTS.md);
+`HapticsAuditTests` pins it.
 
 ## UI style
 
@@ -221,12 +220,8 @@ docs/voice.md; `HapticsAuditTests` pins it.
 
 ## Adding common items (one new file each, so parallel branches don't collide)
 
-- Register, don't append: `scripts/registries.py` generates the lists at build time (gitignored
-  `*.generated.swift`); never add an item to a shared list.
 - Experiment: a case and its `row` line in `ExperimentalFeature.swift`; case order is
   Settings order (docs/experiments.md).
-- What’s New entry: only `OpenCode/Settings/WhatsNew/Entries/<day>-<NN>-<id>.swift`
-  (docs/drawer-and-settings.md#whats-new).
 - UI test tier: a `// test-tier: <area>` line atop the test file (TestPlans/README.md).
 - Tuning section: the Tunables enum's own `sectionTitles` (docs/tuning.md).
 
@@ -239,7 +234,7 @@ docs/voice.md; `HapticsAuditTests` pins it.
   only for `git push`, phone installs in Kit's session, and the native Mac app.
 - Primary simulator: iPhone 17 Pro Max, leased (one of Kit's two); never boot, create, or
   erase others. Afterwards shut down what you booted and stop any lab server you started
-  (`session-lab.py`, `live-lab.ts`, `serve-sim`) unless handed to Kit. Check a simulator
+  (`session-lab.py`, `serve-sim`) unless handed to Kit. Check a simulator
   is idle first (`pgrep -fl xcodebuild`); if another session owns it, ask that session.
 - iOS work runs on `mini` (`hivemind run --kind xcode-test -- <cmd>`, without pinning a worker,
   or a leased local simulator); `ios-devbox` retired 2026-11-29 (docs/devbox.md).

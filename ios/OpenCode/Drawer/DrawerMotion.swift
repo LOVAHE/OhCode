@@ -4,13 +4,12 @@ import UIKit
 
 /// The drawer's tunables (Developer Mode → Tuning Panel).
 nonisolated enum DrawerTunables {
-  static let recedeScale = Tunable<CGFloat>("drawer.depth.recedeScale", "List recede scale", default: 0.96, in: 0.85...1, step: 0.005)
+  static let cardOpenScale = Tunable<CGFloat>("drawer.card.openScale", "Card scale when open", default: 0.96, in: 0.85...1, step: 0.005)
   static let dimDark = Tunable<CGFloat>("drawer.dim.dark", "List dim (dark)", default: 0.7, in: 0...1, step: 0.02)
   static let dimLight = Tunable<CGFloat>("drawer.dim.light", "List dim (light)", default: 0.6, in: 0...1, step: 0.02)
   static let dimPower = Tunable<CGFloat>("drawer.dim.power", "List dim falloff power", default: 1.3, in: 0.5...3, step: 0.05)
   static let shortcutBlur = Tunable<CGFloat>("drawer.shortcuts.blur", "Shortcut exit blur", default: 6, in: 0...16, step: 0.5)
   static let shortcutScale = Tunable<CGFloat>("drawer.shortcuts.scale", "Shortcut exit scale", default: 0.96, in: 0.85...1.0, step: 0.01)
-  static let shortcutCloseDelay = Tunable<CGFloat>("drawer.shortcuts.closeDelay", "Shortcut exit delay after page close", default: 0.12, in: 0...0.35, step: 0.01)
 }
 
 extension MotionRole {
@@ -49,7 +48,7 @@ extension UIViewController {
   }
 }
 
-/// Inputs driving the drawer's `Catch Up` and `What’s New` shortcut presence.
+/// Inputs driving the drawer's `Catch Up` shortcut presence.
 nonisolated struct DrawerShortcutInputs: Equatable, Sendable {
   var showsCatchUp: Bool
   var catchUpCount: Int
@@ -57,10 +56,8 @@ nonisolated struct DrawerShortcutInputs: Equatable, Sendable {
   /// that finish's identity, so the row plays each finish once.
   var catchUpFinish: Int?
   var canMarkAllRead: Bool
-  var showsWhatsNew: Bool
   var searchIsEmpty: Bool
   var serverID: String
-  var isSettingsShown: Bool
   var isDrawerVisible: Bool
   var reducedMotion: Bool
 }
@@ -137,14 +134,12 @@ nonisolated struct DrawerShortcutSlot: Equatable, Sendable {
   }
 }
 
-/// Steps `Catch Up` and `What’s New` on a shared 120 Hz `MotionDisplayLink`
-/// so their height, insets, scale, and blur move on one spring with the
-/// session rows below them.
+/// Steps `Catch Up` on a 120 Hz `MotionDisplayLink` so its height, insets,
+/// scale, and blur move on one spring with the session rows below it.
 @MainActor @Observable
 final class DrawerShortcutMotion {
   nonisolated deinit {}  // swiftlang/swift#88036; see ConnectionMonitor
   var catchUp = DrawerShortcutSlot()
-  var whatsNew = DrawerShortcutSlot()
   @ObservationIgnored var displayedCatchUpCount = 1
   @ObservationIgnored var displayedCanMarkAllRead = false
   /// When the drawer first showed Catch Up finished (virtual reference
@@ -158,7 +153,6 @@ final class DrawerShortcutMotion {
   @ObservationIgnored private var hasSyncedInitial = false
   @ObservationIgnored private var lastServerID: String?
   @ObservationIgnored private var lastSearchEmpty = true
-  @ObservationIgnored private var lastSettingsShown = false
 
   init() {
     displayLink = MotionDisplayLink(surface: "drawer.shortcuts") { [weak self] tick in
@@ -171,19 +165,14 @@ final class DrawerShortcutMotion {
 
   func drawerDidHide() {
     displayLink?.stop()
-    snapSlots(catchUp: catchUp.wantsOpen, whatsNew: whatsNew.wantsOpen)
+    snapCatchUp(to: catchUp.wantsOpen)
   }
 
-  private func snapSlots(catchUp wantsCatchUp: Bool, whatsNew wantsWhatsNew: Bool) {
-    let snapCatchUp = catchUp.needsSnap(to: wantsCatchUp)
-    let snapWhatsNew = whatsNew.needsSnap(to: wantsWhatsNew)
-    guard snapCatchUp || snapWhatsNew else { return }
+  private func snapCatchUp(to wantsCatchUp: Bool) {
+    guard catchUp.needsSnap(to: wantsCatchUp) else { return }
     var still = Transaction(animation: nil)
     still.disablesAnimations = true
-    withTransaction(still) {
-      if snapCatchUp { catchUp.snap(to: wantsCatchUp) }
-      if snapWhatsNew { whatsNew.snap(to: wantsWhatsNew) }
-    }
+    withTransaction(still) { catchUp.snap(to: wantsCatchUp) }
   }
 
   /// The finished row arrives in place with the drawer (Catch Up kept it
@@ -216,18 +205,6 @@ final class DrawerShortcutMotion {
     hasSyncedInitial ? catchUp.wantsOpen : fallback
   }
 
-  func isWhatsNewMounted(fallback: Bool) -> Bool {
-    hasSyncedInitial ? whatsNew.isMounted : fallback
-  }
-
-  func whatsNewProgress(fallback: Bool) -> CGFloat {
-    hasSyncedInitial ? whatsNew.progress : (fallback ? 1 : 0)
-  }
-
-  func whatsNewWantsOpen(fallback: Bool) -> Bool {
-    hasSyncedInitial ? whatsNew.wantsOpen : fallback
-  }
-
   func sync(_ inputs: DrawerShortcutInputs) {
     if inputs.catchUpCount > 0 {
       displayedCatchUpCount = inputs.catchUpCount
@@ -236,42 +213,28 @@ final class DrawerShortcutMotion {
       displayedCanMarkAllRead = false
     }
     let wantsCatchUp = inputs.searchIsEmpty && inputs.showsCatchUp
-    let wantsWhatsNew = inputs.searchIsEmpty && inputs.showsWhatsNew
     syncFinish(inputs, wantsCatchUp: wantsCatchUp)
     if !hasSyncedInitial || inputs.serverID != lastServerID || inputs.searchIsEmpty != lastSearchEmpty {
       hasSyncedInitial = true
       lastServerID = inputs.serverID
       lastSearchEmpty = inputs.searchIsEmpty
-      lastSettingsShown = inputs.isSettingsShown
       displayLink?.stop()
-      snapSlots(catchUp: wantsCatchUp, whatsNew: wantsWhatsNew)
+      snapCatchUp(to: wantsCatchUp)
       return
     }
-    let wasSettingsShown = lastSettingsShown
-    lastSettingsShown = inputs.isSettingsShown
     guard inputs.isDrawerVisible else {
       displayLink?.stop()
-      snapSlots(catchUp: wantsCatchUp, whatsNew: wantsWhatsNew)
+      snapCatchUp(to: wantsCatchUp)
       return
     }
-    let whatsNewDelay: CGFloat = (wasSettingsShown && !inputs.isSettingsShown && !wantsWhatsNew && !inputs.reducedMotion)
-      ? DrawerTunables.shortcutCloseDelay.value
-      : 0
-    let retargetCatchUp = catchUp.needsRetarget(to: wantsCatchUp)
-    let retargetWhatsNew = whatsNew.needsRetarget(to: wantsWhatsNew)
-    if retargetCatchUp || retargetWhatsNew {
+    if catchUp.needsRetarget(to: wantsCatchUp) {
       var still = Transaction(animation: nil)
       still.disablesAnimations = true
       withTransaction(still) {
-        if retargetCatchUp {
-          catchUp.retarget(to: wantsCatchUp, delay: 0, reducedMotion: inputs.reducedMotion)
-        }
-        if retargetWhatsNew {
-          whatsNew.retarget(to: wantsWhatsNew, delay: whatsNewDelay, reducedMotion: inputs.reducedMotion)
-        }
+        catchUp.retarget(to: wantsCatchUp, delay: 0, reducedMotion: inputs.reducedMotion)
       }
     }
-    if !catchUp.isSettled || !whatsNew.isSettled {
+    if !catchUp.isSettled {
       displayLink?.start()
     } else {
       displayLink?.stop()
@@ -282,9 +245,7 @@ final class DrawerShortcutMotion {
     var still = Transaction(animation: nil)
     still.disablesAnimations = true
     return withTransaction(still) {
-      let catchUpDone = catchUp.step(dt: dt)
-      let whatsNewDone = whatsNew.step(dt: dt)
-      return (catchUpDone && whatsNewDone) ? .stop : .continue
+      catchUp.step(dt: dt) ? .stop : .continue
     }
   }
 }
@@ -393,13 +354,19 @@ nonisolated enum DrawerDim {
   }
 }
 
-/// The list recedes a little behind the closing card, on the same progress
-/// as the finger and spring. Its open pose is exactly its normal layout.
-nonisolated enum DrawerDepth {
+/// The card shrinks a little about its center as it slides aside, on the
+/// same progress as the finger and spring, while the list beneath stays put
+/// at full size. Its shut pose is exactly its normal layout.
+nonisolated enum DrawerCardScale {
   static func scale(progress: CGFloat, reducedMotion: Bool) -> CGFloat {
     guard !reducedMotion else { return 1 }
-    let closedScale = DrawerTunables.recedeScale.value
-    return closedScale + (1 - closedScale) * min(max(progress, 0), 1)
+    let openScale = DrawerTunables.cardOpenScale.value
+    return 1 - (1 - openScale) * min(max(progress, 0), 1)
+  }
+
+  static func transform(offset: CGFloat, scale: CGFloat) -> CGAffineTransform {
+    let slide = CGAffineTransform(translationX: offset, y: 0)
+    return scale == 1 ? slide : slide.scaledBy(x: scale, y: scale)
   }
 }
 

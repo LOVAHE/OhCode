@@ -13,7 +13,6 @@
     {
       "parallelizable": false,
       "selectedTests": [
-        "AppIconBadgeUITests",
         "BackSwipeTests",
         "CatchUpFinishLabTests",
         "CatchUpSwipeLabTests",

@@ -23,8 +23,6 @@ final class AgentRevealAndOrbTests: SessionLabUITestCase {
     )
   }
 
-  private var voiceMessage: XCUIElement { app.descendants(matching: .any)["voice-message"].firstMatch }
-
   private var agentText: XCUIElement {
     app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'upload tests' OR label CONTAINS 'update the client'")).firstMatch
   }
@@ -105,27 +103,21 @@ final class AgentRevealAndOrbTests: SessionLabUITestCase {
 
   // MARK: Inner glow
 
-  /// Voice, the delegator's format, and another session's prompt glow as
-  /// they arrive and settle to the plain bubble; a typed send never glows.
+  /// Another session's prompt glows as it arrives and settles to the plain
+  /// bubble; a typed send never glows.
   func testAgentMessagesGlowAndTypedSendsDoNot() async throws {
     for appearance in ["light", "dark"] {
       // Ten times slower, so screenshots land inside the light.
       try await startPlayground(interfaceStyleArguments(appearance) + ["-lab-reveal-slowmo", "10"])
 
-      try await play("voice-delivered")
-      XCTAssertTrue(voiceMessage.waitForExistence(timeout: 8))
-      let voicePeak = try await peakGlow(in: { self.voiceMessage.frame }, for: 3)
-      XCTAssertGreaterThan(voicePeak, 0.04, "A Voice message arrives lit (\(appearance))")
-      capture("agent-reveal-voice-\(appearance)")
-
       try await play("agent-message")
       XCTAssertTrue(agentText.waitForExistence(timeout: 8))
       let agentPeak = try await peakGlow(in: { self.bubble(around: self.agentText) }, for: 3)
       XCTAssertGreaterThan(agentPeak, 0.04, "Another session's prompt arrives lit (\(appearance))")
+      capture("agent-reveal-agent-\(appearance)")
 
-      // 13.9 s at this speed: both reveals end on the plain bubble.
+      // 13.9 s at this speed: the reveal ends on the plain bubble.
       try await Task.sleep(for: .seconds(11))
-      XCTAssertLessThan(try glow(in: voiceMessage.frame), 0.005, "The Voice message settles to the plain bubble")
       XCTAssertLessThan(try glow(in: bubble(around: agentText)), 0.005, "The agent's message settles to the plain bubble")
       capture("agent-reveal-settled-\(appearance)")
 
@@ -148,29 +140,29 @@ final class AgentRevealAndOrbTests: SessionLabUITestCase {
   /// message is already plain.
   func testRevealNeverReplaysAfterScrollingAwayAndBack() async throws {
     try await startPlayground(interfaceStyleArguments("light") + ["-lab-reveal-slowmo", "5"])
-    try await play("voice-delivered")
-    XCTAssertTrue(voiceMessage.waitForExistence(timeout: 8))
-    let arriving = try await peakGlow(in: { self.voiceMessage.frame }, for: 1.5)
+    try await play("agent-message")
+    XCTAssertTrue(agentText.waitForExistence(timeout: 8))
+    let arriving = try await peakGlow(in: { self.bubble(around: self.agentText) }, for: 1.5)
     XCTAssertGreaterThan(arriving, 0.04)
     // 7 s at this speed.
     try await Task.sleep(for: .seconds(6.5))
-    XCTAssertLessThan(try glow(in: voiceMessage.frame), 0.005)
+    XCTAssertLessThan(try glow(in: bubble(around: agentText)), 0.005)
 
     // Long replies carry the message off screen and recycle its cell.
     for _ in 0..<3 {
       try await play("reply-long")
       try await Task.sleep(for: .seconds(2.5))
     }
-    try await waitUntil(timeout: 10) { !self.voiceMessage.isHittable }
+    try await waitUntil(timeout: 10) { !self.agentText.isHittable }
 
-    for _ in 0..<8 where !voiceMessage.isHittable { transcriptList.swipeDown() }
-    XCTAssertTrue(voiceMessage.isHittable)
-    let back = try await peakGlow(in: { self.voiceMessage.frame }, for: 2.5)
+    for _ in 0..<8 where !agentText.isHittable { transcriptList.swipeDown() }
+    XCTAssertTrue(agentText.isHittable)
+    let back = try await peakGlow(in: { self.bubble(around: self.agentText) }, for: 2.5)
     XCTAssertLessThan(back, 0.005, "Scrolling back never replays the reveal")
 
     for _ in 0..<8 { transcriptList.swipeUp() }
-    for _ in 0..<8 where !voiceMessage.isHittable { transcriptList.swipeDown() }
-    let again = try await peakGlow(in: { self.voiceMessage.frame }, for: 1.5)
+    for _ in 0..<8 where !agentText.isHittable { transcriptList.swipeDown() }
+    let again = try await peakGlow(in: { self.bubble(around: self.agentText) }, for: 1.5)
     XCTAssertLessThan(again, 0.005)
     capture("agent-reveal-after-scroll")
   }
@@ -179,13 +171,13 @@ final class AgentRevealAndOrbTests: SessionLabUITestCase {
   /// comes up from faint.
   func testReduceMotionRevealOnlyFades() async throws {
     try await startPlayground(interfaceStyleArguments("light") + ["-lab-reduce-motion", "YES", "-lab-reveal-slowmo", "10"])
-    try await play("voice-delivered")
-    XCTAssertTrue(voiceMessage.waitForExistence(timeout: 8))
-    let early = try contrast(in: voiceMessage.frame)
-    let light = try await peakGlow(in: { self.voiceMessage.frame }, for: 3)
+    try await play("agent-message")
+    XCTAssertTrue(agentText.waitForExistence(timeout: 8))
+    let early = try contrast(in: bubble(around: agentText))
+    let light = try await peakGlow(in: { self.bubble(around: self.agentText) }, for: 3)
     XCTAssertLessThan(light, 0.005, "No light under Reduce Motion")
     try await Task.sleep(for: .seconds(2))
-    let late = try contrast(in: voiceMessage.frame)
+    let late = try contrast(in: bubble(around: agentText))
     XCTAssertLessThan(early, late * 0.9, "The message fades in (\(early) → \(late))")
   }
 }

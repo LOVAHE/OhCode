@@ -10,6 +10,7 @@ nonisolated struct SessionPages: Equatable, Sendable {
   var olderPagesLoaded = 0
   /// The server's answer for the drawer's search, nil while it isn't searching.
   var search: SessionSearch?
+  var content: SessionContentResults?
   /// Page answers so far, read or failed: the list checks its footer again
   /// after each, even one that changed no row.
   var pagesRead = 0
@@ -21,6 +22,12 @@ nonisolated struct SessionPages: Equatable, Sendable {
   /// afterwards is authoritative and starts with none.
   var olderGoneIDs: Set<String> = []
   var searchGoneIDs: Set<String> = []
+}
+
+nonisolated struct SessionContentResults: Equatable, Sendable {
+  var query: String
+  var hits: [SessionContentHit] = []
+  var stamp: [ObjectIdentifier] = []
 }
 
 nonisolated struct SessionPageCursor: Equatable, Sendable {
@@ -57,6 +64,7 @@ extension HomeFeature {
     case retryTapped
     case olderLoaded(Result<OpenCodeSessionPage, OpenCodeClientError>)
     case searchLoaded(query: String, appending: Bool, Result<OpenCodeSessionPage, OpenCodeClientError>)
+    case contentSearchLoaded(query: String, [SessionContentHit])
   }
 
   static let sessionPageSize = 50
@@ -128,11 +136,53 @@ extension HomeFeature {
       }
       state.sessionPages.search = search
       return .none
+
+    case let .contentSearchLoaded(query, hits):
+      guard state.sessionPages.content?.query == query else { return .none }
+      AppLog.app.info("drawer content search hits=\(hits.count)")
+      if state.sessionPages.content?.hits != hits { state.sessionPages.content?.hits = hits }
+      return .none
     }
   }
 
-  /// The drawer's search text changed: after a pause, ask the server.
+  /// The drawer's search text changed: after a pause, ask the server and
+  /// search the transcripts cached on the phone.
   func sessionSearchChanged(_ state: inout State) -> Effect<Action> {
+    let server = serverSearchChanged(&state)
+    let content = contentSearchChanged(&state)
+    return .merge(server, content)
+  }
+
+  func contentSearchCacheChanged(_ state: inout State) -> Effect<Action> {
+    guard let content = state.sessionPages.content, content.stamp != state.contentSearchStamp() else { return .none }
+    return contentSearchChanged(&state)
+  }
+
+  private func contentSearchChanged(_ state: inout State) -> Effect<Action> {
+    let query = SessionContentMatcher.normalized(state.search)
+    let stamp = state.contentSearchStamp()
+    guard !query.isEmpty, !stamp.isEmpty else {
+      guard state.sessionPages.content != nil else { return .none }
+      state.sessionPages.content = nil
+      return .cancel(id: CancelID.contentSearch)
+    }
+    let previous = state.sessionPages.content
+    guard previous?.query != query || previous?.stamp != stamp else { return .none }
+    let kept = previous.map { $0.query == query ? $0.hits : $0.hits.filter { $0.stillMatches(query) } } ?? []
+    state.sessionPages.content = SessionContentResults(query: query, hits: kept, stamp: stamp)
+    let request = SessionContentQuery(serverID: state.server.persistenceID, text: query, sources: state.contentSearchSources())
+    let search = sessionContentSearch
+    let clock = clock
+    return .run { send in
+      try await clock.sleep(for: Self.sessionSearchDebounce)
+      let hits = await search.search(request)
+      try Task.checkCancellation()
+      await send(.sessionPages(.contentSearchLoaded(query: query, hits)))
+    }
+    .cancellable(id: CancelID.contentSearch, cancelInFlight: true)
+  }
+
+  private func serverSearchChanged(_ state: inout State) -> Effect<Action> {
     let query = state.search.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !query.isEmpty else {
       guard state.sessionPages.search != nil else { return .none }
@@ -243,10 +293,13 @@ extension HomeFeature.State {
   }
 
   /// A search result the person acts on (opens, pins, marks) joins the list,
-  /// so the drawer's actions find it.
+  /// so the drawer's actions find it. A session the server deleted never
+  /// does: its cached copy only shows in search.
   mutating func adoptSearchResult(_ sessionID: String) {
     guard !sessions.contains(where: { $0.id == sessionID }),
-          let found = sessionPages.search?.results.first(where: { $0.id == sessionID }) else { return }
+          let found = sessionPages.search?.results.first(where: { $0.id == sessionID })
+            ?? sessionPages.content?.hits.first(where: { $0.session.id == sessionID && !$0.deletedOnServer })?.session
+    else { return }
     appendListedSessions([found])
     if sessions.contains(where: { $0.id == sessionID }) { sessionPages.adoptedIDs.insert(sessionID) }
   }

@@ -203,39 +203,6 @@ struct WorkingOrderTests {
     await store.finish()
   }
 
-  @Test func mountedVoiceAdmissionIgnoresOtherSessions() async {
-    let store = TestStore(initialState: SessionFeature.State(server: server, session: session, cachedItems: earlier)) {
-      SessionFeature()
-    }
-    await store.send(.voicePromptAdmitted(sessionID: "ses_elsewhere"))
-    await store.finish()
-  }
-
-  /// Delivery can beat the send callback. Restoring that admission twice
-  /// must keep one delivered row even while REST still has the old page.
-  @Test func mountedVoiceAdmissionPreservesEarlyDeliveryAndDeduplicates() async {
-    let outbox = PromptOutbox()
-    outbox.markDelivered("msg_VOICE")
-    outbox.recordAdmitted(
-      SessionFeature.PendingPrompt(messageID: "msg_VOICE", text: voiceText, attachments: [], requestEpoch: 0),
-      sessionID: session.id, serverKey: server.persistenceID
-    )
-    let store = TestStore(initialState: SessionFeature.State(server: server, session: session, cachedItems: earlier)) {
-      SessionFeature()
-    } withDependencies: {
-      $0.promptOutbox = outbox
-      $0.openCodeClient.pendingInputs = { _, _ in [] }
-      $0.openCodeClient.transcript = { [earlier] _, _, _ in earlier }
-      $0.openCodeClient.getSession = { [session] _, _ in session }
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.voicePromptAdmitted(sessionID: session.id))
-    await store.send(.voicePromptAdmitted(sessionID: session.id))
-    await store.finish()
-    #expect(store.state.queuedInputs.isEmpty)
-    #expect(promptIndex("msg_VOICE", in: store.state.items) == [earlier.count])
-  }
-
   @Test func deliveryMarksARecordedSendAsSent() {
     let outbox = PromptOutbox()
     let pending = SessionFeature.PendingPrompt(messageID: "msg_VOICE", text: "x", attachments: [], requestEpoch: 0)

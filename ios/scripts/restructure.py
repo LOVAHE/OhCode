@@ -15,12 +15,12 @@ ROOT = Path(__file__).resolve().parent.parent
 
 SUBSYSTEMS: tuple[str, ...] = (
     "App", "Core", "Server", "Session", "Transcript", "Composer", "Drawer",
-    "Settings", "Voice", "Media", "Browser", "System", "Tuning", "Diagnostics",
+    "Settings", "Media", "Browser", "System", "Tuning", "Diagnostics",
 )
 
 # Not code, or needed at OpenCode/'s root by Project.swift.
 ROOT_KEEP: frozenset[str] = frozenset({
-    "AGENTS.md", "Info.plist", "OpenCode.entitlements", "OpenCode-Bridging-Header.h",
+    "AGENTS.md", "Info.plist", "OpenCode.entitlements",
     "PrivacyInfo.xcprivacy", "Assets.xcassets", "ProviderIcons.xcassets", "Fonts",
 })
 
@@ -31,7 +31,7 @@ LOOSE_ALLOWLIST: frozenset[str] = frozenset({"MarkLoading"})
 EXPECTED_AGENTS_MD: tuple[str, ...] = (
     "AGENTS.md",
     *(f"OpenCode/{s}/AGENTS.md" for s in SUBSYSTEMS),
-    "OpenCodeShare/AGENTS.md", "OpenCodeWidgets/AGENTS.md", "OpenCodeNotifications/AGENTS.md",
+    "OpenCodeShare/AGENTS.md", "OpenCodeWidgets/AGENTS.md",
     "OpenCodeTests/AGENTS.md", "OpenCodeUITests/AGENTS.md", "scripts/AGENTS.md",
 )
 

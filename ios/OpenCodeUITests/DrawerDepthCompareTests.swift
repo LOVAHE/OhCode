@@ -2,8 +2,8 @@ import XCTest
 
 /// The drawer's depth for `scripts/lab-compare.sh`, unchanged on both builds:
 /// slow drags open and shut, a drag released short of halfway, and the
-/// drawer button and the muted card, so the list behind the card shows its
-/// scale and dim throughout each motion, not only at rest.
+/// drawer button and the muted card, so the card shows its scale and the
+/// list behind it its dim throughout each motion, not only at rest.
 @MainActor
 final class DrawerDepthCompareTests: SessionLabUITestCase {
   override func setUp() async throws {

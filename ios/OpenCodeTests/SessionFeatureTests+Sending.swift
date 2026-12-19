@@ -380,15 +380,6 @@ extension SessionFeatureTests {
     home.sessionDetail = home.makeDetail(for: second, cachedItems: [])
     home.sessionDetail = await run(home.sessionDetail!, session: second)
     #expect(tokens[0].isDisjoint(with: tokens[1]), "Each session's runs time themselves")
-
-    // A call keeps the detail's identity across the switch; the numbers carry on.
-    home.sessionDetail?.voice = VoiceFeature.State(server: testServer, session: second)
-    let kept = home.sessionDetail!.navigationID
-    home.sessionDetail = home.makeDetail(for: first, cachedItems: [])
-    #expect(home.sessionDetail?.navigationID == kept)
-    home.sessionDetail?.voice = nil
-    _ = await run(home.sessionDetail!, session: first)
-    #expect(tokens[2].isDisjoint(with: tokens[1]), "A detail that kept its identity still names new runs")
   }
 
   /// A queued message is delivered as the last run ends: the server starts

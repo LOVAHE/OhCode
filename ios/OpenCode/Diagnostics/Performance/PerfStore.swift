@@ -146,6 +146,13 @@ nonisolated final class PerfStore: @unchecked Sendable {
     }
   }
 
+  func clearReports() {
+    lock.withLock {
+      remove(reportsDirectory)
+      remove(metricKitURL)
+    }
+  }
+
   func reports() -> [PerfStoredReport] {
     lock.withLock { readIndex().sorted { $0.createdAt > $1.createdAt } }
   }

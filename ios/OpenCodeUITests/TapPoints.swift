@@ -26,7 +26,7 @@ enum TapAudit {
   /// or label. Shared taps rotate through their corners.
   static let controls: Set<String> = [
     "session-title", "session-menu", "Open sessions",
-    "drawer-call", "Dictate message", "Send message", "Steer message", "Stop",
+    "Dictate message", "Send message", "Steer message", "Stop",
     "composer-model", "attachment-menu-button",
     "request-deny", "request-allow-once", "request-always", "request-next", "request-send", "request-custom",
     "background-activity", "New Session", "drawer-search",

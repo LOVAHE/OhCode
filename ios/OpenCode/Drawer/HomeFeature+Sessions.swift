@@ -7,13 +7,7 @@ extension HomeFeature {
     case .browser, _ where action.sendsComposer:
       // The drawer lists the root, which is where the activity shows.
       state.noteScreenSendIfAccepted(detail: state.subagentStack[id: id], action: action, at: now)
-      guard case .browser = action,
-            state.subagentStack.last?.id == id,
-            let detail = state.subagentStack[id: id],
-            let voice = state.sessionDetail?.voice,
-            voice.target.sessionID == detail.session?.id,
-            voice.viewing != detail.browser.viewing else { return .none }
-      return .send(.sessionDetail(.presented(.voice(.presented(.viewingChanged(detail.browser.viewing))))))
+      return .none
     case let .modelApplied(sessionID, model):
       state.noteModel(model, sessionID: sessionID)
       state.sessionDetail?.modelApplied(model, sessionID: sessionID)
@@ -23,9 +17,6 @@ extension HomeFeature {
         state.noteModel(model, sessionID: sessionID)
         state.sessionDetail?.modelApplied(model, sessionID: sessionID)
       }
-      return .none
-    case .modelPicked, .variantPicked, .pendingRequestsResponse, .requestDock:
-      state.syncTopSubagentVoiceTarget(id: id)
       return .none
     case let .viewAcknowledged(sessionID, idle):
       state.noteViewAcknowledged(sessionID: sessionID, idle: idle)
@@ -39,45 +30,8 @@ extension HomeFeature {
     }
   }
 
-  /// A call started from a pushed subagent: the root owns it, so it lives
-  /// as long as the stack, and it starts targeted at the screen on top.
-  func startCallOnTop(_ state: inout State) -> Effect<Action> {
-    guard let root = state.sessionDetail, let topScreen = state.topDetail, let top = topScreen.session else { return .none }
-    if root.voice?.phase.isTerminal == true { state.sessionDetail?.voice = nil }
-    guard state.sessionDetail?.voice == nil else { return .none }
-    guard root.isVoiceAvailable else {
-      state.showSettings()
-      return .none
-    }
-    var voice = VoiceFeature.State(server: state.server, session: top)
-    voice.replyWatch.activeSessionIDs = state.activeSessionIDs
-    voice.viewing = topScreen.browser.viewing
-    state.sessionDetail?.voice = voice
-    state.sessionDetail?.reconcileInvariants(targetScreen: topScreen)
-    return .none
-  }
-
   func reduceSessionDetail(into state: inout State, action: SessionFeature.Action) -> Effect<Action> {
     switch action {
-    case let .voice(.presented(.delegate(.openVoiceSettings(page)))):
-      state.showSettings(at: page)
-      return .none
-
-    case .voice(.presented(.delegate(.requestSettled))):
-      // As the server's attention event does: REST settles every screen's
-      // requests (the answered one may be a subagent's) and the drawer's.
-      return .merge(refreshAttention(state), forwardToScreens(state, .requestsChanged) { $0.session != nil })
-
-    case let .voice(.presented(.delegate(.promptAdmitted(sessionID)))):
-      // The root owns the call even when it targets a pushed subagent.
-      return forwardToSubagents(state, sessionID: sessionID, .voicePromptAdmitted(sessionID: sessionID))
-
-    case let .voice(.presented(.delegate(.delegatorSessionCreated(session)))):
-      if !state.sessions.contains(where: { $0.id == session.id }) {
-        state.sessions.insert(session, at: 0)
-      }
-      return .none
-
     case .browser(.askSent), _ where action.sendsComposer:
       // The session reducer has already run: an accepted send cleared the
       // draft and is awaiting its reply. Recents lists roots.
@@ -85,7 +39,7 @@ extension HomeFeature {
       if action != .browser(.askSent), let session = state.sessions.first(where: { $0.id == sessionID }) {
         shareInbox.donateSuggestion(state.server.persistenceID, sessionID, session.title)
       }
-      return startSessionActivity(&state, sessionID: sessionID)
+      return .none
 
     case let .viewAcknowledged(sessionID, idle):
       state.noteViewAcknowledged(sessionID: sessionID, idle: idle)
@@ -152,7 +106,7 @@ extension HomeFeature {
     case let .acceptedTranscriptUpdated(sessionID, items):
       let watermark = state.sessionDetail.flatMap { $0.session?.id == sessionID ? state.cacheWatermark(of: $0) : nil }
       state.publishTranscript(sessionID: sessionID, items: items, watermark: watermark)
-      state.persistTranscriptCache(including: sessionID)
+      state.persistTranscriptCache(including: sessionID, loaded: items)
       state.syncSeenItemsFromOpenDetail(sessionID: sessionID)
       let receipt = acknowledgeInitialViewIfReady(&state)
       // Defer speculative prefetch until Frame 1 commits whenever the open
@@ -169,29 +123,12 @@ extension HomeFeature {
       }
       return .none
 
-    case let .modelApplied(sessionID, model),
-         let .voice(.presented(.delegate(.pendingModelApplied(sessionID, model)))):
+    case let .modelApplied(sessionID, model):
       state.noteModel(model, sessionID: sessionID)
-      return .none
-
-    case let .voice(.presented(.delegate(.modelSwitched(sessionID?, model)))):
-      state.noteModel(model, sessionID: sessionID, replacesPick: true)
       return .none
 
     case let .sessionSheet(.delegate(.compacted(model?))):
       if let sessionID = state.sessionDetail?.sessionSheet?.sessionID { state.noteModel(model, sessionID: sessionID) }
-      return .none
-
-    case let .voice(.presented(.delegate(.pickWaiting(sessionID, model)))):
-      // Heard before the session's screen opened: it starts with the pick.
-      if let id = state.subagentStack.first(where: { $0.session?.id == sessionID })?.id {
-        state.subagentStack[id: id]?.currentModel = model
-        state.subagentStack[id: id]?.pendingModel = model
-        let topScreen = state.topDetail
-        state.sessionDetail?.reconcileInvariants(targetScreen: topScreen)
-      } else if state.sessionDetail?.session?.id != sessionID {
-        state.waitingPicks[sessionID] = model
-      }
       return .none
 
     case let .sessionCreated(session):
@@ -202,17 +139,12 @@ extension HomeFeature {
       if state.lastViewedSessionIDs[state.server.persistenceID] != session.id {
         state.$lastViewedSessionIDs.withLock { $0[state.server.persistenceID] = session.id }
       }
-      // A draft's send has a session to follow only now.
-      guard session.parentID == nil, state.sessionDetail?.session?.id == session.id,
-            state.sessionDetail?.isAwaitingReply == true else { return .none }
-      return startSessionActivity(&state, sessionID: session.id)
+      return .none
 
     case let .delegate(delegate):
       switch delegate {
-      case let .openSession(session, toolID):
-        if let toolID, state.voiceNavigationToolID != toolID { return .none }
+      case let .openSession(session):
         state.isSettingsShown = false
-        state.whatsNew.isPresented = false
         state.pendingDeletion = nil
         state.pendingRename = nil
         state.clearSessionCovers(session.id)
@@ -222,11 +154,7 @@ extension HomeFeature {
         } else {
           state.sessions.insert(session, at: 0)
         }
-        state.nextMoveReason = VoiceFeature.State.MoveReason.agentSwitched
         state.drawerCloseRequests += 1
-        // The authorized navigation starts in this turn, not an unguarded
-        // queued sessionTapped action that could outlive a timeout or refusal.
-        if toolID != nil { return reduceDrawer(into: &state, action: .sessionTapped(session.id)) }
         return .send(.sessionTapped(session.id))
       case let .openSubagent(session):
         // A Catch Up card swaps its family in place: its swipe is the
@@ -241,27 +169,8 @@ extension HomeFeature {
         return resolveSessionLinks(ids, into: &state)
       case let .openSessionLink(id):
         return openSessionLink(id, into: &state)
-      case .callRequested:
-        return startCallOnTop(&state)
       case let .togglePin(sessionID):
         return .send(.togglePin(sessionID))
-      case let .setPinned(session, pinned):
-        // From the voice agent: the session may be outside Recents.
-        if !state.sessions.contains(where: { $0.id == session.id }) {
-          state.sessions.insert(session, at: 0)
-        }
-        guard state.isPinned(session.id) != pinned else { return .none }
-        // No finger on a control: no haptic, unlike `togglePin`.
-        let key = state.sessionKey(session.id)
-        state.$pinnedSessionKeys.withLock { keys in
-          if pinned { keys.append(key) } else { keys.removeAll { $0 == key } }
-        }
-        return .none
-      case let .openDraft(directory):
-        guard state.connectionStatus != .disconnected else { return .none }
-        state.leaveCatchUp()
-        state.sessionDetail = state.makeDraft(directory: directory, reason: VoiceFeature.State.MoveReason.agentOpenedDraft)
-        return .none
       case let .toggleMute(sessionID):
         return .send(.toggleMute(sessionID))
       case let .toggleOpenAtLaunch(sessionID):
@@ -277,15 +186,13 @@ extension HomeFeature {
       case let .archiveSession(sessionID):
         // The open session stays open, as one archived elsewhere does.
         guard let session = state.sessions.first(where: { $0.id == sessionID }) else { return .none }
-        return .send(.inboxSidebar(.archiveTapped(sessionID: sessionID, title: session.title)))
+        return .send(.archive(.archiveTapped(sessionID: sessionID, title: session.title)))
       case let .deleteSession(sessionID):
         // The sheet already confirmed; the drawer's deletion path does the rest.
         guard let session = state.sessions.first(where: { $0.id == sessionID }) else { return .none }
         state.pendingDeletion = session
         state.deletionError = nil
         return .send(.deleteSessionConfirmed)
-      case .sendFeedback:
-        return .send(.feedback(.requested(state.feedbackContext)))
       case .reportProblem:
 #if APP_STORE
         return .none
@@ -365,50 +272,10 @@ extension HomeFeature {
     forwardToSubagents(state, action) { $0.familySessions.contains { $0.id == sessionID } }
   }
 
-  func notifyVoiceContentBatch(_ state: State, sessionID: String, events: [OpenCodeLiveContentEvent]) -> Effect<Action> {
-    let hasStepEnded = events.contains { if case .stepEnded = $0 { true } else { false } }
-    let stepEffect: Effect<Action> = hasStepEnded
-      && state.sessionDetail?.voice?.replyWatch.isWatching(sessionID: sessionID) == true
-      ? .send(.sessionDetail(.presented(.voice(.presented(.replyWatch(.sseStepEnded(sessionID: sessionID)))))))
-      : .none
-    let toolEvents = state.sessionDetail?.voice?.tracksSessionDelegatorTools(in: sessionID) == true
-      ? events.filter(\.isToolLifecycleEvent)
-      : []
-    let delegatorToolsEffect: Effect<Action> = toolEvents.isEmpty
-      ? .none
-      : .send(.sessionDetail(.presented(.voice(.presented(.sessionDelegatorTools(sessionID: sessionID, events: toolEvents))))))
+  func forwardContentBatch(_ state: State, sessionID: String, events: [OpenCodeLiveContentEvent]) -> Effect<Action> {
     let pushed = forwardToSubagents(state, sessionID: sessionID, .contentBatch(sessionID: sessionID, events: events))
-    guard state.sessionDetail?.session?.id == sessionID else {
-      return .merge(stepEffect, delegatorToolsEffect, pushed)
-    }
+    guard state.sessionDetail?.session?.id == sessionID else { return pushed }
     let batchEffect: Effect<Action> = .send(.sessionDetail(.presented(.contentBatch(sessionID: sessionID, events: events))))
-    return .merge(batchEffect, stepEffect, delegatorToolsEffect, pushed)
-  }
-
-  func notifyVoiceExecutionEnded(_ state: inout State, sessionID: String) -> Effect<Action> {
-    guard state.sessionDetail?.voice?.replyWatch.isWatching(sessionID: sessionID) == true
-      || (state.sessionDetail?.voice?.usesSessionDelegator == true
-        && state.sessionDetail?.voice?.replyWatch.awaitsParentRelay(of: sessionID) == true)
-    else {
-      if state.sessionDetail?.voice?.replyWatch.activeSessionIDs.contains(sessionID) == true {
-        state.sessionDetail?.voice?.replyWatch.setSessionActive(sessionID, false)
-      }
-      return .none
-    }
-    let settle: Effect<Action> = .run { [voiceWork, server = state.server] _ in await voiceWork.noteSessionSettled(server, sessionID) }
-    let forward: Effect<Action> = .send(.sessionDetail(.presented(.voice(.presented(.replyWatch(.sseExecutionEnded(sessionID: sessionID)))))))
-    return .merge(settle, forward)
-  }
-
-  func notifyVoiceSnapshot(_ state: inout State, activeIDs: Set<String>) -> Effect<Action> {
-    guard state.sessionDetail?.voice?.replyWatch.hasSettledWatch(activeSessionIDs: activeIDs) == true else {
-      if let watched = state.sessionDetail?.voice?.replyWatch.activeSessionIDs, watched != activeIDs {
-        state.sessionDetail?.voice?.replyWatch.activeSessionIDs = activeIDs
-      }
-      return .none
-    }
-    let settle: Effect<Action> = .run { [voiceWork, server = state.server] _ in await voiceWork.noteActiveSessions(server, activeIDs) }
-    let forward: Effect<Action> = .send(.sessionDetail(.presented(.voice(.presented(.replyWatch(.activeSessionsSnapshot(activeIDs, source: .snapshot)))))))
-    return .merge(settle, forward)
+    return .merge(batchEffect, pushed)
   }
 }

@@ -30,6 +30,22 @@ struct PhotoSheetInteractionTests {
     #expect(detent.dragOriginExpanded == false, "Release retains its drag geometry for the fold")
   }
 
+  @MainActor @Test func compactSheetShowsFourWholeRowsOnSixPointThreeAndSixPointNineInchPhones() {
+    for screen in [CGRect(x: 0, y: 0, width: 393, height: 852), CGRect(x: 0, y: 0, width: 440, height: 956)] {
+      let floor = ComposerMorphGeometry.sheet(top: 0, column: nil, screen: screen, ceiling: 0)
+      let height = PlusPhotoSheetContent.height(rows: 4.2, width: floor.width, gridInset: 0)
+      let sheet = ComposerMorphGeometry.sheet(top: floor.maxY - height, column: nil, screen: screen, ceiling: 110)
+      #expect(sheet.maxY == floor.maxY)
+      #expect(abs(sheet.height - height) < 0.5)
+      let spacing = PlusPhotoSheetContent.gridSpacing
+      let pitch = (sheet.width - spacing * 2) / 3 + spacing
+      let picker = sheet.height - PlusPhotoSheetContent.grabberHeight - PlusPhotoSheetFoot.band
+      #expect(picker / pitch >= 4)
+      #expect(picker / pitch < 5)
+      #expect(sheet.height / screen.height < 0.75)
+    }
+  }
+
   @Test func expandedCollapseKeepsItsDragGeometryUntilTheNextTouch() {
     var detent = PlusPhotoSheetDetent(isExpanded: true, compactTop: 500, ceiling: 120)
     _ = detent.dragChanged(100)

@@ -121,10 +121,6 @@ nonisolated struct PasteboardClient: Sendable {
   var setURL: @Sendable (URL) async -> Void
   var setString: @Sendable (String) async -> Void = { _ in }
   var string: @MainActor @Sendable () -> String? = { nil }
-  var hasImages: @MainActor @Sendable () -> Bool = { false }
-  /// Whether it holds an image: now, then again each time it changes or the
-  /// app comes back to the front (another app may have copied one).
-  var imageAvailability: @MainActor @Sendable () -> AsyncStream<Bool> = { AsyncStream { $0.finish() } }
 }
 
 nonisolated extension PasteboardClient: DependencyKey {
@@ -144,36 +140,13 @@ nonisolated extension PasteboardClient: DependencyKey {
         return string
       }
       return UIPasteboard.general.url?.absoluteString
-    },
-    hasImages: { UIPasteboard.general.hasImages },
-    imageAvailability: {
-      AsyncStream { continuation in
-        continuation.yield(UIPasteboard.general.hasImages)
-        let center = NotificationCenter.default
-        let observers = PasteboardObservers()
-        for name in [UIPasteboard.changedNotification, UIApplication.didBecomeActiveNotification] {
-          observers.tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { _ = continuation.yield(UIPasteboard.general.hasImages) }
-          })
-        }
-        continuation.onTermination = { _ in
-          for token in observers.tokens { center.removeObserver(token) }
-        }
-      }
     }
   )
   static let testValue = PasteboardClient(
     setURL: { _ in reportIssue("PasteboardClient.setURL is unimplemented") },
     setString: { _ in },
-    string: { nil },
-    hasImages: { false }
+    string: { nil }
   )
-}
-
-/// The notification observers behind `imageAvailability`, removed when its
-/// stream ends.
-private nonisolated final class PasteboardObservers: @unchecked Sendable {
-  var tokens: [any NSObjectProtocol] = []
 }
 
 nonisolated extension DependencyValues {

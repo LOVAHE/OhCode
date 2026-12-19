@@ -275,15 +275,6 @@ nonisolated extension OpenCodeClient {
   /// Benchmarks of a cold decode start from nothing.
   static func clearParsedMessages() { parsedMessages.clear() }
 
-  private static func runErrorText(_ error: ErrorPayload) -> String {
-    // Provider errors embed raw JSON; keep only the human-readable prefix.
-    let raw = error.message ?? ""
-    let human = raw.split(separator: "{").first.map(String.init)?
-      .trimmingCharacters(in: CharacterSet(charactersIn: " :")) ?? raw
-    let kind = error.type ?? "error"
-    return human.isEmpty ? "Run failed: \(kind)" : "Run failed: \(kind) — \(human)"
-  }
-
   /// A run the user stopped ends on this line, never a failure.
   static let stoppedRunText = "Interrupted"
 
@@ -503,92 +494,6 @@ nonisolated extension OpenCodeClient {
       images.append(.init(id: "\(idPrefix)-image-\(index)", data: data))
     }
     return images
-  }
-
-  @concurrent
-  static func requestAssistantReply(
-    _ server: OpenCodeServer,
-    sessionID: String,
-    afterMessageID: String,
-    acrossSteers: Bool = false
-  ) async throws(OpenCodeClientError) -> String? {
-    let response = try await perform(
-      path: "/api/session/\(sessionID)/message",
-      query: [URLQueryItem(name: "order", value: "desc"), URLQueryItem(name: "limit", value: "40")],
-      server: server
-    )
-    return try assistantReply(messagesJSON: response, afterMessageID: afterMessageID, acrossSteers: acrossSteers)
-  }
-
-  /// The reply to one prompt from a newest-first `/message` page. By default
-  /// a voice delegation steered in before any text ends it (that delegation
-  /// waits for the run's reply itself); `acrossSteers` reads on past such
-  /// delegations to the run's own text.
-  nonisolated static func assistantReply(
-    messagesJSON data: Data,
-    afterMessageID: String,
-    acrossSteers: Bool = false
-  ) throws(OpenCodeClientError) -> String? {
-    struct ReplyPayload: Decodable {
-      struct Message: Decodable {
-        struct Part: Decodable {
-          var type: String
-          var text: String?
-          private enum CodingKeys: String, CodingKey { case type, text }
-          init(from decoder: any Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            type = try c.decode(String.self, forKey: .type)
-            text = type == "text" ? try c.decodeIfPresent(String.self, forKey: .text) : nil
-          }
-        }
-        var id: String
-        var type: String
-        var text: String?
-        var content: [Part]?
-        var error: ErrorPayload?
-        var isCommandOutput = false
-        private enum CodingKeys: String, CodingKey { case id, type, text, content, error, metadata }
-        init(from decoder: any Decoder) throws {
-          let c = try decoder.container(keyedBy: CodingKeys.self)
-          id = try c.decode(String.self, forKey: .id)
-          type = try c.decode(String.self, forKey: .type)
-          if type == "user" || type == "assistant" {
-            text = try c.decodeIfPresent(String.self, forKey: .text)
-            content = try c.decodeIfPresent([Part].self, forKey: .content)
-            error = type == "assistant" ? try c.decodeIfPresent(ErrorPayload.self, forKey: .error) : nil
-          }
-          if type == "assistant" {
-            let metadata = try? c.decodeIfPresent([String: OpenCodeJSONValue].self, forKey: .metadata)
-            isCommandOutput = metadata?["source"]?.string == "command"
-          }
-        }
-      }
-      var data: [Message]
-    }
-    let messages: [ReplyPayload.Message] = try decoded(ReplyPayload.self, from: data, describing: "transcript").data.reversed()
-    guard let anchor = messages.firstIndex(where: { $0.id == afterMessageID }) else {
-      throw OpenCodeClientError(message: "The voice request is no longer in the recent transcript.")
-    }
-    var reply: String?
-    for message in messages[(anchor + 1)...] {
-      let parts = (message.content ?? []).filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n")
-      // A user message's words are its `text` when it has one, else its text parts.
-      let text = (message.type == "user" ? (message.text.flatMap { $0.isEmpty ? nil : $0 } ?? parts) : parts)
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-      // Once an assistant reply exists, any later user message ends the span.
-      // When no reply exists yet, stop at a later voice delegation (which has
-      // its own wait) but allow a typed composer steer to share the span.
-      if message.type == "user" {
-        if reply != nil || (!acrossSteers && VoiceHandoff.parse(text) != nil) { break }
-        continue
-      }
-      guard message.type == "assistant", !message.isCommandOutput else { continue }
-      if let error = message.error {
-        throw OpenCodeClientError(message: runErrorText(error))
-      }
-      if !text.isEmpty { reply = text }
-    }
-    return reply
   }
 
   @concurrent

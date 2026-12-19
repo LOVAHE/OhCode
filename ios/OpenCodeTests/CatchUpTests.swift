@@ -518,13 +518,12 @@ struct CatchUpTests {
         style: DrawerListStyle()
       ),
       liftedID: nil,
-      catchUpMounted: true,
-      whatsNewMounted: false
+      catchUpMounted: true
     )
     #expect(model.shortcuts.catchUpCount == 1, "the drawer's Catch Up row counts roots")
 
     var archivingState = state
-    archivingState.inboxSidebarStatus.archivedIDs = [root.id]
+    archivingState.archiveStatus.archivedIDs = [root.id]
     #expect(archivingState.catchUpSessions.isEmpty)
     let archivingModel = DrawerListModel.build(
       state: archivingState,
@@ -534,8 +533,7 @@ struct CatchUpTests {
         style: DrawerListStyle()
       ),
       liftedID: nil,
-      catchUpMounted: true,
-      whatsNewMounted: false
+      catchUpMounted: true
     )
     #expect(archivingModel.shortcuts.catchUpCount == 0, "in-flight archives leave the drawer Catch Up count at once")
     #expect(!archivingModel.shortcuts.canMarkAllRead)

@@ -310,8 +310,8 @@ nonisolated extension DrawerTunables {
     // The spacing presets list every spacing knob, ahead of the rest.
     store.register(spacing)
     // Read only mid-settle: listed in the tuning panel before the drawer moves.
-    store.register(recedeScale, dimDark, dimLight, dimPower)
-    store.register(shortcutBlur, shortcutScale, shortcutCloseDelay)
+    store.register(cardOpenScale, dimDark, dimLight, dimPower)
+    store.register(shortcutBlur, shortcutScale)
     store.register(pinLiftScale, pinEdgeBand, pinEdgeSpeed)
     store.register(pinLiftShadow)
     store.register(pinLiftShadowY, pinLiftShadowRadius)

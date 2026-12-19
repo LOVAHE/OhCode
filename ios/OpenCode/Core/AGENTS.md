@@ -6,8 +6,7 @@ Specs: [docs/architecture.md](../../docs/architecture.md), [docs/native-ui-guida
 
 - **Logging:** `AppLog.swift` (the single `os.Logger` wrapper: categories `send`, `network`, `stream`, `voice`, `app`, `perf`).
 - **Haptics:** `HapticsClient.swift` (`Haptic` enum, `@Dependency(\.haptics)`, `.haptic(_:trigger:condition:)` view modifier).
-- **Sound Effects (experimental):** `SoundEffectsClient.swift` (`SoundEffect`, `@Dependency(\.soundEffects)`, the live gate and 1 s burst throttle) and its CAFs in `Sounds/` (`scripts/render-sound-effects.mjs`). Play beside the matching haptic, only with `.soundEffects` on and no call ([experiments.md](../../docs/experiments.md#sound-effects-oc-588-d-142)).
-- **Screen capture feedback:** `ScreenCaptureFeedback.swift` (`ScreenCaptureFeedback.capture(in:)`, `@Dependency(\.screenCaptureFeedback)`, `ShutterSystemSound`): every capture of the app's own screen runs through it, naming the scene it draws; it flashes that scene and plays the shutter after a successful capture (docs/voice.md#developer-mode-screenshots).
+- **Screen capture feedback:** `ScreenCaptureFeedback.swift` (`ScreenCaptureFeedback.capture(in:)`, `@Dependency(\.screenCaptureFeedback)`, `ShutterSystemSound`): every capture of the app's own screen runs through it, naming the scene it draws; it flashes that scene and plays the shutter after a successful capture.
 - **Tap targets:** `TapTarget.swift` (`openCodeTapTarget(minSize:accessibility:lowered:)`, `openCodeAccessibilityTarget(lowered:)`, `openCodeGlassCircle(_:tint:)`): the one owner of icon and glass controls' hit and VoiceOver shapes (docs/architecture.md §7).
 - **Alert text fields:** `AlertTextFields.swift` (installed at launch: every alert `TextField`, such as Rename Session, shows the system clear button while editing).
 - **Liquid Glass & HIG buttons:** `Glass.swift` (`openCodePrimaryButton()`, `openCodeSecondaryButton()`, iOS 26/27 availability gates, glass modifiers).
@@ -34,5 +33,5 @@ Specs: [docs/architecture.md](../../docs/architecture.md), [docs/native-ui-guida
 
 ## Verification
 
-- Unit: `AppLogTests`, `HapticsAuditTests`, `SoundEffectsTests`, `DirectionalPanGestureRecognizerTests`, `RollingNumberTests`, `TranscriptCachePersistenceTests`.
+- Unit: `AppLogTests`, `HapticsAuditTests`, `DirectionalPanGestureRecognizerTests`, `RollingNumberTests`, `TranscriptCachePersistenceTests`.
 - UI: `BackSwipeTests`, `~/bin/mac-sim-lease -- scripts/test-tier.sh smoke`.

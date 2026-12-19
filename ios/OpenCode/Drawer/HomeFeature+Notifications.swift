@@ -2,43 +2,6 @@ import ComposableArchitecture
 import Foundation
 
 extension HomeFeature {
-  /// Asks the user's own OpenCode to install the plugin; they review it before sending.
-  static let notifyPluginSetUpPrompt = """
-    Set up OpenCode iOS notifications on this server. Run `opencode plugin add \
-    \(OpenCodeNotifyPluginStatus.packageEntry)`, which installs the plugin and adds it to my global OpenCode \
-    config. If that command isn't available, add "\(OpenCodeNotifyPluginStatus.packageEntry)" to the "plugins" \
-    array of ~/.config/opencode/opencode.json (or opencode.jsonc, whichever exists), keeping every other entry \
-    and any comments. If the config lists "\(OpenCodeNotifyPluginStatus.legacyPackageEntry)", remove that entry. \
-    Don't restart the server: OpenCode reloads config changes on its own. Then confirm a plugin with ID \
-    "\(OpenCodeNotifyPluginStatus.pluginID)" is active (`opencode api get /api/plugin`). If it's listed but not \
-    active, tell me why (the server log says) before changing anything else. Tell me if anything went wrong.
-    """
-
-  func reduceNotifications(into state: inout State, action: Action) -> Effect<Action> {
-    switch action {
-    case let .notificationPermissionLoaded(permission):
-      let changed = state.notificationPermission != permission
-      // The app badge belongs to Home's cross-feature publication.
-      return changed && permission == .enabled ? publishAppBadge(state) : .none
-
-    case .notifyPluginSetUpTapped:
-      // Try It's path: onto the new-session draft, keeping anything already typed there.
-      return tryWhatsNew(.prompt(HomeFeature.notifyPluginSetUpPrompt), from: "notification-plugin-setup", &state)
-
-
-    default:
-      return .none
-    }
-  }
-
-  /// Shows Catch Up's count on the icon, once it can be trusted.
-  func publishAppBadge(_ state: State, ledger: AppBadgeLedger? = nil) -> Effect<Action> {
-    guard let ledger = ledger ?? state.appBadgeLedger else { return .none }
-    let appIconBadge = appIconBadge
-    let persistenceID = state.server.persistenceID
-    return .run { _ in await appIconBadge.publish(ledger, persistenceID) }
-  }
-
   /// Cheap COW input key for In-App Notices `.onChange` so high-frequency
   /// transcript actions short-circuit by buffer pointer without building a
   /// 50–500 entry `[String: InAppNoticeSignal.Session]` dictionary on every action.
@@ -171,12 +134,9 @@ extension HomeFeature {
     state.inAppNotice = notice
     guard !added.isEmpty else { return .none }
     let urgent = added.contains { $0.kind == .needsInput }
-    // A call has its own sounds.
-    let inCall = state.sessionDetail?.voice.map { !$0.phase.isTerminal } ?? false
     // With several windows (Multiple Windows), only the one in use speaks up.
     if sceneWindow.isFront {
-      if urgent, !inCall { haptics.play(.attention) }
-      if !inCall, experimentalFeatures(.soundEffects) { soundEffects.play(urgent ? .needsInput : .replyDone) }
+      if urgent { haptics.play(.attention) }
       accessibilityAnnouncer.announce(notice.announcement, urgent)
     }
     let id = notice.id, hold = notice.hold

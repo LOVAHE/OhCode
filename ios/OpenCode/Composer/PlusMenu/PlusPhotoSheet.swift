@@ -2,8 +2,8 @@ import PhotosUI
 import SwiftUI
 
 /// Pure detent state and 1:1 finger-tracking geometry for the two-detent
-/// photo sheet (compact over the keyboard's place, expanded up to the header
-/// ceiling).
+/// photo sheet (compact at `pickers.photos.rows` of the picker's grid,
+/// expanded up to the header ceiling).
 struct PlusPhotoSheetDetent: Equatable, Sendable {
   enum Settlement: Equatable, Sendable {
     case stay(expanded: Bool, top: CGFloat, initialVelocity: CGFloat)
@@ -154,9 +154,10 @@ struct PlusPhotoSheetDetent: Equatable, Sendable {
 /// the camera takes over. Its selection is continuous: each photo tapped
 /// reaches the composer at once (`InlinePhotoSelection`), and tapping it
 /// again takes its attachment back out. Back, the camera and All Photos /
-/// Add sit along the sheet's foot (`PlusPhotoSheetFoot`), below it. The
-/// content is laid out once where the sheet rests and revealed by the
-/// sheet's glass (`ComposerMorphSurface`), so nothing reflows as it grows.
+/// Add sit along the sheet's foot (`PlusPhotoSheetFoot`), below it: drawn
+/// over its bottom rows, they'd take every touch from it. The content is
+/// laid out once where the sheet rests and revealed by the sheet's glass
+/// (`ComposerMorphSurface`), so nothing reflows as it grows.
 struct PlusPhotoSheetContent: View {
   let camera: PlusCameraPresentation
   var isExpanded = false
@@ -170,7 +171,16 @@ struct PlusPhotoSheetContent: View {
   @GestureState private var isDraggingGrabber = false
   @State private var grabberDragEnded = false
 
-  static let grabberHeight: CGFloat = 32
+  static let grabberHeight: CGFloat = 24
+  static let gridCell: CGFloat = 120
+  static let gridSpacing: CGFloat = 2
+
+  static func height(rows: CGFloat, width: CGFloat, gridInset: CGFloat = PlusMenuTunables.gridInset.value) -> CGFloat {
+    let grid = max(width - gridInset * 2, 0)
+    let columns = max(3, ((grid + gridSpacing) / (gridCell + gridSpacing)).rounded(.down))
+    let cell = (grid - gridSpacing * (columns - 1)) / columns
+    return grabberHeight + rows * (cell + gridSpacing) + PlusPhotoSheetFoot.band
+  }
 
   var body: some View {
     #if DEBUG
@@ -185,7 +195,7 @@ struct PlusPhotoSheetContent: View {
         }
         .accessibilityHidden(true)
         .padding(.horizontal, inset)
-        .padding(.bottom, PlusPhotoSheetFoot.height + PlusPhotoSheetFoot.inset * 2)
+        .padding(.bottom, PlusPhotoSheetFoot.band)
     }
     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
       camera.viewport = frame
@@ -283,10 +293,8 @@ struct PlusMenuRowsHost: View, Equatable {
   let entranceProgress: CGFloat
   var menuWidth: CGFloat? = nil
   let onChoose: (AttachmentMenuItem) -> Void
-  let onPaste: ([NSItemProvider]) -> Void
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var pasteControlReady = false
 
   static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.items == rhs.items
@@ -299,12 +307,10 @@ struct PlusMenuRowsHost: View, Equatable {
   }
 
   var body: some View {
-    let hasPaste = items.contains(.paste)
     AttachmentMenuRows(
       items: items,
       buttonCenterX: buttonCenterX,
       highlighted: isInteractive ? highlighted : nil,
-      pasteControlReady: hasPaste && pasteControlReady && isInteractive,
       staggeredEntrance: true,
       entranceProgress: entranceProgress,
       entranceBlur: reduceMotion ? 0 : PlusMenuTunables.menuBlur.value,
@@ -313,19 +319,8 @@ struct PlusMenuRowsHost: View, Equatable {
       onChoose: { item in
         guard isInteractive, !isDragging else { return }
         onChoose(item)
-      },
-      onPaste: onPaste
-    )
-    .task(id: hasPaste && isInteractive) {
-      guard hasPaste, isInteractive else {
-        if pasteControlReady { pasteControlReady = false }
-        return
       }
-      // motion-allow: sleep-visual-timer -- the system paste control is enabled once the menu's entrance has settled
-      try? await Task.sleep(for: .seconds(ComposerMorph.wallSeconds(Motion.panelOpen.curve().duration)))
-      guard !Task.isCancelled, isInteractive else { return }
-      pasteControlReady = true
-    }
+    )
   }
 }
 
@@ -350,6 +345,8 @@ struct PlusPhotoSheetFoot: View {
   static let height: CGFloat = 44
   /// Clear of the sheet's rounded foot.
   static let inset: CGFloat = 16
+  static let gap: CGFloat = 8
+  static var band: CGFloat { gap + height + inset }
 
   var body: some View {
     let count = selection.items.count

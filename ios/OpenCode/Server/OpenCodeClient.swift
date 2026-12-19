@@ -47,12 +47,6 @@ nonisolated struct OpenCodeClient: Sendable {
   /// client folds into the model-visible text the way desktop does.
   var sendPrompt: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ text: String, _ attachments: [OpenCodeOutgoingAttachment], _ files: [OpenCodeFileReference], _ messageID: String, _ delivery: OpenCodeDelivery) async throws(OpenCodeClientError) -> Void
   var sendDeliveredPrompt: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ text: String, _ delivery: OpenCodeDelivery?) async throws(OpenCodeClientError) -> String
-  /// The first completed assistant text after `afterMessageID`, or nil when
-  /// the run produced none. Consecutive steers may share one assistant span.
-  var assistantReply: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ afterMessageID: String) async throws(OpenCodeClientError) -> String?
-  /// The reply of the run a prompt was steered into: past later voice
-  /// delegations that joined it before any text, to the run's own text.
-  var runReply: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ afterMessageID: String) async throws(OpenCodeClientError) -> String? = { _, _, _ in nil }
   /// Streams a local file into the server's temporary directory
   /// (`POST /api/experimental/fs/write`) and finishes with its absolute path.
   /// Cancelling the consuming task cancels the transfer.
@@ -97,9 +91,6 @@ nonisolated struct OpenCodeClient: Sendable {
   var replyForm: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ formID: String, _ answer: [String: OpenCodeFormValue]) async throws(OpenCodeClientError) -> Void
   var cancelForm: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ formID: String, _ message: String?) async throws(OpenCodeClientError) -> Void
   var getSession: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> OpenCodeSession
-  /// Whether the server loaded the notify plugin, read from `GET /api/plugin`
-  /// at the server's default location (global plugins load in every location).
-  var notifyPluginStatus: @Sendable (_ server: OpenCodeServer) async throws(OpenCodeClientError) -> OpenCodeNotifyPluginStatus
   /// Location-scoped: pass only the open session's directory.
   var runningShells: @Sendable (_ server: OpenCodeServer, _ directory: String) async throws(OpenCodeClientError) -> [OpenCodeShell]
   /// One shell's status, including exited ones the server still retains.
@@ -124,9 +115,6 @@ nonisolated struct OpenCodeClient: Sendable {
   var archiveSession: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> Void = { _, _ in }
   /// Restores an archived session (`PATCH {archived: false}`), as desktop's Unarchive does.
   var unarchiveSession: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> Void = { _, _ in }
-  /// Turns Always Notify on (with the phone's callback) or off (nil), keeping
-  /// the session's other metadata.
-  var setAlwaysNotify: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ callbackURL: URL?) async throws(OpenCodeClientError) -> Void
   /// Queues a compaction; it runs after the session's current run.
   var compactSession: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> Void
   /// Undoes from a message on (V2's `revert/stage`, as the TUI's `/undo`):
@@ -156,11 +144,6 @@ nonisolated struct OpenCodeClient: Sendable {
   var skills: @Sendable (_ server: OpenCodeServer, _ directory: String?) async throws(OpenCodeClientError) -> [OpenCodeAutocompleteSkill] = { _, _ in [] }
   /// Agents available in `directory` (`GET /api/agent`).
   var agents: @Sendable (_ server: OpenCodeServer, _ directory: String?) async throws(OpenCodeClientError) -> [OpenCodeAutocompleteAgent] = { _, _ in [] }
-  /// Primary agents a person can choose in `directory` (`GET /api/agent`,
-  /// `mode` primary or all, not hidden).
-  var primaryAgents: @Sendable (_ server: OpenCodeServer, _ directory: String?) async throws(OpenCodeClientError) -> [OpenCodeAutocompleteAgent] = { _, _ in [] }
-  /// Switches the agent for the session's next turns (`POST /api/session/{id}/agent`).
-  var switchAgent: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ agent: String) async throws(OpenCodeClientError) -> Void = { _, _, _ in }
   /// Slash commands available in `directory` (`GET /api/command`).
   var commands: @Sendable (_ server: OpenCodeServer, _ directory: String?) async throws(OpenCodeClientError) -> [OpenCodeAutocompleteCommand] = { _, _ in [] }
   /// Files matching `query` in `directory` (`GET /api/fs/find`).
@@ -207,12 +190,6 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
     transcriptUpdates: requestTranscriptUpdates,
     sendPrompt: requestSendPrompt,
     sendDeliveredPrompt: requestSendDeliveredPrompt,
-    assistantReply: { server, sessionID, afterMessageID throws(OpenCodeClientError) in
-      try await requestAssistantReply(server, sessionID: sessionID, afterMessageID: afterMessageID)
-    },
-    runReply: { server, sessionID, afterMessageID throws(OpenCodeClientError) in
-      try await requestAssistantReply(server, sessionID: sessionID, afterMessageID: afterMessageID, acrossSteers: true)
-    },
     uploadFile: uploadFile,
     uploadMedia: uploadMedia,
     mediaExists: requestMediaExists,
@@ -239,7 +216,6 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
     replyForm: requestReplyForm,
     cancelForm: requestCancelForm,
     getSession: requestGetSession,
-    notifyPluginStatus: requestNotifyPluginStatus,
     runningShells: requestRunningShells,
     shell: requestShell,
     shellOutput: requestShellOutput,
@@ -253,7 +229,6 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
     moveSession: requestMoveSession,
     archiveSession: requestArchiveSession,
     unarchiveSession: requestUnarchiveSession,
-    setAlwaysNotify: requestSetAlwaysNotify,
     compactSession: requestCompactSession,
     stageRevert: requestStageRevert,
     clearRevert: requestClearRevert,
@@ -268,8 +243,6 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
     cancelIntegrationOAuth: requestCancelIntegrationOAuth,
     skills: requestSkills,
     agents: requestAgents,
-    primaryAgents: requestPrimaryAgents,
-    switchAgent: requestSwitchAgent,
     commands: requestCommands,
     findFiles: requestFindFiles,
     listMachineFiles: requestListMachineFiles,
@@ -312,8 +285,6 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
     client.cancelIntegrationOAuth = { _, _, _ in }
     client.skills = { _, _ in [] }
     client.agents = { _, _ in [] }
-    client.primaryAgents = { _, _ in [] }
-    client.switchAgent = { _, _, _ in }
     client.commands = { _, _ in [] }
     client.findFiles = { _, _, _, _ in [] }
     client.listMachineFiles = { _, _ in [] }

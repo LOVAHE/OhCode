@@ -6,53 +6,6 @@ import UIKit
 
 @MainActor
 struct HomeFeatureTests {
-
-  /// Notifications need a server plugin most people won't have yet, so a send
-  /// never interrupts with an offer: they're turned on in Settings.
-  @Test
-  func sendingNeverOffersNotificationSetup() async {
-    await withDependencies {
-      $0.defaultAppStorage = .inMemory
-    } operation: {
-      let server = OpenCodeServer(url: "https://saved.example", username: "kit", password: "test")
-      let session = OpenCodeSession(id: "ses_first", title: "First", projectID: "p", directory: "/work", updatedAt: .now)
-      var state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [session], activeSessionIDs: []))
-      state.notificationPermission = .notDetermined
-      state.sessionDetail = SessionFeature.State(server: server, session: session, cachedItems: [])
-      let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-        $0.openCodeClient.pendingInputs = { _, _ in [] }
-        $0.openCodeClient.message = { _, _, _ throws(OpenCodeClientError) in
-          throw OpenCodeClientError(message: "Missing", statusCode: 404)
-        }
-      }
-      store.exhaustivity = .off(showSkippedAssertions: false)
-
-      await store.send(.sessionDetail(.presented(.promptAdmitted(sessionID: session.id, messageID: "msg_test", requestEpoch: 1))))
-      #expect(store.state.notificationPermission == .notDetermined)
-      await store.skipInFlightEffects(strict: false)
-    }
-  }
-
-  @Test(arguments: [
-    (OpenCodeNotifyPluginStatus?.some(.active), HomeFeature.State.NotifyPluginCheck.checked(.active)),
-    (.some(.missing), .checked(.missing)),
-    (.some(.inactive), .checked(.inactive)),
-    (nil, .failed),
-  ])
-  func notifyPluginCheckReportsTheServersPlugin(status: OpenCodeNotifyPluginStatus?, expected: HomeFeature.State.NotifyPluginCheck) async {
-    let server = OpenCodeServer(url: "https://saved.example", username: "kit", password: "test")
-    let state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [], activeSessionIDs: []))
-    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      $0.openCodeClient.notifyPluginStatus = { requested throws(OpenCodeClientError) in
-        #expect(requested == server)
-        guard let status else { throw OpenCodeClientError(message: "offline") }
-        return status
-      }
-    }
-    await store.send(.notifyPluginCheckRequested) { $0.notifyPlugin = .checking }
-    await store.receive(.notifyPluginChecked(status)) { $0.notifyPlugin = expected }
-  }
-
   /// The drawer's Settings pushes Settings over the drawer rather than
   /// presenting a sheet, and Back (the binding) returns to it.
   @Test
@@ -70,97 +23,6 @@ struct HomeFeatureTests {
     }
   }
 
-  @Test
-  func notifyPluginSetUpOpensADraftAskingOpenCodeToInstallIt() async {
-    let server = OpenCodeServer(url: "https://saved.example", username: "kit", password: "test")
-    var state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [], activeSessionIDs: []))
-    state.isSettingsShown = true
-    state.notifyPlugin = .checked(.missing)
-    let store = TestStore(initialState: state) { HomeFeature() }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.notifyPluginSetUpTapped)
-    #expect(store.state.isSettingsShown == false)
-    let draft = try? #require(store.state.sessionDetail)
-    #expect(draft?.session == nil)
-    #expect(draft?.draft.contains(OpenCodeNotifyPluginStatus.packageEntry) == true)
-    #expect(draft?.draft.contains(OpenCodeNotifyPluginStatus.pluginID) == true)
-  }
-
-  @Test
-  func buildsWithoutARelayNeverOfferNotifications() async {
-    await withDependencies {
-      $0.defaultAppStorage = .inMemory
-    } operation: {
-      let server = OpenCodeServer(url: "https://saved.example", username: "kit", password: "test")
-      let session = OpenCodeSession(id: "ses_first", title: "First", projectID: "p", directory: "/work", updatedAt: .now)
-      var state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [session], activeSessionIDs: []))
-      state.sessionDetail = SessionFeature.State(server: server, session: session, cachedItems: [])
-      let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-        $0.sessionNotifications.isAvailable = false
-        $0.notificationPermission.status = {
-          Issue.record("Without a relay the app must not read or ask for permission")
-          return .notDetermined
-        }
-        $0.openCodeClient.pendingInputs = { _, _ in [] }
-        $0.openCodeClient.message = { _, _, _ throws(OpenCodeClientError) in
-          throw OpenCodeClientError(message: "Missing", statusCode: 404)
-        }
-      }
-      store.exhaustivity = .off(showSkippedAssertions: false)
-      await store.send(.notificationSettingsRequested)
-      await store.send(.sessionDetail(.presented(.promptAdmitted(sessionID: session.id, messageID: "msg_test", requestEpoch: 1))))
-      #expect(store.state.notificationPermission == nil)
-      await store.skipInFlightEffects(strict: false)
-    }
-  }
-
-  @Test(arguments: [NotificationPermission.enabled, .disabled, .notDetermined])
-  func notificationSetupHandlesPermissionDecision(permission: NotificationPermission) async {
-    let server = OpenCodeServer(url: "https://saved.example", username: "kit", password: "test")
-    var state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [], activeSessionIDs: []))
-    state.notificationPermission = .notDetermined
-    let prepared = LockIsolated<[OpenCodeServer]>([])
-    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      $0.notificationPermission.request = { permission }
-      $0.sessionNotifications.prepare = { server in prepared.withValue { $0.append(server) } }
-    }
-    await store.send(.enableNotificationsTapped) { $0.isRequestingNotifications = true }
-    await store.receive(.notificationPermissionRequested(permission)) {
-      $0.isRequestingNotifications = false
-      if permission == .notDetermined { $0.notificationSetupError = "Couldn’t request permission. Try again." }
-    }
-    if permission == .notDetermined {
-      await store.receive(.notificationPermissionLoaded(permission))
-    } else {
-      await store.receive(.notificationPermissionLoaded(permission)) {
-        $0.notificationPermission = permission
-      }
-    }
-    await store.finish()
-    // Granting permission mints the callback ahead of the next send.
-    #expect(prepared.value == (permission == .enabled ? [server] : []))
-  }
-
-  @Test
-  func deniedNotificationsOpenSettingsAndRefreshOnReturn() async {
-    let server = OpenCodeServer(url: "https://saved.example", username: "kit", password: "test")
-    var state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [], activeSessionIDs: []))
-    state.notificationPermission = .disabled
-    let opened = LockIsolated(false)
-    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      $0.notificationPermission.openSettings = { opened.setValue(true); return true }
-      $0.notificationPermission.request = { Issue.record("Denied permission must use Settings, not ask again"); return .disabled }
-      $0.notificationPermission.status = { .enabled }
-    }
-    await store.send(.enableNotificationsTapped) { $0.isRequestingNotifications = true }
-    await store.receive(.notificationSettingsOpened(true)) { $0.isRequestingNotifications = false }
-    #expect(opened.value)
-    await store.send(.notificationSettingsRequested)
-    await store.receive(.notificationPermissionLoaded(.enabled)) {
-      $0.notificationPermission = .enabled
-    }
-    await store.finish()
-  }
   let testServer = OpenCodeServer(url: "http://127.0.0.1:9", username: "opencode", password: "pw")
 
   func testSession(
@@ -342,7 +204,7 @@ struct HomeFeatureTests {
 
   @Test func transcriptPersistenceBoundsLargeSnapshotsBeforeItsSingleFinalEncode() throws {
     let payload = String(repeating: "x", count: 600_000)
-    let entries = (0..<CachedTranscriptSnapshots.maximumEntries).map { index in
+    let entries = (0..<16).map { index in
       CachedTranscriptSnapshots.Entry(
         serverID: "server", sessionID: "ses_\(index)", updatedAt: Date(timeIntervalSince1970: Double(index)),
         items: [.userText(id: "m_\(index)", text: payload)]
@@ -531,8 +393,11 @@ struct HomeFeatureTests {
       $0.$lastViewedSessionIDs.withLock { $0[server.persistenceID] = nil }
       $0.$sessionReadDates.withLock { $0[key] = nil }
       $0.$manuallyUnreadSessionKeys.withLock { _ = $0.remove(key) }
-      $0.$cachedTranscriptSnapshots.withLock { $0.entries = [] }
+      $0.$cachedTranscriptSnapshots.withLock {
+        _ = $0.markDeletedOnServer(serverID: server.persistenceID, sessionID: session.id, at: Date(timeIntervalSince1970: 0))
+      }
     }
+    #expect(store.state.cachedTranscriptSnapshots.entries.first?.items == items)
     await store.finish()
   }
 
@@ -1435,28 +1300,12 @@ struct HomeFeatureTests {
 
     @Shared(.sidebarShown) var sidebarShown = true
     @Shared(.inAppNoticeMode) var noticeMode: InAppNoticeMode
-    @Shared(.voiceModeEnabled) var voiceModeEnabled = false
-    @Shared(.raiseToTalk) var raiseToTalk = false
-    @Shared(.voiceEngine) var voiceEngine = .gptLive
-    @Shared(.callVoice) var callVoice = .default
-    @Shared(.openAIAPIKey) var openAIAPIKey: String?
-    @Shared(.xaiAPIKey) var xaiAPIKey: String?
-    @Shared(.verifiedVoiceKeyFingerprint) var verifiedFingerprint: String?
     @Shared(.developerMode) var developerMode = false
-    @Shared(.voiceDemoMode) var demoMode = false
     @Shared(.touchProbe) var touchProbe = false
     defer {
       $sidebarShown.withLock { $0 = true }
       $noticeMode.withLock { $0 = .off }
-      $voiceModeEnabled.withLock { $0 = false }
-      $raiseToTalk.withLock { $0 = false }
-      $voiceEngine.withLock { $0 = .gptLive }
-      $callVoice.withLock { $0 = .default }
-      $openAIAPIKey.withLock { $0 = nil }
-      $xaiAPIKey.withLock { $0 = nil }
-      $verifiedFingerprint.withLock { $0 = nil }
       $developerMode.withLock { $0 = false }
-      $demoMode.withLock { $0 = false }
       $touchProbe.withLock { $0 = false }
     }
 
@@ -1464,27 +1313,10 @@ struct HomeFeatureTests {
     #expect(!sidebarShown)
     await store.send(.settings(.inAppNoticeModeChanged(.all)))
     #expect(noticeMode == .all)
-    await store.send(.settings(.voiceModeEnabledChanged(true))) { $0.voicePreferences.$enabled.withLock { $0 = true } }
-    #expect(voiceModeEnabled)
-    await store.send(.settings(.raiseToTalkChanged(true)))
-    #expect(raiseToTalk)
-    await store.send(.settings(.voiceEngineChanged(.realtime))) { $0.voicePreferences.$engine.withLock { $0 = .realtime } }
-    #expect(voiceEngine == .realtime)
-    await store.send(.settings(.callVoiceChanged(.cedar)))
-    #expect(callVoice == .cedar)
-    await store.send(.settings(.openAIAPIKeyChanged("sk-test"))) { $0.voicePreferences.$openAIKey.withLock { $0 = "sk-test" } }
-    #expect(openAIAPIKey == "sk-test")
-    await store.send(.settings(.xaiAPIKeyChanged("xai-test"))) { $0.voicePreferences.$xaiKey.withLock { $0 = "xai-test" } }
-    #expect(xaiAPIKey == "xai-test")
-    #expect(openAIAPIKey == "sk-test", "Each provider keeps its own key")
-    await store.send(.settings(.verifiedVoiceKeyFingerprintChanged("fp-1")))
-    #expect(verifiedFingerprint == "fp-1")
     await store.send(.settings(.developerModeChanged(true)))
     #expect(developerMode)
     #expect(developerChanges.value == [true])
     #expect(enabledChanges.value == [true])
-    await store.send(.settings(.voiceDemoModeChanged(true)))
-    #expect(demoMode)
     await store.send(.settings(.touchProbeChanged(true)))
     #expect(touchProbe)
     await store.send(.settings(.touchProbeChanged(false)))

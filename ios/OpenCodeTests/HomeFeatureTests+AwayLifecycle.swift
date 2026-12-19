@@ -185,22 +185,6 @@ extension HomeFeatureTests {
     await store.skipInFlightEffects()
   }
 
-  /// A live call keeps its screen however long the app was away.
-  @Test func aLiveCallKeepsItsSessionOnTheWayIn() async {
-    var (state, session) = homeOnSession()
-    let server = state.server
-    state.sessionDetail?.voice = VoiceFeature.State(server: server, session: session)
-    let now = LockIsolated(awayStart)
-    let store = awayStore(state, clock: now)
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.sceneEnteredBackground)
-    now.setValue(awayStart.addingTimeInterval(2 * HomeFeature.newSessionAfterAway))
-    await store.send(.sceneWillEnterForeground)
-    #expect(store.state.sessionDetail?.session?.id == session.id)
-    #expect(store.state.appLeftAt == nil)
-    await store.skipInFlightEffects()
-  }
-
   /// Control Center, Notification Center, a Face ID sheet or an app switcher
   /// peek make the scene inactive, never background: nothing is timed.
   @Test func anInactiveGlanceIsNotAnAbsence() async {

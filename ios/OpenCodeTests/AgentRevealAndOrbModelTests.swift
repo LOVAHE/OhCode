@@ -19,8 +19,6 @@ struct AgentRevealAndOrbModelTests {
     func message(_ text: String, source: OpenCodePromptSource? = nil) -> TranscriptUserMessage {
       TranscriptUserMessage(id: "msg", text: text, images: [], files: [], pending: nil, source: source)
     }
-    let voice = VoiceHandoff.format(instruction: "check the build", transcriptDelta: ["user: check the build"])
-    #expect(message(voice).isFromAgent)
     #expect(message("Rerun the tests", source: .session(id: "ses_other")).isFromAgent)
     #expect(message("Audit the spacing", source: .parentAgent).isFromAgent)
     #expect(!message("Typed or dictated on this phone").isFromAgent)

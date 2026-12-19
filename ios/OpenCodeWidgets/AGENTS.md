@@ -1,21 +1,19 @@
 # `OpenCodeWidgets`: Control Center & Live Activities Extension
 
-Specs: [docs/system-integrations.md](../docs/system-integrations.md), [docs/voice.md](../docs/voice.md).
+Specs: [docs/system-integrations.md](../docs/system-integrations.md).
 
 ## What lives here
 
 - `OpenCodeWidgetsBundle.swift` (`@main` `WidgetBundle` registering Live Activities and Control Center controls).
-- `OpenCodeControls.swift` (Control Center controls for starting a voice call, opening a session, or starting a new session).
-- `VoiceCallLiveActivity.swift` (Dynamic Island & Lock Screen presentation for active voice calls).
+- `OpenCodeControls.swift` (Control Center controls for opening a session or starting a new session).
 - `DictationLiveActivity.swift` (Dynamic Island & Lock Screen presentation for active dictation).
-- `SessionRunLiveActivity.swift` (Dynamic Island & Lock Screen presentation for a run a send started; Experimental).
 - `Assets.xcassets/`, `Info.plist`, & `OpenCodeWidgets.entitlements`.
 
 ## Shared files compiled from `OpenCode/` (`Project.swift`)
 
 `OpenCodeWidgets` compiles with `-DOPENCODE_WIDGETS` (`SWIFT_ACTIVE_COMPILATION_CONDITIONS`) and shares:
 
-- `System/LiveActivity/VoiceCallActivity.swift`, `DictationActivity.swift` & `SessionActivity.swift`
+- `System/LiveActivity/DictationActivity.swift`
 - `System/Intents/SystemAction.swift`, `ControlIntents.swift`, `SystemEntities.swift`, `SessionDirectory.swift`
 
 ## Invariants & traps
@@ -25,5 +23,4 @@ Specs: [docs/system-integrations.md](../docs/system-integrations.md), [docs/voic
 
 ## Verification
 
-- Unit: `VoiceLiveActivityTests`, `DictationLiveActivityTests`, `SessionLiveActivityTests`, `SystemIntegrationTests`.
-- UI: `VoiceLiveActivityUITests` (`~/bin/mac-sim-lease -- scripts/test-tier.sh area voice`). They skip where ActivityKit reads Live Activities as off (simslim's `widgets` category off). Live Activity buttons also need `com.apple.linkd` (simslim's `other` category): without it chronod finds no metadata for their intents (“There is no metadata for ToggleVoiceMuteIntent”) and a tap never reaches the app. A tapped island stays expanded until the intent finishes (seconds in the simulator), so tests wait for it to settle before expanding it again.
+- Unit: `DictationLiveActivityTests`, `SystemIntegrationTests`.

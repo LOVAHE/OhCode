@@ -24,8 +24,6 @@ nonisolated enum DictationHoldRelease: String, Equatable, Sendable {
   case sent
   /// The person left the session. Ends only a hold kept after an insert.
   case left
-  /// A call is starting.
-  case call
   case expired
   case background
   /// Another app started playing (`silenceSecondaryAudioHintNotification`).
@@ -171,11 +169,11 @@ nonisolated struct LiveDictationAudioSession: DictationAudioSessionControlling {
 }
 
 nonisolated enum DictationAudioSession {
-  /// A call that just ended deactivates the shared session a moment later
-  /// (after its hang-up tail and haptics); claiming it first keeps that from
-  /// cutting off dictation mid-recording. Bumps `AudioSessionGeneration`.
+  /// A press takes the shared session: a pending hold or deactivation from
+  /// an earlier owner sees the new generation and leaves it alone. Bumps
+  /// `AudioSessionGeneration`.
   static func claim() {
-    VoiceCallSounds.shared.cancelActiveTail()
+    _ = AudioSessionGeneration.bump()
   }
 
   private static let recording = Mutex(false)
@@ -202,8 +200,8 @@ nonisolated enum DictationAudioSession {
 nonisolated final class DictationAudio: @unchecked Sendable {
   struct Environment: @unchecked Sendable {
     var session: any DictationAudioSessionControlling
-    /// Who owns the shared session (`AudioSessionGeneration`): a call or a
-    /// press claiming it bumps it.
+    /// Who owns the shared session (`AudioSessionGeneration`): a press
+    /// claiming it bumps it.
     var generation: @Sendable () -> Int
     /// Seconds on a monotonic clock.
     var uptime: @Sendable () -> TimeInterval
@@ -214,7 +212,7 @@ nonisolated final class DictationAudio: @unchecked Sendable {
     var queue: DispatchQueue?
     /// One content-free line: port types, counts, durations.
     var log: @Sendable (String) -> Void
-    /// Shared activation with calls and media. `nil` acts directly in tests.
+    /// Shared activation with media. `nil` acts directly in tests.
     var owner: AudioSessionOwner? = nil
 
     static var live: Self {
@@ -292,10 +290,6 @@ nonisolated final class DictationAudio: @unchecked Sendable {
 
   /// The session held now, if any.
   var hold: Hold? { lock.withLock { held } }
-
-  /// Recording, finalizing, or holding the session: a call starting waits
-  /// for dictation to let go of it (`endHoldAndWait`).
-  var isInUse: Bool { lock.withLock { recording != nil || held != nil } }
 
   /// Runs `work` in order with every other change to the session.
   private func perform(_ work: @escaping @Sendable () -> Void) {
@@ -436,14 +430,6 @@ nonisolated final class DictationAudio: @unchecked Sendable {
       deactivateSession(lease: owner)
       return
     }
-    // A call is about to configure the session: dictation lets go of what
-    // it asked for and leaves the rest to the call.
-    if ended.pending.contains(.call) {
-      releaseHolder()
-      resetPreferences(ended.preferred)
-      environment.log("dictation_session_released reason=call end=\(end.rawValue) held=0s other=\(otherAudio ? 1 : 0)")
-      return
-    }
     // Interrupted, left in the background, or the composer moved on
     // meanwhile: nothing to stay ready for.
     let stopper: DictationHoldRelease? = isBackground ? .background : ended.pending.first { $0.ends(end) }
@@ -484,7 +470,7 @@ nonisolated final class DictationAudio: @unchecked Sendable {
     perform { [self] in endHoldNow(reason) }
   }
 
-  /// `endHold`, returning once it's done: a call starts only after.
+  /// `endHold`, returning once it's done.
   func endHoldAndWait(_ reason: DictationHoldRelease) async {
     guard let queue = environment.queue else { return lock.withLock { endHoldNow(reason) } }
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in

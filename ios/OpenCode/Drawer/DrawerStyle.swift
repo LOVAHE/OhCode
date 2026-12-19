@@ -206,7 +206,6 @@ nonisolated extension DrawerTunables {
   static let readOpacity = Tunable<CGFloat>("drawer.row.readOpacity", "Read row tone", default: 0.86, in: 0.65...1, step: 0.01)
   static let countFont = Tunable<DrawerTextStyle>("drawer.shortcuts.countFont", "Catch Up count", default: .subheadline)
   static let shortcutsTop = Tunable<CGFloat>("drawer.shortcuts.top", "Room above Catch Up", default: 4, in: 0...24, step: 1)
-  static let shortcutsGap = Tunable<CGFloat>("drawer.shortcuts.gap", "Catch Up to What’s New", default: 0, in: 0...16, step: 1)
   static let shortcutsBelow = Tunable<CGFloat>("drawer.shortcuts.below", "Room below the shortcuts", default: 0, in: 0...32, step: 1)
   static let headerBottom = Tunable<CGFloat>("drawer.header.bottom", "Title band below", default: 4, in: 0...24, step: 1)
   static let searchGap = Tunable<CGFloat>("drawer.header.searchGap", "Title to search", default: 12, in: 0...32, step: 1)
@@ -284,14 +283,14 @@ nonisolated extension DrawerTunables {
       "Comfortable",
       rowHeight.preset(48), rowGap.preset(2), rowEdge.preset(12), rowCornerRadius.preset(14),
       sectionAbove.preset(14), sectionHeight.preset(36), sectionBelow.preset(6), sectionFont.preset(.subheadline),
-      shortcutsTop.preset(6), shortcutsGap.preset(2), shortcutsBelow.preset(4),
+      shortcutsTop.preset(6), shortcutsBelow.preset(4),
       headerBottom.preset(6), titleFont.preset(.title2), topGap.preset(6), bottomGap.preset(14)
     ),
     TuningPreset(
       "Airy",
       rowHeight.preset(52), rowGap.preset(4), rowEdge.preset(16), textInset.preset(12), trailingInset.preset(14),
       rowCornerRadius.preset(16), sectionAbove.preset(22), sectionHeight.preset(40), sectionBelow.preset(8), sectionFont.preset(.title3),
-      shortcutsTop.preset(8), shortcutsGap.preset(4), shortcutsBelow.preset(10), headerBottom.preset(8),
+      shortcutsTop.preset(8), shortcutsBelow.preset(10), headerBottom.preset(8),
       searchGap.preset(16), footerHeight.preset(54), footerPadding.preset(22),
       topGap.preset(10), bottomGap.preset(18)
     ),
@@ -305,7 +304,7 @@ nonisolated extension DrawerTunables {
     "drawer.list.presets", "Sidebar Style",
     resetting: [
       rowHeight, rowGap, rowEdge, textInset, trailingInset, rowCornerRadius, sectionAbove, sectionHeight, sectionBelow,
-      readOpacity, shortcutsTop, shortcutsGap, shortcutsBelow, headerBottom, searchGap, headerTracking, sectionGap,
+      readOpacity, shortcutsTop, shortcutsBelow, headerBottom, searchGap, headerTracking, sectionGap,
       searchSize,
     ].map(\.descriptor) + [rowFont, sectionFont, countFont, titleFont].map(\.descriptor)
       + [sectionTone.descriptor, unreadTone.descriptor, unreadWeight.descriptor, readWeight.descriptor, headerWeight.descriptor,
@@ -331,7 +330,7 @@ nonisolated extension DrawerTunables {
         "Airy",
         rowHeight.preset(52), rowGap.preset(4), rowEdge.preset(16), textInset.preset(12), trailingInset.preset(14), rowCornerRadius.preset(16),
         sectionAbove.preset(28), sectionHeight.preset(40), sectionBelow.preset(8),
-        shortcutsTop.preset(8), shortcutsGap.preset(4), shortcutsBelow.preset(10), headerBottom.preset(8),
+        shortcutsTop.preset(8), shortcutsBelow.preset(10), headerBottom.preset(8),
         searchGap.preset(16), searchSize.preset(48), selectionOpacity.preset(0.1)
       ),
       // Reader: small tracked capitals over the sections, a bar for the

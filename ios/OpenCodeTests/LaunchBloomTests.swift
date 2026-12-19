@@ -171,9 +171,6 @@ struct LaunchBloomTests {
     store.send(.systemActionReceived(SystemAction(destination: .draft(projectID: nil))))
     #expect(!shared.isRunning)
     arm()
-    store.send(.notificationOpened(NotificationDestination(serverKey: "https://box.example.com", sessionID: "ses_1")))
-    #expect(!shared.isRunning)
-    arm()
     store.send(.sharesReceived([]))
     #expect(!shared.isRunning)
   }

@@ -6,7 +6,6 @@ struct HomeFeature {
   @ObservableState
   struct State: Equatable, Identifiable {
     var connection: HomeConnectionFeature.State
-    var voicePreferences = VoiceRoutePreferences()
     var server: OpenCodeServer {
       get { connection.server }
       set { connection.server = newValue }
@@ -15,11 +14,6 @@ struct HomeFeature {
     var settings: HomeSettingsFeature.State {
       get { HomeSettingsFeature.State(server: server, isSidebarShown: $isSidebarShown) }
       set { server = newValue.server }
-    }
-    var notificationState = HomeNotificationsFeature.Status()
-    var notifications: HomeNotificationsFeature.State {
-      get { HomeNotificationsFeature.State(server: server, status: notificationState) }
-      set { notificationState = newValue.status }
     }
     /// One server's Home: replacing it with another server's (a switch from
     /// the drawer) ends this one's effects, as clearing it does.
@@ -267,8 +261,7 @@ struct HomeFeature {
       }
     }
     /// Model picks waiting for the next send into a session not on screen
-    /// yet (a session the voice delegator created whose model was refused,
-    /// heard before its screen opened): its screen starts with the pick.
+    /// yet, heard before its screen opened: its screen starts with the pick.
     @ObservationStateIgnored var waitingPicks: [String: OpenCodeModelRef] = [:]
     @ObservationStateIgnored var sessionSnapshotOrder: [String] = []
     @Shared(.cachedTranscriptSnapshots) var cachedTranscriptSnapshots: CachedTranscriptSnapshots
@@ -304,8 +297,8 @@ struct HomeFeature {
     /// Device-local read receipts that have not appeared in an authoritative
     /// session snapshot yet. A stale list response must not resurrect unread.
     @ObservationStateIgnored var locallyViewedMilliseconds: [String: Int64] = [:]
-    /// Inbox Sidebar (experimental): sessions archived from it.
-    var inboxSidebarStatus = InboxSidebarFeature.Status()
+    /// Archives in flight, the last Archive/Unarchive error, and the Archived page.
+    var archiveStatus = SessionArchiveFeature.Status()
     var catchUpState = CatchUpFeature.State() {
       didSet { syncObservedCatchUpPreview(bumpRevision: false) }
     }
@@ -324,23 +317,6 @@ struct HomeFeature {
       var sentAt: Date
     }
     @Shared(.initializedInboxServerIDs) var initializedInboxServerIDs: Set<String>
-    typealias NotifyPluginCheck = HomeNotificationsFeature.NotifyPluginCheck
-    var notificationPermission: NotificationPermission? {
-      get { notificationState.notificationPermission }
-      set { notificationState.notificationPermission = newValue }
-    }
-    var isRequestingNotifications: Bool {
-      get { notificationState.isRequestingNotifications }
-      set { notificationState.isRequestingNotifications = newValue }
-    }
-    var notificationSetupError: String? {
-      get { notificationState.notificationSetupError }
-      set { notificationState.notificationSetupError = newValue }
-    }
-    var notifyPlugin: NotifyPluginCheck? {
-      get { notificationState.notifyPlugin }
-      set { notificationState.notifyPlugin = newValue }
-    }
     var pendingDeletion: OpenCodeSession?
     var pendingRename: SessionRenamePrompt?
     var deletionError: String?
@@ -348,8 +324,6 @@ struct HomeFeature {
     /// Settings, pushed full screen over the drawer and the session; Back
     /// returns to whichever was showing.
     var isSettingsShown = false
-    /// The Voice page Settings opens at, from a failed call's card.
-    var settingsVoicePage: VoiceSettingsPage?
     @Presents var sessionDetail: SessionFeature.State?
     @Presents var sendTo: SendToFeature.State?
 #if !APP_STORE
@@ -361,7 +335,7 @@ struct HomeFeature {
     /// Subagents pushed over `sessionDetail`, bottom first. Each is a screen
     /// of its own, so the one beneath keeps its place, draft and live run
     /// while covered, and going back is instant. The root still owns the
-    /// call, the drawer's dot and In-App Notices; a drawer switch empties it.
+    /// drawer's dot and In-App Notices; a drawer switch empties it.
     var subagentStack: IdentifiedArrayOf<SessionFeature.State> = []
     /// Sessions looked up for links in transcripts (`SessionLink`), by ID,
     /// and IDs this server has no session for.
@@ -379,9 +353,8 @@ struct HomeFeature {
       get { catchUpState.stack }
       set { catchUpState.stack = newValue }
     }
-    var whatsNew = WhatsNewFeature.State()
     /// Bumped when an action takes the screen to the session from over the
-    /// open drawer (What’s New’s Try It); the drawer closes as it changes.
+    /// open drawer; the drawer closes as it changes.
     var drawerCloseRequests = 0
     /// A computer just paired: the drawer opens on its sessions for the
     /// person to choose one, the way the drawer button opens it. Holds the
@@ -398,7 +371,7 @@ struct HomeFeature {
     }
 
     /// Home has moved toward another screen, or shows something over the
-    /// session: Catch Up, Settings, What’s New, a push, a pending open, or a
+    /// session: Catch Up, Settings, a push, a pending open, or a
     /// confirmation.
     var presentsOnboardingPlayground: Bool {
 #if !APP_STORE
@@ -411,54 +384,34 @@ struct HomeFeature {
     var presentsOverHome: Bool {
       catchUp != nil
         || isSettingsShown
-        || whatsNew.isPresented
         || presentsOnboardingPlayground
         || sendTo != nil
         || pendingDeletion != nil
         || pendingRename != nil
-        || inboxSidebarStatus.selection?.isConfirmingDelete == true
         || selectedTranscriptFetch != nil
         || pendingSubagentPush != nil
         || pendingLinkedSessionOpen != nil
         || !subagentStack.isEmpty
     }
 
-    /// Settings pushed as Settings, never as What’s New (a call needing Voice
-    /// set up, Check API Key, the cog): the push shows its Settings root even
-    /// if What’s New was the page up (`SettingsPresentation` swaps to it).
-    mutating func showSettings(at voicePage: VoiceSettingsPage? = nil) {
-      whatsNew.isPresented = false
-      settingsVoicePage = voicePage
+    /// Settings pushed as Settings (the cog).
+    mutating func showSettings() {
       isSettingsShown = true
     }
 
-    /// The push closed with What’s New open or read in it.
-    var closesWhatsNew: Bool {
-      !isSettingsShown && (whatsNew.isPresented || whatsNew.wasViewed)
-    }
     /// Where arriving shares are taking the screen: until it's there, the
     /// composer on screen (about to be replaced) takes none of them.
     var shareNavigationTarget: SharedDraftTarget?
-    /// What the voice call's Live Activity last showed.
-    var voiceCallActivity: VoiceCallActivityAttributes.ContentState?
     /// What the recording's Live Activity last showed.
     var dictationActivity: DictationActivityAttributes.ContentState?
-    /// The run a send from this phone started, as its Live Activity follows
-    /// it (Session Live Activity, Experimental).
-    var sessionActivity: SessionLiveActivity.Tracked?
 #if !APP_STORE
     var traces = TraceUploadsFeature.State()
 #endif
-    /// Send Feedback's form, from Settings or a session's menu.
-    var feedback = FeedbackFeature.State()
     /// False while a cold launch without a cached list waits for its first
     /// snapshot: nothing is published to the system from a list that hasn't
     /// loaded, and system actions wait for it.
     var snapshotLoaded = true
-    /// Whether Voice is set up, as last observed, for the Start Call quick
-    /// action. A plain copy: `@Shared` reads can't be compared over time.
-    var systemVoiceAvailable = false
-    /// In-App Notices (Experimental): the drawer button's label for another
+    /// In-App Notices: the drawer button's label for another
     /// session's update, while it shows.
     var inAppNotice: InAppNotice?
     var inAppNoticeGeneration = 0
@@ -595,10 +548,6 @@ struct HomeFeature {
     /// Counts opened details so each presented `SessionFeature.State` has its
     /// own identity; the value is deterministic for tests.
     var detailGeneration = 0
-    /// App refreshes this from the shared open-session operation before Home
-    /// handles an action. A queued navigation cannot outlive its authorization.
-    var voiceNavigationToolID: String?
-
     mutating func nextDetailID() -> Int {
       detailGeneration += 1
       return detailGeneration
@@ -615,14 +564,13 @@ struct HomeFeature {
     }
 
     /// Why the next screen change happens, when the action that asks for it
-    /// isn't the one that makes it (the voice agent's switch goes through
-    /// `sessionTapped`). A live call's log records it with the move.
+    /// isn't the one that makes it.
     var nextMoveReason: String?
 
     /// The server has `model` for `sessionID`: the list's copy says so.
     /// Its snapshot (a session visited before) and a pick waiting for its
     /// screen follow: a pick it matches no longer waits, and an explicit
-    /// switch (`replacesPick`, the voice delegator's) replaces any.
+    /// switch (`replacesPick`) replaces any.
     mutating func noteModel(_ model: OpenCodeModelRef, sessionID: String, replacesPick: Bool = false) {
       if let index = sessions.firstIndex(where: { $0.id == sessionID }) { sessions[index].model = model }
       if replacesPick || waitingPicks[sessionID] == model { waitingPicks[sessionID] = nil }
@@ -663,7 +611,7 @@ struct HomeFeature {
   struct SelectedTranscriptFetch: Equatable, Sendable {
     var sessionID: String
     /// The detail move the tap opened (`detailGeneration`). Counted rather than
-    /// read from `navigationID`, which a live call keeps across moves.
+    /// read from `navigationID`.
     let transition: Int
     /// Foreground transcript preflight running for this navigation; ignored by
     /// `==` so state-equality checks stay pure.
@@ -705,7 +653,6 @@ struct HomeFeature {
   enum Action: BindableAction, Equatable {
     case binding(BindingAction<State>)
     case catchUp(CatchUpFeature.Action)
-    case whatsNew(WhatsNewFeature.Action)
     case settings(SettingsAction)
     case task
     case transcriptCacheFlushRequested
@@ -740,21 +687,10 @@ struct HomeFeature {
     case addServerRequested
     /// Opens this app's iOS Settings page (e.g. for Local Network permission).
     case openIOSSettingsRequested
-    case notificationSettingsRequested
-    case notificationPermissionLoaded(NotificationPermission)
-    case enableNotificationsTapped
-    case notificationPermissionRequested(NotificationPermission)
-    case notificationSettingsOpened(Bool)
-    case notifyPluginCheckRequested
-    case notifyPluginChecked(OpenCodeNotifyPluginStatus?)
-    /// Opens a draft whose prompt asks OpenCode to install the plugin.
-    case notifyPluginSetUpTapped
     case settingsTapped
     /// The drawer visually reached the other edge: its haptic.
     case sessionDrawerArrived(isOpen: Bool)
     case newSessionTapped
-    /// The drawer's call button: a call on the session behind the drawer.
-    case drawerCallTapped
     /// A computer paired for the first time: open the drawer on its sessions.
     case pairedComputerOpened
     /// The install's first computer paired: a ready session in its latest project.
@@ -819,22 +755,18 @@ struct HomeFeature {
     /// the screen comes back already showing what it chose.
     case sceneWillEnterForeground
     case selectedTranscriptResponse(sessionID: String, Result<[OpenCodeTranscriptItem], OpenCodeClientError>, pageCursor: SessionFeature.AuthoritativeRefresh.PageCursor? = nil)
-    case voiceCallCommand(VoiceCallCommand)
+    case coldCachedTranscriptLoaded(sessionID: String, transition: Int, [OpenCodeTranscriptItem])
     case dictationCommand(DictationCommand)
-    /// The background wait found the followed run's session idle, and read its last items.
-    case sessionActivitySettled(sessionID: String, items: [OpenCodeTranscriptItem])
 #if !APP_STORE
     case traces(TraceUploadsFeature.Action)
 #endif
-    case feedback(FeedbackFeature.Action)
-    case inboxSidebar(InboxSidebarFeature.Action)
+    case archive(SessionArchiveFeature.Action)
     case sessionPages(SessionPagesAction)
     /// Siri, Shortcuts, a quick action, Spotlight or a link, for this server;
     /// AppFeature has fetched any session the list lacked.
-    case systemActionOpened(SystemAction.Destination, startsCall: Bool, inBackground: Bool = false, origin: SystemAction.Origin = .other)
-    /// From the view, on appearing and whenever Voice is set up or not:
-    /// publishes to the system.
-    case systemPublishRequested(voiceAvailable: Bool)
+    case systemActionOpened(SystemAction.Destination)
+    /// From the view, on appearing: publishes to the system.
+    case systemPublishRequested
     /// The drawer button's label held its time and folds back.
     case inAppNoticeExpired(id: Int)
     /// The label: opens its session, or (for several) the view opens the drawer.
@@ -861,19 +793,17 @@ struct HomeFeature {
   }
 
   nonisolated enum CancelID: Hashable {
-    case events, refresh, activeAncestry, attention, prefetch, selectedTranscript, deletionError, voiceCallCommands, dictationCommands
+    case events, refresh, activeAncestry, attention, prefetch, selectedTranscript, deletionError, dictationCommands
     case snapshotRetry, lastKnownActivity
     case networkPath, connectionGrace
     case inAppNotice
     case liveUpdatesAfterLeaving
-    case sessionActivityWait
     case cachedTranscript(String)
     case linkedSessionOpen
     case renameSession(String)
     case deleteSession(String)
-    case bulkDelete
     case viewReceipt(String)
-    case sessionSearch, olderSessions
+    case sessionSearch, contentSearch, olderSessions, coldCachedTranscript
   }
 
   /// Mark All as Read receipts in flight at once.
@@ -912,27 +842,18 @@ struct HomeFeature {
   @Dependency(\.continuousClock) var clock
   @Dependency(\.date.now) var now
   @Dependency(\.homeSnapshotDate) var snapshotDate
+  @Dependency(\.sessionContentSearch) var sessionContentSearch
   @Dependency(\.appAwayDate) var appAwayDate
   @Dependency(\.haptics) var haptics
-  @Dependency(\.soundEffects) var soundEffects
   @Dependency(\.transcriptCachePersistence) var transcriptCachePersistence
   @Dependency(\.backgroundFileWrites) var backgroundFileWrites
   @Dependency(\.composerPersistence) var composerPersistence
   @Dependency(\.shareInbox) var shareInbox
-  @Dependency(\.voiceLiveActivity) var voiceLiveActivity
   @Dependency(\.dictationLiveActivity) var dictationLiveActivity
-  @Dependency(\.sessionLiveActivity) var sessionLiveActivity
-  @Dependency(\.backgroundTask) var backgroundTask
-  @Dependency(\.voiceWork) var voiceWork
   @Dependency(\.promptOutbox) var promptOutbox
-  @Dependency(\.sessionNotifications) var sessionNotifications
   @Dependency(\.systemIntegration) var systemIntegration
   @Dependency(\.pageReader) var pageReader
-  @Dependency(\.voiceSessionBoard) var voiceSessionBoard
   @Dependency(\.inAppNoticeSettings) var inAppNoticeSettings
-  @Dependency(\.experimentalFeatures) var experimentalFeatures
-  @Dependency(\.deliveredNotifications) var deliveredNotifications
-  @Dependency(\.appIconBadge) var appIconBadge
   @Dependency(\.accessibilityAnnouncer) var accessibilityAnnouncer
   @Dependency(\.sceneWindow) var sceneWindow
   @Dependency(\.eventStreamFocus) var eventStreamFocus

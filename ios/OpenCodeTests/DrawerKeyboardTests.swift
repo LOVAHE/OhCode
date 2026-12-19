@@ -107,6 +107,7 @@ struct DrawerKeyboardHoldTests {
 
     harness.controller.setPresented(true, animated: false)
     #expect(keys.transform.tx == 330, "Resting open, the keys sit beside the drawer")
+    #expect(keys.transform == harness.controller.cardView.transform, "The keys shrink with the card")
     #expect(!harness.keysAway, "Keys that follow the card never step down")
     #expect(harness.field.isFirstResponder)
 

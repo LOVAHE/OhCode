@@ -17,9 +17,6 @@ extension SessionFeature {
     /// Applied (`POST …/model`) just before the prompt, as the TUI does: a
     /// pick made since the last send, or a draft's model.
     var model: OpenCodeModelRef?
-    /// Agent Selection: applied (`POST …/agent`) just before the prompt, like
-    /// `model`, when the session doesn't have it yet.
-    var agent: String?
     /// Sent from the in-app browser's open page: read at delivery and
     /// folded into the body (`PromptPageContext`).
     var page: PageShareRequest?
@@ -319,7 +316,6 @@ extension SessionFeature {
     state.sendAfterUploads = nil
     if !isDeferred {
       haptics.play(.tap)
-      playSendSound(state)
     }
     let stopDictating = keepsDictation ? .none : stopDictation(&state)
     state.dictationError = nil
@@ -330,12 +326,13 @@ extension SessionFeature {
       : nil
     state.autocomplete.clearForSend()
     state.draftState = .init()
+    state.holdsSharedItems = false
     if case let .command(cmd) = autocompleteResolution {
       state.sharedMessageID = nil
       let existingSessionID = state.session?.id
       let draftDirectory = state.draftProject?.directory
       let clientSessionID: String? = if existingSessionID == nil {
-        state.sharedSessionID ?? state.callSessionID ?? serverID.sessionID()
+        state.sharedSessionID ?? serverID.sessionID()
       } else {
         nil
       }
@@ -524,7 +521,6 @@ extension SessionFeature {
     // The composer's model as it is now, even for a retry: a pick made
     // since the send failed goes with it.
     let model = state.sendModel
-    let agent = experimentalFeatures(.agentSelection) ? state.sendAgent : nil
     // Every send before the session exists goes to the one its first send creates.
     let lane: PromptOutbox.Lane
     if let session = state.session {
@@ -552,14 +548,13 @@ extension SessionFeature {
     state.optimisticPromptIDs.insert(messageID)
     let pending = PendingPrompt(
       messageID: messageID, text: text, attachments: attachments, files: files,
-      wasRunning: wasRunning, delivery: sendDelivery, requestEpoch: requestEpoch, model: model, agent: agent, page: page,
+      wasRunning: wasRunning, delivery: sendDelivery, requestEpoch: requestEpoch, model: model, page: page,
       mentions: mentions, chips: chips
     )
     if wasRunning {
       enqueueRunningPrompt(pending, in: &state)
       state.sentDeliveries[messageID] = delivery
       if delivery == .queue, let model { state.queuedPicks[messageID] = model }
-      if delivery == .queue, let agent { state.queuedAgentPicks[messageID] = agent }
       // A steering send flies off the composer into its dim bubble, like an
       // idle send into its bubble; a queued one flies into the pill instead.
       if !isRetry {
@@ -584,7 +579,6 @@ extension SessionFeature {
     // Not waiting behind a run (a retry once it ended), it applies its own model.
     if !pending.waitsBehindRun {
       state.queuedPicks[messageID] = nil
-      state.queuedAgentPicks[messageID] = nil
     }
     let backgroundKey = delivery == .steer && commandSource == nil ? claimAutoBackground(for: messageID, in: &state) : nil
     // A New Session the share sheet may already have made is the one this creates.
@@ -596,8 +590,8 @@ extension SessionFeature {
       deliver(
         pending: pending, to: target, lane: lane, server: state.server,
         reconcileFirst: isRetry, backgroundKey: backgroundKey,
-        // A call's or share sheet's session being made here: the send creates that one.
-        newSessionID: newSessionID ?? (state.session == nil ? state.callSessionID : nil)
+        // A share sheet's session being made here: the send creates that one.
+        newSessionID: newSessionID
       )
     )
   }
@@ -629,13 +623,6 @@ extension SessionFeature {
     state.movedWorkKeys.remove(key)
   }
 
-  /// Sound Effects' Send, only when Send Sound is on: the `.tap` already answers the finger.
-  private func playSendSound(_ state: State) {
-    guard !state.callOwnsAudio, experimentalFeatures(.soundEffects) else { return }
-    @Shared(.soundEffectsSend) var sendSound
-    if sendSound { soundEffects.play(.send) }
-  }
-
   /// A pick waits for the next send. A draft's model goes with every send
   /// until its session exists (`sendModel`).
   func pick(_ model: OpenCodeModelRef, in state: inout State) {
@@ -651,7 +638,6 @@ extension SessionFeature {
        state.familySessions[index].directory != directory {
       state.familySessions[index].directory = directory
     }
-    state.voice?.sessionMoved(sessionID, to: directory)
     guard state.session?.id == sessionID, state.session?.directory != directory else { return .none }
     state.session?.directory = directory
     state.refresh?.directoryChanged = true
@@ -676,7 +662,7 @@ extension SessionFeature {
     let job = Self.deliveryJob(
       to: target, server: server, reconcileFirst: reconcileFirst,
       client: openCodeClient, clock: clock, networkPath: networkPath, undeliveredPrompts: undeliveredPrompts,
-      sessionNotifications: sessionNotifications, pageReader: pageReader
+      pageReader: pageReader
     )
     let destination = switch lane {
     case let .session(id): id
@@ -729,10 +715,9 @@ extension SessionFeature {
         return
       case .withdrawn:
         return
-      case let .sent(id, created, appliedModel, appliedAgent):
+      case let .sent(id, created, appliedModel):
         if let created { await send(.sessionCreated(created)) }
         if let appliedModel { await send(.modelApplied(sessionID: id, appliedModel)) }
-        if let appliedAgent { await send(.agentApplied(sessionID: id, appliedAgent)) }
         sessionID = id
       }
       await send(.promptAdmitted(sessionID: sessionID, messageID: messageID, requestEpoch: requestEpoch))

@@ -186,34 +186,6 @@ feature”). It names nothing compiled out of the App Store build or behind Expe
   drawn once at the sent size, never re-encoded at full size first.
   `ShareComposerUITests` needs a simulator build that keeps entitlements.
 
-## Session Live Activity (Experimental, OC-576)
-
-- `sessionLiveActivity`, off by default; off, nothing is tracked and nothing changes.
-- An accepted send on the open screen (or the session a draft's send creates) starts
-  following its root session's run (`HomeFeature.State.sessionActivity`,
-  `HomeFeature+SessionActivity.swift`); a later send replaces it. ActivityKit starts an
-  activity only in the foreground, so a run that settled before it showed gets none.
-- It shows the session title and Working with the agent's step (a tool's row title,
-  Thinking, Replying; never message text) and a timer; Needs your input while the session
-  has a pending request; then Done with the reply's opening prose line
-  (`SessionLiveActivity.preview(in:)`, 80 characters, never logged; the widget marks it
-  `.privacySensitive()`, so it's redacted while locked and on a hidden-content Lock Screen)
-  or Failed. A run stopped from the
-  app ends it at once. A settled activity ends with `.after` 4 minutes.
-  Tapping opens `opencode://session/<id>?server=<key>`, where a pending request docks.
-- While it works, a step change alone reaches ActivityKit at most every 1.5 s
-  (`SessionActivityStepThrottle`: the latest step when the interval ends, or at once when
-  the scene goes inactive, since the Lock Screen is next); a start, a
-  rename, Needs your input, Done, Failed or an end goes at once. ActivityKit budgets
-  updates, and each one wakes the widgets extension.
-- Home keeps it current while the app runs (the derived `sessionActivityRun`, watched in
-  `detailChain` and after `builtBody`'s fast stream path). On leaving, the stream's 30 s
-  hold plus one background-task `/wait` (25 s, `waitToSettleSessionActivity`) can settle
-  it. There is no push: a run still going after that shows its last state, then reads
-  “Last seen working” once stale (15 minutes after its last update), until the app runs again.
-- The widget is `OpenCodeWidgets/SessionRunLiveActivity.swift`; attributes in
-  `System/LiveActivity/SessionActivity.swift`; the owner is `LiveSessionActivity`.
-  `SessionLiveActivityTests` cover the mapping, Home, and leaving Home.
 
 ## Client tools and Share Screen with Agents (Experimental)
 

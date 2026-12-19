@@ -204,14 +204,10 @@ extension HomeFeatureTests {
                 withDependencies { $0.context = .live } operation: {
                   for _ in 0..<20 {
                     let notice = reducer.noticeInput(working)
-                    let threads = working.viewedNotificationThreads
-                    let badge = working.appBadgePublication
                     let share = working.shareTargetsPublication
                     let system = working.systemPublication
                     let board = working.voiceSessionBoardInput
                     changed += notice == reducer.noticeInput(working) ? 0 : 1
-                    changed += threads == working.viewedNotificationThreads ? 0 : 1
-                    changed += badge == working.appBadgePublication ? 0 : 1
                     changed += share == working.shareTargetsPublication ? 0 : 1
                     changed += system == working.systemPublication ? 0 : 1
                     changed += board == working.voiceSessionBoardInput ? 0 : 1
@@ -222,16 +218,14 @@ extension HomeFeatureTests {
               case "derived_keys_before":
                 // Same-binary control: what those selectors derived per action
                 // before they compared their sources instead (each publication
-                // rebuilt the merged parent links, the viewed threads, the
-                // server's ID and name), read before and after 20 batches.
+                // rebuilt the merged parent links and the server's ID and
+                // name), read before and after 20 batches.
                 // (`@Shared` reads, the same before and after, are left out.)
                 var acc = 0
                 for _ in 0..<20 {
-                  let parents = working.knownParents, threads = working.viewedNotificationThreads
+                  let parents = working.knownParents
                   let id = working.server.persistenceID, name = working.server.displayName
                   acc += parents == working.knownParents ? 1 : 0  // In-App Notices
-                  acc += parents == working.knownParents ? 1 : 0  // the icon badge
-                  acc += threads == working.viewedNotificationThreads ? 1 : 0
                   acc += id == working.server.persistenceID ? 1 : 0
                   acc += name == working.server.displayName ? 1 : 0
                   acc += id == working.server.persistenceID ? 1 : 0  // Siri and Spotlight
@@ -241,11 +235,8 @@ extension HomeFeatureTests {
               case "derived_keys":
                 var acc = 0
                 for _ in 0..<20 {
-                  let parents = working.parentSources, viewing = working.viewing, server = working.server
+                  let parents = working.parentSources, server = working.server
                   acc += parents == working.parentSources ? 1 : 0
-                  acc += parents == working.parentSources ? 1 : 0
-                  acc += viewing == working.viewing ? 1 : 0
-                  acc += server == working.server ? 1 : 0
                   acc += server == working.server ? 1 : 0
                   acc += server == working.server ? 1 : 0
                 }

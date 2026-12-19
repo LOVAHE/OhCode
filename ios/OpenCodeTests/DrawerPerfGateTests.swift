@@ -43,7 +43,7 @@ struct DrawerPerfGateTests {
       shortcutMotion: DrawerShortcutMotion(),
       serverSwap: ServerSwapMotion(),
       inputs: inputs,
-      actions: DrawerListActions(select: { _ in }, menu: { _, _ in UIMenu(children: []) }, openCatchUp: {}, openWhatsNew: {})
+      actions: DrawerListActions(select: { _ in }, menu: { _, _ in UIMenu(children: []) }, openCatchUp: {})
     )
     controller.loadViewIfNeeded()
     return controller
@@ -331,9 +331,9 @@ struct DrawerPerfGateTests {
       style: DrawerListStyle()
     )
     let before = DrawerTimestamp.formatted
-    let first = DrawerListModel.build(state: state, inputs: inputs, liftedID: nil, catchUpMounted: false, whatsNewMounted: false)
+    let first = DrawerListModel.build(state: state, inputs: inputs, liftedID: nil, catchUpMounted: false)
     let afterFirst = DrawerTimestamp.formatted
-    let second = DrawerListModel.build(state: state, inputs: inputs, liftedID: nil, catchUpMounted: false, whatsNewMounted: false)
+    let second = DrawerListModel.build(state: state, inputs: inputs, liftedID: nil, catchUpMounted: false)
     #expect(afterFirst - before <= 200)
     #expect(DrawerTimestamp.formatted == afterFirst, "The second build formats nothing")
     #expect(first.rows == second.rows)
@@ -364,7 +364,7 @@ struct DrawerPerfGateTests {
       isDrawerVisible: true, customBottom: false, hardBottomEdge: false, topGap: 0, bottomGap: 0,
       style: DrawerListStyle()
     )
-    let model = DrawerListModel.build(state: searching, inputs: inputs, liftedID: nil, catchUpMounted: false, whatsNewMounted: false)
+    let model = DrawerListModel.build(state: searching, inputs: inputs, liftedID: nil, catchUpMounted: false)
     #expect(model.rows.values.filter(\.hidden).map(\.session.id).sorted() == ["s1", "s4"])
   }
 

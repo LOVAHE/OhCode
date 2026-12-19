@@ -96,7 +96,7 @@ final class DrawerListHeaderCell: UICollectionViewCell {
   }
 }
 
-final class DrawerListProjectHeaderCell: UICollectionViewCell {
+final class DrawerListProjectHeaderCell: UICollectionViewCell, UIContextMenuInteractionDelegate {
   private static let above: CGFloat = 10
   private static let below: CGFloat = 4
   private static let glyphGap: CGFloat = 6
@@ -108,9 +108,11 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
   private let marker = DrawerSectionHeaderTag.MarkerView()
   private var style = DrawerListStyle()
   private var header = DrawerProjectHeader(title: "", colorKey: nil)
-  private var font = UIFont.preferredFont(forTextStyle: .footnote)
+  private var font = UIFont.preferredFont(forTextStyle: .subheadline)
   private var reducedMotion = false
   private var onToggle: (() -> Void)?
+  private var menu: (() -> UIMenu?)?
+  private var key = ""
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -134,6 +136,7 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
     isAccessibilityElement = true
     accessibilityTraits = [.header, .button]
     addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+    addInteraction(UIContextMenuInteraction(delegate: self))
     registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self]) { (cell: Self, _) in
       cell.applyFont()
     }
@@ -146,11 +149,14 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
     header: DrawerProjectHeader,
     style: DrawerListStyle,
     reducedMotion: Bool,
+    menu: @escaping () -> UIMenu?,
     toggle: @escaping () -> Void
   ) {
     self.style = style
     self.header = header
     self.reducedMotion = reducedMotion
+    self.menu = menu
+    self.key = key
     onToggle = toggle
     marker.kind = .project(key)
     accessibilityLabel = header.title
@@ -166,6 +172,28 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
 
   @objc private func tapped() {
     toggle()
+  }
+
+  func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+    guard let menu = menu?() else { return nil }
+    return UIContextMenuConfiguration(identifier: key as NSString, previewProvider: nil) { _ in menu }
+  }
+
+  func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
+    menuPreview()
+  }
+
+  func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, dismissalPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
+    menuPreview()
+  }
+
+  private func menuPreview() -> UITargetedPreview? {
+    guard window != nil else { return nil }
+    let leading = style.rowEdge
+    let frame = CGRect(x: leading, y: 0, width: max(0, bounds.width - leading * 2), height: bounds.height)
+    let parameters = UIPreviewParameters()
+    parameters.visiblePath = UIBezierPath(roundedRect: frame, cornerRadius: DrawerMetrics.rowCornerRadius)
+    return UITargetedPreview(view: self, parameters: parameters)
   }
 
   private func toggle() {
@@ -206,7 +234,7 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
   }
 
   private static func headingFont(traits: UITraitCollection) -> UIFont {
-    DrawerListFonts.font(.footnote, weight: .semibold, traits: traits)
+    DrawerListFonts.font(.subheadline, weight: .semibold, traits: traits)
   }
 
   static func height(traits: UITraitCollection) -> CGFloat {
@@ -263,58 +291,40 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
   }
 }
 
-/// Catch Up or What’s New above the sections, collapsing on the drawer's
-/// shortcut spring (`DrawerShortcutMotion`): height, insets, scale and blur. Hosted SwiftUI (`RollingNumber`,
+/// Catch Up above the sections, collapsing on the drawer's shortcut spring
+/// (`DrawerShortcutMotion`): height, insets, scale and blur. Hosted SwiftUI (`RollingNumber`,
 /// the hold menus); the row reads the motion itself, so the spring never
 /// reaches the collection view as anything but a size change.
 struct DrawerListShortcutRow: View {
-  enum Kind { case catchUp, whatsNew }
-  let kind: Kind
   let motion: DrawerShortcutMotion
   let shortcuts: DrawerListShortcuts
   let style: DrawerListStyle
   let reducedMotion: Bool
   let showsCatchUp: Bool
-  let showsWhatsNew: Bool
   let openCatchUp: () -> Void
   let markAllRead: () -> Void
-  let openWhatsNew: () -> Void
-  let hideWhatsNew: () -> Void
 
   var body: some View {
     let catchUpProgress = motion.catchUpProgress(fallback: showsCatchUp)
-    let whatsNewProgress = motion.whatsNewProgress(fallback: showsWhatsNew)
-    switch kind {
-    case .catchUp:
-      let count = shortcuts.catchUpCount > 0 ? shortcuts.catchUpCount : max(motion.displayedCatchUpCount, 1)
-      let canMarkAllRead = shortcuts.catchUpCount > 0 ? shortcuts.canMarkAllRead : motion.displayedCanMarkAllRead
-      // Finished, it stays All Caught Up while it rests and folds away.
-      let finished = shortcuts.catchUpFinished || (shortcuts.catchUpCount == 0 && motion.finishStart != nil)
-      collapse(
-        progress: catchUpProgress,
-        wantsOpen: motion.catchUpWantsOpen(fallback: showsCatchUp),
-        top: style.shortcutsTop * catchUpProgress,
-        bottom: style.shortcutsBelow * (1 - whatsNewProgress) * catchUpProgress
-      ) {
-        if finished {
-          DrawerCatchUpFinishedLabel(
-            start: motion.finishStart,
-            fromCount: count,
-            reducedMotion: reducedMotion,
-            cornerRadius: style.cornerRadius
-          )
-        } else {
-          catchUpButton(count: count, canMarkAllRead: canMarkAllRead)
-        }
-      }
-    case .whatsNew:
-      collapse(
-        progress: whatsNewProgress,
-        wantsOpen: motion.whatsNewWantsOpen(fallback: showsWhatsNew),
-        top: (style.shortcutsGap * catchUpProgress + style.shortcutsTop * (1 - catchUpProgress)) * whatsNewProgress,
-        bottom: style.shortcutsBelow * whatsNewProgress
-      ) {
-        WhatsNewButton(action: openWhatsNew, onHide: hideWhatsNew)
+    let count = shortcuts.catchUpCount > 0 ? shortcuts.catchUpCount : max(motion.displayedCatchUpCount, 1)
+    let canMarkAllRead = shortcuts.catchUpCount > 0 ? shortcuts.canMarkAllRead : motion.displayedCanMarkAllRead
+    // Finished, it stays All Caught Up while it rests and folds away.
+    let finished = shortcuts.catchUpFinished || (shortcuts.catchUpCount == 0 && motion.finishStart != nil)
+    collapse(
+      progress: catchUpProgress,
+      wantsOpen: motion.catchUpWantsOpen(fallback: showsCatchUp),
+      top: style.shortcutsTop * catchUpProgress,
+      bottom: style.shortcutsBelow * catchUpProgress
+    ) {
+      if finished {
+        DrawerCatchUpFinishedLabel(
+          start: motion.finishStart,
+          fromCount: count,
+          reducedMotion: reducedMotion,
+          cornerRadius: style.cornerRadius
+        )
+      } else {
+        catchUpButton(count: count, canMarkAllRead: canMarkAllRead)
       }
     }
   }

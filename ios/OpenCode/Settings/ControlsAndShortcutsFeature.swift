@@ -27,7 +27,6 @@ struct ControlsAndShortcutsFeature {
     /// Its minute passed, or Stop was tapped on it.
     case sampleEnded
     case disappeared
-    case notificationSettingsTapped
   }
 
   nonisolated enum CancelID: Hashable, Sendable { case sample }
@@ -37,7 +36,6 @@ struct ControlsAndShortcutsFeature {
   static let sampleTitle = "Sample Live Activity"
 
   @Dependency(\.dictationLiveActivity) var liveActivity
-  @Dependency(\.notificationPermission) var notificationPermission
   @Dependency(\.continuousClock) var clock
   @Dependency(\.date.now) var now
   @Dependency(\.haptics) var haptics
@@ -106,10 +104,6 @@ struct ControlsAndShortcutsFeature {
         // The page's store goes with it, and its timer with the store.
         guard state.sample == .showing || state.sample == .starting else { return .none }
         return endSample(&state)
-
-      case .notificationSettingsTapped:
-        let notificationPermission = notificationPermission
-        return .run { _ in _ = await notificationPermission.openSettings() }
       }
     }
   }

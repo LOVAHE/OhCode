@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The pills above the composer (p551). One row whenever the pills
-/// themselves fit: background work on the left; a call's status, queued
-/// messages and Jump to latest on the right, each keeping its side as the others come and go.
+/// themselves fit: background work on the left; queued messages and Jump
+/// to latest on the right, each keeping its side as the others come and go.
 /// They stack only when the two pills overflow the row at their full width
 /// (large text). Jump to latest never decides that, and never decides where
 /// it stands: each layout is measured with its slot open, so its coming and
@@ -10,16 +10,12 @@ import SwiftUI
 /// when that row has room for it too, its slot open only while it shows;
 /// otherwise it floats above the rows' trailing end, clear of every pill,
 /// as it floats over the composer without pills.
-struct ComposerPillRows<Activity: View, ActivityProbe: View, Call: View, Queued: View, QueuedProbe: View, RowJump: View, FloatingJump: View>: View {
+struct ComposerPillRows<Activity: View, ActivityProbe: View, Queued: View, QueuedProbe: View, RowJump: View, FloatingJump: View>: View {
   let hasActivity: Bool
-  /// A call's status pill, on the right before any queued pill.
-  var hasCall = false
   let hasQueued: Bool
   /// The background-work capsule's place, and its size alone.
   @ViewBuilder let activity: () -> Activity
   @ViewBuilder let activityProbe: () -> ActivityProbe
-  /// The call's capsule; it lays out at its own size, so it is its own probe.
-  @ViewBuilder let call: () -> Call
   /// The queued pill, and its size alone at full width.
   @ViewBuilder let queued: () -> Queued
   @ViewBuilder let queuedProbe: () -> QueuedProbe
@@ -51,8 +47,7 @@ struct ComposerPillRows<Activity: View, ActivityProbe: View, Call: View, Queued:
       Spacer(minLength: 0)
       // One group, so a closed jump slot leaves no gap at the trailing edge.
       HStack(spacing: 0) {
-        if hasCall { call() }
-        if hasQueued { queued().padding(.leading, hasCall ? 8 : 0) }
+        if hasQueued { queued() }
         if jumpInRow { rowJump(trailsPill) }
       }
     }
@@ -60,7 +55,7 @@ struct ComposerPillRows<Activity: View, ActivityProbe: View, Call: View, Queued:
 
   /// A pill on the trailing side: Jump to latest's slot beside it opens
   /// only while it shows, so the pill keeps the trailing edge otherwise.
-  private var trailsPill: Bool { hasQueued || hasCall }
+  private var trailsPill: Bool { hasQueued }
 
   /// The row at its narrowest, its pills at full width: what has to fit.
   private func rowProbe(jumpSlot: Bool) -> some View {
@@ -68,8 +63,7 @@ struct ComposerPillRows<Activity: View, ActivityProbe: View, Call: View, Queued:
       if hasActivity { activityProbe() }
       Spacer(minLength: 0)
       HStack(spacing: 0) {
-        if hasCall { call() }
-        if hasQueued { queuedProbe().padding(.leading, hasCall ? 8 : 0) }
+        if hasQueued { queuedProbe() }
         if jumpSlot { Self.jumpSlot(collapses: trailsPill) }
       }
     }
@@ -84,7 +78,6 @@ struct ComposerPillRows<Activity: View, ActivityProbe: View, Call: View, Queued:
     let jumpInRow = jumpInRow && hasQueued
     return VStack(alignment: .trailing, spacing: ComposerTunables.pillGap.value) {
       if hasActivity { activity().frame(maxWidth: .infinity, alignment: .leading) }
-      if hasCall { call().frame(maxWidth: .infinity, alignment: .trailing) }
       if hasQueued {
         ZStack(alignment: .trailing) {
           if jumpInRow {

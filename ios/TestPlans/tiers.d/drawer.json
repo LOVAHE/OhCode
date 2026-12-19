@@ -15,15 +15,12 @@
         "OpenCode/Core/BackSwipe.swift",
         "OpenCode/Drawer/ServerSwitcher.swift",
         "OpenCode/Drawer/InAppNotices.swift",
-        "OpenCode/System/Notifications/AppBadgeLedger.swift",
-        "OpenCode/System/Notifications/AppIconBadge.swift",
         "OpenCodeUITests/GauntletTests*.swift",
         "OpenCodeUITests/DrawerEdgesTests.swift",
         "OpenCodeUITests/DrawerDragFollowLabTests.swift",
         "OpenCodeUITests/DrawerKeyboard*.swift",
         "OpenCodeUITests/BackSwipeTests.swift",
         "OpenCodeUITests/InAppNoticeLabTests.swift",
-        "OpenCodeUITests/AppIconBadgeUITests.swift",
         "OpenCodeUITests/TapTargetAuditTests.swift"
       ],
       "tests": [
@@ -34,7 +31,6 @@
         "DrawerKeyboardStuckLabTests",
         "BackSwipeTests",
         "InAppNoticeLabTests",
-        "AppIconBadgeUITests",
         "CatchUpSwipeLabTests",
         "SessionLabTests/testSessionSwitchMidCloseResetsTheBackgroundWorkPanel",
         "SessionLabTests/testCatchUpCountsRollAcrossCarriesAndUndo",

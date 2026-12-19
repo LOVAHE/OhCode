@@ -259,8 +259,10 @@ nonisolated extension OpenCodeProject {
   nonisolated struct Lookup {
     private var byID: [String: OpenCodeProject] = [:]
     private var byDirectory: [String: OpenCodeProject] = [:]
+    private var colors: [String: String] = [:]
 
-    init(_ projects: [OpenCodeProject]) {
+    init(_ projects: [OpenCodeProject], colors: [String: String] = [:]) {
+      self.colors = colors
       // The first of each, as `resolved(for:in:)` finds it.
       for project in projects {
         if byID[project.id] == nil { byID[project.id] = project }
@@ -269,8 +271,12 @@ nonisolated extension OpenCodeProject {
     }
 
     func resolved(for session: OpenCodeSession) -> OpenCodeProject {
-      if session.projectID != "global", let match = byID[session.projectID] { return match }
-      return byDirectory[session.directory] ?? OpenCodeProject.unlisted(session)
+      let project = if session.projectID != "global", let match = byID[session.projectID] {
+        match
+      } else {
+        byDirectory[session.directory] ?? OpenCodeProject.unlisted(session)
+      }
+      return colors.isEmpty ? project : project.colored(colors[project.id])
     }
   }
 

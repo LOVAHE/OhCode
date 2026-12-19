@@ -28,11 +28,6 @@ struct SettingsPresentation: ViewModifier {
   /// The swipe's release is animating the close with the finger's speed.
   @State private var isSwipeClosing = false
   @State private var swipeSpring = BackSwipeSpring()
-  /// What the push shows, fixed as it opens so closing never swaps it.
-  @State private var root = Root.settings
-
-  /// Settings, or What’s New opened from the drawer’s row, pushed the same way.
-  enum Root { case settings, whatsNew }
 
   /// How far Home moves left, and how much it dims, under open Settings.
   static let parallax: CGFloat = 0.3
@@ -76,12 +71,6 @@ struct SettingsPresentation: ViewModifier {
       .onChange(of: store.isSettingsShown, initial: true) { _, shown in
         shown ? present() : dismiss()
       }
-      // Settings asked for while What’s New is the page up (`showSettings`,
-      // the push itself staying shown) cross-fades to Settings' root.
-      .onChange(of: store.whatsNew.isPresented) { _, presented in
-        guard !presented, store.isSettingsShown, isMounted, root == .whatsNew else { return }
-        withAnimation(Motion.swap.animation(reduceMotion: reducedMotion)) { root = .settings }
-      }
 #if DEBUG
       .onAppear { SettingsLabTrigger.bridge }
       .onReceive(NotificationCenter.default.publisher(for: SettingsLabTrigger.escape.notification)) { _ in
@@ -90,17 +79,7 @@ struct SettingsPresentation: ViewModifier {
 #endif
   }
 
-  @ViewBuilder
   private var settings: some View {
-    switch root {
-    case .settings: settingsRoot
-    case .whatsNew:
-      WhatsNewStack(store: store, navigator: navigator, onClose: { store.isSettingsShown = false })
-        .hidesFromProblemReports()
-    }
-  }
-
-  private var settingsRoot: some View {
     SessionSettingsView(
       server: store.server,
       connectionStatus: store.connectionStatus,
@@ -113,8 +92,6 @@ struct SettingsPresentation: ViewModifier {
       onEditServer: { store.send(.editServerRequested(store.server)) },
       onServerAction: { store.send($0) },
       focusesServers: focusesServers,
-      voicePage: store.settingsVoicePage,
-      notifications: store.notificationPermission == nil ? nil : store,
       home: store,
       navigator: navigator,
       onClose: { store.isSettingsShown = false }
@@ -139,17 +116,14 @@ struct SettingsPresentation: ViewModifier {
     navigator.onSwipeChange = swipeChanged
     navigator.onSwipeEnd = swipeEnded
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    let opening: Root = store.whatsNew.isPresented ? .whatsNew : .settings
     if isMounted {
-      // Reopened while still sliding out: it shows what was asked for now.
-      root = opening
+      // Reopened while still sliding out.
       open()
       return
     }
     // Mounted off screen first, then pushed in, so the page slides rather
     // than appearing in place.
     progress = 0
-    root = opening
     isMounted = true
     DispatchQueue.main.async {
       guard store.isSettingsShown else { return }
@@ -236,7 +210,7 @@ struct SettingsPresentation: ViewModifier {
   }
 }
 
-/// Whether Settings or What’s New covers Home completely and at rest, which
+/// Whether Settings covers Home completely and at rest, which
 /// pauses the running animations beneath (`ScreenCoveredTrait`). Follows the
 /// presentation itself, not `isSettingsShown`: uncovered the moment it moves
 /// (closing, a back swipe under the finger), covered again only when a move

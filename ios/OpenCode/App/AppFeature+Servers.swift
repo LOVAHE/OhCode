@@ -78,10 +78,9 @@ extension AppFeature {
     state.connectionAttempt = nil
     state.diagnosis = nil
     state.isDiagnosingConnection = false
-    state.pendingNotification = nil
     state.pendingSystemAction = nil
     return .merge(
-      .cancel(id: CancelID.health), .cancel(id: CancelID.home), .cancel(id: CancelID.notification),
+      .cancel(id: CancelID.health), .cancel(id: CancelID.home),
       .cancel(id: CancelID.systemSession), .cancel(id: CancelID.switchTimeout), .cancel(id: CancelID.diagnosis)
     )
   }

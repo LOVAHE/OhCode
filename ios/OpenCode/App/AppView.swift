@@ -23,7 +23,6 @@ struct AppView: View {
   @State private var didCopyErrorReport = false
   @State private var serverPendingRemoval: OpenCodeServer?
   @State private var appIsActive = UIApplication.shared.applicationState == .active
-  @Shared(.experimental(.shareScreenWithAgents)) private var shareScreenWithAgents
   @FocusState private var focusedCredentialField: CredentialField?
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.scenePhase) private var scenePhase
@@ -96,7 +95,7 @@ struct AppView: View {
           }
         }
       }
-      // Its password and headers, out of problem reports and voice screenshots.
+      // Its password and headers, out of problem reports.
       .hidesFromScreenshots()
     }
     // The onboarding draws its own scanner, pairing prompt and pairing errors;
@@ -112,7 +111,6 @@ struct AppView: View {
       .hidesFromScreenshots()
     }
     .errorAlert("Couldn’t Add Shared Items", message: $store.shareError)
-    .errorAlert("Couldn’t Open Session", message: $store.notificationError)
     .errorAlert("Couldn’t Open Session", message: $store.systemActionError)
     .errorAlert(
       "Couldn’t Pair with Server",
@@ -184,24 +182,11 @@ struct AppView: View {
     .onChange(of: scenePhase != .background, initial: true) { _, isInForeground in
       store.send(.foregroundChanged(isInForeground))
     }
-    .onChange(of: clientTools, initial: true) { _, tools in
-      store.send(.clientTools(.toolsChanged(tools)))
-    }
     .onChange(of: store.errorMessage) { didCopyErrorReport = false }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in appIsActive = true }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in appIsActive = false }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in appIsActive = false }
     .environment(\.appIsActive, appIsActive)
-  }
-
-  /// The phone's client tools: links and audio always, the screen while
-  /// its experiment is on.
-  private var clientTools: Set<ClientTool> {
-    var tools: Set<ClientTool> = [.voiceOpenURL, .voicePlayAudio, .voiceAudioControl]
-#if !APP_STORE
-    if ExperimentalFeature.shareScreenWithAgents.isActive(shareScreenWithAgents) { tools.insert(.voiceRequestScreen) }
-#endif
-    return tools
   }
 
   @ViewBuilder

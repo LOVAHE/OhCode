@@ -40,8 +40,8 @@ extension SessionFeature.State {
   /// composer whole: its words only (an image or file couldn't come back).
   var editableLastMessage: (id: String, text: String)? {
     guard let index = items.lastIndex(where: Self.isUserItem) else { return nil }
-    // An agent's message (a call's delegation, another session's) isn't the reader's to edit.
-    guard case let .userText(id, text, source, _) = items[index], source == nil, VoiceHandoff.parse(text) == nil,
+    // An agent's message (another session's) isn't the reader's to edit.
+    guard case let .userText(id, text, source, _) = items[index], source == nil,
           !optimisticPromptIDs.contains(id) else { return nil }
     let attached = items.contains { item in
       switch item {
@@ -85,7 +85,7 @@ extension SessionFeature.State {
         return nil
       }
     }
-    guard matched, source == nil, VoiceHandoff.parse(text) == nil else { return nil }
+    guard matched, source == nil else { return nil }
     @Dependency(\.mediaReferenceClient) var mediaReferences
     var attachments: [OpenCodeOutgoingAttachment] = []
     for image in images {

@@ -63,7 +63,7 @@ nonisolated extension OpenCodeClient {
     guard let request = transcribeRequest(target, audio: audio, mime: mime, language: language) else {
       throw OpenCodeClientError(message: "Enter a valid HTTP or HTTPS server URL.")
     }
-    let observation = NetworkObservation(request: request, diagnosticPath: transcribePath)
+    let observation = NetworkObservation(request: request, diagnosticPath: transcribePath, uploadBytes: audio.count)
     defer { observation.end() }
     let sentAt = ContinuousClock.now
     let body: Data

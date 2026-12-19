@@ -20,12 +20,6 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>APNSEnvironment</key>
-	<string>$(APNS_ENVIRONMENT)</string>
-	<key>NotifyRelayURL</key>
-	<string>$(NOTIFY_RELAY_URL)</string>
-	<key>BellhopReportKey</key>
-	<string>$(BELLHOP_REPORT_KEY)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
@@ -101,13 +95,13 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Share where you are with a session when you choose Location from the + menu.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictate messages on device, and talk with OpenCode in voice calls. Call audio goes to the voice provider your calls use, such as OpenAI or Google.</string>
+	<string>Dictate messages to OpenCode.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to the OpenCode server running on a computer on your network.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Transcribe your dictation on device. Dictation audio never leaves your phone.</string>
+	<string>Transcribe your dictation on device when server transcription is unavailable or on-device mode is selected.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

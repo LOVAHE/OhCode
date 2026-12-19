@@ -60,15 +60,15 @@ nonisolated struct SessionEntity: AppEntity, IndexedEntity {
   }
 
   /// Where choosing this takes you.
-  func action(startsCall: Bool = false, origin: SystemAction.Origin = .other) -> SystemAction? {
+  func action() -> SystemAction? {
     switch id {
     case Self.lastViewedID:
-      return SystemAction(destination: .lastViewed, startsCall: startsCall, origin: origin)
+      return SystemAction(destination: .lastViewed)
     case Self.newSessionID:
-      return SystemAction(destination: .draft(projectID: nil), startsCall: startsCall, origin: origin)
+      return SystemAction(destination: .draft(projectID: nil))
     default:
       guard let scoped = ScopedID(id) else { return nil }
-      return SystemAction(serverKey: scoped.serverKey, destination: .session(scoped.id), startsCall: startsCall, origin: origin)
+      return SystemAction(serverKey: scoped.serverKey, destination: .session(scoped.id))
     }
   }
 }

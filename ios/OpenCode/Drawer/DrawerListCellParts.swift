@@ -481,10 +481,11 @@ struct ProjectIconTile: View {
   var style: DrawerProjectTileStyle = DrawerProjectTileStyle()
 
   @Environment(\.projectIconClient) private var iconClient
+  @Environment(\.projectColors) private var projectColors
 
   var body: some View {
     ProjectIconTileRepresentable(
-      project: project,
+      project: project.colored(projectColors.choice(project: project.id, server: server.persistenceID)),
       server: server,
       side: side,
       muted: muted,

@@ -4,7 +4,6 @@ import Synchronization
 
 /// Reducers' window onto `DiagnosticsRecorder.shared`. Tests get a no-op.
 nonisolated struct DiagnosticsClient: Sendable {
-  var voice: @Sendable (_ name: String, _ sessionID: String?, _ detail: String?, _ excerpt: String?) -> Void
   /// The current run's retained window, oldest first.
   var timeline: @Sendable () -> [DiagnosticsEvent]
   /// Recent `AppLog` lines from the unified log, oldest first.
@@ -12,8 +11,6 @@ nonisolated struct DiagnosticsClient: Sendable {
   /// True once per launch when the previous run ended unexpectedly in the foreground.
   var takeUnexpectedEnd: @Sendable () -> Bool
   var previousRunEvents: @Sendable () -> [DiagnosticsEvent]
-  /// Whether Settings allows Live Activities and what the call's last did.
-  var liveActivities: @Sendable () -> String?
   /// Jumps caught live by `MotionWatch`, with 2 s of surrounding frames.
   var motionJumps: @Sendable () -> [MotionWatchEvent] = { [] }
   /// On-device MetricKit diagnostic and daily metric payloads.
@@ -36,9 +33,6 @@ private nonisolated let unexpectedEndTaken = Mutex(false)
 
 nonisolated extension DiagnosticsClient: DependencyKey {
   static let liveValue = Self(
-    voice: { name, sessionID, detail, excerpt in
-      DiagnosticsRecorder.shared.recordVoice(name, sessionID: sessionID, detail: detail, excerpt: excerpt)
-    },
     timeline: { DiagnosticsRecorder.shared.snapshot() },
     appLog: { AppLog.recentLines(since: Date.now.addingTimeInterval(-DiagnosticsRecorder.defaultRetentionSeconds)) },
     takeUnexpectedEnd: {
@@ -49,7 +43,6 @@ nonisolated extension DiagnosticsClient: DependencyKey {
       }
     },
     previousRunEvents: { DiagnosticsRecorder.shared.previousRunEvents() },
-    liveActivities: { LiveActivityStatus.current.withLock(\.summary) },
     motionJumps: { MotionWatch.shared.snapshot() },
     metricKitPayloads: { MetricKitClient.liveValue.payloads() },
     isEnabled: { DiagnosticsRecorder.shared.isEnabled },
@@ -71,13 +64,6 @@ nonisolated extension DiagnosticsClient: DependencyKey {
       TuningOverlay.shared.accessChanged()
 #endif
       MotionWatch.shared.accessChanged()
-      if on {
-        @Dependency(\.voiceCallLog) var voiceCallLog
-        let saved = voiceCallLog.list()
-        Task.detached(priority: .utility) {
-          for log in saved { await DeveloperMode.upload(log) }
-        }
-      }
     },
     isTouchProbeActive: { TouchProbe.isActive },
     setTouchProbeEnabled: { TouchProbe.setEnabled($0) },
@@ -90,11 +76,9 @@ nonisolated extension DiagnosticsClient: DependencyKey {
   )
 
   static let testValue = Self(
-    voice: { _, _, _, _ in },
     timeline: { [] },
     takeUnexpectedEnd: { false },
     previousRunEvents: { [] },
-    liveActivities: { nil },
     motionJumps: { [] }
   )
 }

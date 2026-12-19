@@ -4,8 +4,10 @@ import Sharing
 
 /// Ask OpenCode's work, done in the background without the app's store: it
 /// resolves the target from the published `SessionDirectory` and the saved
-/// server's credentials, then sends like a voice delegation does.
+/// server's credentials, then sends.
 nonisolated enum SystemPromptSender {
+  static let budget: Duration = .seconds(30)
+
   struct Sent: Equatable, Sendable {
     var sessionTitle: String
     var delivery: OpenCodeDelivery
@@ -56,8 +58,8 @@ nonisolated enum SystemPromptSender {
     if session == nil, project == nil { throw Failure.noProject }
     let title = project?.name ?? session?.title ?? ""
     do throws(OpenCodeClientError) {
-      // Creating and sending share one budget, like a voice tool's steps.
-      try await RetryBudget(VoiceDelegatorWorkspace.Latency.standard.total).scope { () throws(OpenCodeClientError) in
+      // Creating and sending share one budget.
+      try await RetryBudget(budget).scope { () throws(OpenCodeClientError) in
         var sessionID = session?.id ?? ""
         if let project {
           sessionID = try await client.createSession(server, project.directory, ServerID.newSessionID()).id

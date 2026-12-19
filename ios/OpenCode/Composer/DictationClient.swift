@@ -40,9 +40,6 @@ nonisolated struct DictationClient: Sendable {
   /// applies to it (`DictationHoldRelease`), and a recording still running
   /// or finalizing isn't held after it. Returns once that's done.
   var releaseHold: @Sendable (_ reason: DictationHoldRelease) async -> Void = { _ in }
-  /// Whether dictation is recording, finalizing, or holding the audio
-  /// session: a call then starts only once `releaseHold(.call)` returns.
-  var holdsAudio: @Sendable () -> Bool = { false }
   var keyboardLanguage: @MainActor @Sendable () -> String? = { nil }
   var routesToServer: @Sendable (_ serverID: String) -> Bool = { _ in false }
   var notice: @Sendable (_ press: Int) -> String? = { _ in nil }
@@ -148,7 +145,6 @@ nonisolated extension DictationClient: DependencyKey {
       cancel: { await live.cancel($0) },
       ends: { live.ends($0, $1) },
       releaseHold: { await audio.endHoldAndWait($0) },
-      holdsAudio: { audio.isInUse },
       keyboardLanguage: { DictationKeyboard.pressLanguage() },
       routesToServer: { DictationRoute.current(serverID: $0) == .server },
       notice: { live.notice($0) },
@@ -724,9 +720,6 @@ struct DictationFeature {
     /// A recording let go to send whose last words are still finalizing
     /// while a newer press records. It carries its own draft.
     var sending: Sending?
-    /// When the last recording ended (sent, stopped, cancelled or yielded),
-    /// for Raise to Talk's grace after it.
-    var endedAt: Date?
     /// Recording a message by voice, Telegram style: the mic was held (and
     /// maybe locked), words collect here instead of in the draft, and they
     /// are sent when recording ends. Nil for VoiceOver's tap-to-dictate,
@@ -764,22 +757,6 @@ struct DictationFeature {
 
     /// Recording, or finalizing its last words.
     var hasLive: Bool { isDictating || isFinishing }
-
-    /// How long after a recording ends Raise to Talk stays quiet: lifting
-    /// the phone to read what was just dictated, or bringing it down from the
-    /// face after talking into it, often covers the proximity sensor. 3 s
-    /// outlasts that, and is far shorter than anyone waits before raising
-    /// the phone on purpose to start a call.
-    nonisolated static let raiseToTalkGrace: TimeInterval = 3
-
-    /// Raise to Talk never starts a call while the mic records or finalizes
-    /// a message (held, locked, or tapped dictation, or an earlier one still
-    /// finalizing to send), nor within `raiseToTalkGrace` after one ends.
-    func blocksRaise(at now: () -> Date) -> Bool {
-      if hasLive || sending != nil { return true }
-      guard let ended = endedAt else { return false }
-      return now().timeIntervalSince(ended) < Self.raiseToTalkGrace
-    }
 
     static func base(after typed: String) -> String {
       typed.isEmpty || typed.hasSuffix(" ") || typed.hasSuffix("\n") ? typed : typed + " "
@@ -994,14 +971,12 @@ struct DictationFeature {
   /// unconditionally: a no-op unless dictation is active.
   static func stop(
     _ state: inout State,
-    endedAt: Date?,
     dictation: DictationClient
   ) -> Effect<Action> {
     let phase = state.phase
     state.phase = .idle
     state.hold = nil
     guard phase != .idle else { return .none }
-    if let endedAt { state.endedAt = endedAt }
     let press = state.press
     return .merge(
       .cancel(id: CancelID.recording(state.recording)),

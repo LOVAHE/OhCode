@@ -9,7 +9,6 @@ nonisolated enum DrawerListSection: Hashable, Sendable {
 
 nonisolated enum DrawerListItem: Hashable, Sendable {
   case catchUp
-  case whatsNew
   case deletionError
   case header(DrawerSectionHeaderKind)
   case session(String)
@@ -74,11 +73,19 @@ struct DrawerListRow: Equatable {
   var increasedContrast: Bool
   var style: DrawerListStyle
   var groupedTitle: String? = nil
+  var snippet: SessionContentSnippet? = nil
+  var matchCount = 0
+  var deletedOnServer = false
 
   var title: String { groupedTitle ?? session.title }
 
   var accessibilityValue: String {
     var parts: [String] = []
+    if deletedOnServer { parts.append("Deleted on server") }
+    if let snippet {
+      parts.append(snippet.text)
+      if matchCount > 1 { parts.append("\(matchCount) matches") }
+    }
     if isPinnedSection { parts.append("Pinned") }
     if muted { parts.append("Muted") }
     if hidden { parts.append("Hidden") }
@@ -100,7 +107,9 @@ struct DrawerProjectHeader: Equatable {
   var collapsed = false
   var hiddenCount = 0
 
-  var tint: UIColor? {
+  var tint: UIColor? { Self.tint(for: colorKey) }
+
+  static func tint(for colorKey: String?) -> UIColor? {
     switch colorKey?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
     case "orange": .systemOrange
     case "yellow": .systemYellow
@@ -183,7 +192,6 @@ struct DrawerListStyle: Equatable {
   var headerCase = DrawerTunables.headerCase.value
   var headerTracking = DrawerTunables.headerTracking.value
   var shortcutsTop = DrawerTunables.shortcutsTop.value
-  var shortcutsGap = DrawerTunables.shortcutsGap.value
   var shortcutsBelow = DrawerTunables.shortcutsBelow.value
 }
 
@@ -194,9 +202,7 @@ struct DrawerListShortcuts: Equatable {
   /// The finish's identity (`CatchUpFeature.State.finishes`), played once.
   var catchUpFinish: Int?
   var canMarkAllRead = false
-  var showsWhatsNew = false
   var catchUpMounted = false
-  var whatsNewMounted = false
 
   var catchUpFinished: Bool { catchUpFinish != nil }
   var showsCatchUp: Bool { catchUpCount > 0 || catchUpFinished }
@@ -258,7 +264,6 @@ struct DrawerListActions {
   var select: (String) -> Void
   var menu: (OpenCodeSession, Bool) -> UIMenu
   var openCatchUp: () -> Void
-  var openWhatsNew: () -> Void
   /// A tap in the footer band that `DrawerListCollectionView` turned away and
   /// that reached the list's container view instead of the SwiftUI buttons:
   /// `x` from the leading edge (flipped in RTL), `y` up from the list's bottom.
@@ -270,7 +275,6 @@ struct DrawerListActions {
 /// band reaches `DrawerListController.view` rather than the SwiftUI buttons.
 enum DrawerFooterHitTarget: Equatable {
   case newSession
-  case call
   case settings
 
   static func target(
@@ -280,8 +284,7 @@ enum DrawerFooterHitTarget: Equatable {
     rowBottom: CGFloat,
     controlsHeight: CGFloat,
     newSessionWidth: CGFloat,
-    trailingSlotWidth: CGFloat,
-    showsCall: Bool
+    trailingSlotWidth: CGFloat
   ) -> DrawerFooterHitTarget? {
     guard point.y >= rowBottom, point.y <= rowBottom + controlsHeight else { return nil }
     if newSessionWidth > 0, point.x >= rowEdge, point.x <= rowEdge + newSessionWidth {
@@ -291,12 +294,6 @@ enum DrawerFooterHitTarget: Equatable {
     let settingsMinX = settingsMaxX - trailingSlotWidth
     if point.x >= settingsMinX, point.x <= settingsMaxX {
       return .settings
-    }
-    if showsCall {
-      let callMinX = settingsMinX - trailingSlotWidth
-      if point.x >= callMinX, point.x < settingsMinX {
-        return .call
-      }
     }
     return nil
   }
@@ -311,8 +308,8 @@ extension DrawerListModel {
     inputs: DrawerListInputs,
     liftedID: String?,
     catchUpMounted: Bool,
-    whatsNewMounted: Bool,
-    collapsedProjects: Set<String> = []
+    collapsedProjects: Set<String> = [],
+    projectColors: [String: String] = [:]
   ) -> DrawerListModel {
     var model = DrawerListModel()
     let style = inputs.style
@@ -320,7 +317,7 @@ extension DrawerListModel {
     model.reducedMotion = inputs.reducedMotion
     model.search = state.search
     model.serverID = state.server.persistenceID
-    model.deletionError = state.deletionError ?? state.inboxSidebarStatus.archiveError
+    model.deletionError = state.deletionError ?? state.archiveStatus.archiveError
     if let swap = inputs.serverSwap {
       model.serverID = swap.id
       if swap.isConnecting {
@@ -332,49 +329,50 @@ extension DrawerListModel {
       model.serverNote = state.serverSwitchNote
     }
     let status = state.statusSnapshot()
-    let archiving = state.inboxSidebarStatus.archivedIDs
+    let archiving = state.archiveStatus.archivedIDs
     let catchUpSessions = state.sessions.filter { !archiving.contains($0.id) && status.needsCatchUp($0) }
     let catchUpCount = catchUpSessions.count
-    let showsWhatsNew = state.whatsNew.showsButton
     var shortcuts = DrawerListShortcuts()
     shortcuts.catchUpCount = catchUpCount
     if state.catchUpState.justFinished, catchUpCount == 0 {
       shortcuts.catchUpFinish = state.catchUpState.finishes
     }
     shortcuts.canMarkAllRead = catchUpSessions.contains { status.indicator(for: $0) == .unread }
-    shortcuts.showsWhatsNew = showsWhatsNew
     if state.search.isEmpty {
       shortcuts.catchUpMounted = catchUpMounted
-      shortcuts.whatsNewMounted = whatsNewMounted
     }
     model.shortcuts = shortcuts
-    let showsShortcuts = shortcuts.catchUpMounted || shortcuts.whatsNewMounted
+    let showsShortcuts = shortcuts.catchUpMounted
 
     var top: [DrawerListItem] = []
     if model.serverNote != nil, state.search.isEmpty { top.append(.serverNote) }
     if shortcuts.catchUpMounted { top.append(.catchUp) }
-    if shortcuts.whatsNewMounted { top.append(.whatsNew) }
     if model.deletionError != nil { top.append(.deletionError) }
 
     // Once per build, not per row: the sessions, the projects by ID and
     // folder, and today.
-    let (pinned, recents) = state.drawerSessions
-    let projects = OpenCodeProject.Lookup(state.projects)
+    let results = state.drawerResults
+    let (pinned, recents) = (results.pinned, results.recents)
+    let projects = OpenCodeProject.Lookup(state.projects, colors: projectColors)
     let day = DrawerTimestamp.Day(now: .now)
     let hiddenIDs = state.hiddenSessionIDs
+    let listedIDs: Set<String> = results.contentHits.isEmpty ? [] : Set(state.sessions.map(\.id))
     func row(_ session: OpenCodeSession, pinned: Bool, groupedTitle: String? = nil) -> DrawerListRow {
       // Every row has a project: a session in the home folder or at the
       // server's root gets one derived from its directory, so its tile is
       // stable from the first frame.
       let project = projects.resolved(for: session)
+      let hit = results.contentHits[session.id]
+      let deleted = hit?.deletedOnServer ?? false
+      let unlisted = hit != nil && !listedIDs.contains(session.id)
       return DrawerListRow(
         session: session,
         isPinnedSection: pinned,
         selected: inputs.selectedSessionID == session.id,
-        indicator: status.indicator(for: session),
-        muted: status.isMuted(session.id),
+        indicator: unlisted ? .none : status.indicator(for: session),
+        muted: !unlisted && status.isMuted(session.id),
         hidden: !hiddenIDs.isEmpty && hiddenIDs.contains(session.id),
-        unread: status.isUnread(session),
+        unread: !unlisted && status.isUnread(session),
         isLifted: liftedID == session.id,
         time: day.text(for: session.updatedAt),
         project: project,
@@ -382,7 +380,10 @@ extension DrawerListModel {
         reducedMotion: inputs.reducedMotion,
         increasedContrast: inputs.increasedContrast,
         style: style,
-        groupedTitle: groupedTitle
+        groupedTitle: groupedTitle,
+        snippet: hit?.snippet,
+        matchCount: hit?.matchCount ?? 0,
+        deletedOnServer: deleted
       )
     }
 
@@ -529,16 +530,14 @@ extension DrawerListModel {
   }
 
   /// The inputs `DrawerShortcutMotion.sync` takes, derived from the built model.
-  func shortcutInputs(isSettingsShown: Bool, isDrawerVisible: Bool) -> DrawerShortcutInputs {
+  func shortcutInputs(isDrawerVisible: Bool) -> DrawerShortcutInputs {
     DrawerShortcutInputs(
       showsCatchUp: shortcuts.showsCatchUp,
       catchUpCount: shortcuts.catchUpCount,
       catchUpFinish: shortcuts.catchUpFinish,
       canMarkAllRead: shortcuts.canMarkAllRead,
-      showsWhatsNew: shortcuts.showsWhatsNew,
       searchIsEmpty: search.isEmpty,
       serverID: serverID,
-      isSettingsShown: isSettingsShown,
       isDrawerVisible: isDrawerVisible,
       reducedMotion: reducedMotion
     )

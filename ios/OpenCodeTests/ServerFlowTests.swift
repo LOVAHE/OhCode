@@ -318,19 +318,19 @@ struct ServerFlowTests {
       style: DrawerListStyle()
     )
     inputs.serverSwap = ServerSwapTarget(current: laptop, switchingTo: studio, servers: [laptop, studio])
-    let connecting = DrawerListModel.build(state: home, inputs: inputs, liftedID: nil, catchUpMounted: false, whatsNewMounted: false)
+    let connecting = DrawerListModel.build(state: home, inputs: inputs, liftedID: nil, catchUpMounted: false)
     #expect(connecting.serverID == studio.persistenceID, "the drawer shows the server picked from the start")
     #expect(connecting.sections[.recents] == [.header(.recents)] + (0..<DrawerListModel.ghostCount).map(DrawerListItem.ghost))
 
     home.switchingTo = nil
     inputs.serverSwap = ServerSwapTarget(current: laptop, switchingTo: nil, servers: [laptop, studio])
-    let back = DrawerListModel.build(state: home, inputs: inputs, liftedID: nil, catchUpMounted: false, whatsNewMounted: false)
+    let back = DrawerListModel.build(state: home, inputs: inputs, liftedID: nil, catchUpMounted: false)
     #expect(back.serverID == laptop.persistenceID)
     #expect(back.sections[.top]?.first == .serverNote)
 
     // Off, the list is today's.
     inputs.serverSwap = nil
-    let off = DrawerListModel.build(state: home, inputs: inputs, liftedID: nil, catchUpMounted: false, whatsNewMounted: false)
+    let off = DrawerListModel.build(state: home, inputs: inputs, liftedID: nil, catchUpMounted: false)
     #expect(off.sections[.top]?.contains(.serverNote) != true)
   }
 }

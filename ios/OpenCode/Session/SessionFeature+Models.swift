@@ -38,11 +38,7 @@ extension SessionFeature {
       return reloadModels(&state)
 
     case .catalogChanged(.agents):
-      // Only a list already shown is stale; one never listed is asked for
-      // when the chip opens.
-      guard state.agentSelection.listedDirectory != nil else { return .none }
-      state.agentSelection.listedDirectory = nil
-      return .send(.agentsRequested)
+      return .none
 
     case let .modelsResponse(.success(catalog)):
       let serverID = state.server.persistenceID
@@ -177,7 +173,7 @@ extension SessionFeature {
       return pickProject(project, byHand: true, &state)
 
     case let .starterPromptTapped(text):
-      // Typed in, not sent: the person sends it, as with What’s New’s Try It.
+      // Typed in, not sent: the person sends it.
       guard state.canChooseProject, state.starterPrompts.contains(text), !state.hasPromptContent else { return .none }
       haptics.play(.tap)
       state.setTyped(text)
@@ -218,9 +214,6 @@ extension SessionFeature {
       forgetSharedSend(&state)
       // The sheet acts on one session: its in-flight work must not land on
       // the next one. The server still finishes it and announces the result.
-      // A call that already ended doesn't follow the screen to another session.
-      let endedCall: Effect<Action> = state.voice?.phase.isTerminal == true ? .cancel(id: CancelID.voiceExit) : .none
-      if state.voice?.phase.isTerminal == true { state.voice = nil }
       state.sessionSheet = nil
       state.session = selected
       if state.readsOnView, let idle = selected.idleMilliseconds {
@@ -242,6 +235,7 @@ extension SessionFeature {
       state.supersedeRunWork()
       state.autocomplete = ComposerAutocompleteState()
       state.setSessionComposer(state.familyDrafts[selected.id] ?? .init())
+      state.holdsSharedItems = false
       // Answering, the bar and its recording stay as they are.
       if let carried, !state.isAnsweringRequest { state.adoptDictation(carried) }
       state.queuedInputs = []
@@ -306,7 +300,6 @@ extension SessionFeature {
         .cancel(id: CancelID.revert),
         .cancel(id: CancelID.windowReset),
         .cancel(id: SessionSheetFeature.CancelID.autoRenameFailure),
-        endedCall,
         closesPage,
         abandon,
         .send(.refreshRequested(.open)),
@@ -325,6 +318,7 @@ extension SessionFeature {
 
     case let .shellsResponse(sessionID, .success(listed)):
       guard state.session?.id == sessionID else { return .none }
+      state.owedReads.settle(.shells)
       let listed = listed.filter { $0.sessionID == sessionID && !state.endedShellIDs.contains($0.id) }
       let listedIDs = Set(listed.map(\.id))
       // A shell can start while the list is in flight; keep live arrivals.
@@ -350,6 +344,7 @@ extension SessionFeature {
 
     case let .jobsResponse(sessionID, .success(listed)):
       guard state.session?.id == sessionID else { return .none }
+      state.owedReads.settle(.jobs)
       var jobs = Dictionary(listed.filter(\.isRunning).map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
       // Updates that raced the read are newer than what it listed.
       for (id, change) in state.jobChangesDuringRefresh { jobs[id] = change }
@@ -422,9 +417,6 @@ extension SessionFeature {
     case .reportProblemTapped:
       return .send(.delegate(.reportProblem))
 
-    case .sendFeedbackTapped:
-      return .send(.delegate(.sendFeedback))
-
     case let .sessionMenu(action):
       guard state.ensureSessionSheet() else { return .none }
       return .send(.sessionSheet(action))
@@ -451,12 +443,6 @@ extension SessionFeature {
         return .send(.delegate(.toggleMute(sessionID)))
       case .toggleOpenAtLaunch:
         return .send(.delegate(.toggleOpenAtLaunch(sessionID)))
-      case let .alwaysNotifyChanged(isOn):
-        if let index = state.familySessions.firstIndex(where: { $0.id == sessionID }) {
-          state.familySessions[index].alwaysNotify = isOn
-        }
-        if state.session?.id == sessionID { state.session?.alwaysNotify = isOn }
-        return .none
       case .archiveSession:
         return .send(.delegate(.archiveSession(sessionID)))
       case .deleteSession:
@@ -466,9 +452,6 @@ extension SessionFeature {
 
     case .sessionSheet, .delegate:
       return .none
-
-    case .agentsRequested, .agentsResponse, .agentPicked, .agentApplied:
-      return reduceAgents(&state, action)
 
     default:
       passes = true
@@ -486,15 +469,9 @@ extension SessionFeature {
     }
     let changes = state.draftProject.map { $0.id != project.id && $0.directory != project.directory } ?? true
     if byHand, changes { haptics.play(.selection) }
-    let movesFolder = state.draftProject?.directory != project.directory
     state.draftProject = project
     state.activePicker = nil
-    state.voice?.moveDraft(to: project.directory)
-    // Each folder has its own agents: the last folder's list isn't this one's,
-    // so it's dropped and asked for again from the new folder.
-    guard movesFolder, experimentalFeatures(.agentSelection) else { return .none }
-    if !state.primaryAgents.isEmpty { state.primaryAgents = [] }
-    return .send(.agentsRequested)
+    return .none
   }
 
   /// Family switching retains only a small working set. Eight sessions covers

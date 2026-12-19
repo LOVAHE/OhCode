@@ -19,61 +19,14 @@ struct WireRequestTests {
     #expect(model.model(on: "2.5.1").inputs.contains("audio"))
   }
 
-  @Test func previewEnrollmentExchangesOnlyPublicKeysOnTheSavedHTTPSOrigin() async throws {
-    let fixture = WireFixture { _ in .json(status: 200, body: #"{"output":{"publicKey":"server-public"}}"#) }
-    defer { fixture.close() }
-    let url = try #require(URL(string: "https://relay.example/v2/notify/sealed"))
-    var server = fixture.server
-    server.alternateURLs = [server.url]
-    server.url = "http://local.example"
-    let key = try await OpenCodeClient.pairNotificationPreview(server: server, callbackURL: url, ref: "ref", publicKey: "phone-public")
-    #expect(key == "server-public")
-    let request = try #require(fixture.requests.first)
-    #expect(request.route == "POST /api/rpc/mobile-notifications/pair")
-    #expect(try request.json() == ["input": ["ref": "ref", "publicKey": "phone-public", "callbackURL": url.absoluteString]] as NSDictionary)
-    server.alternateURLs = []
-    await #expect(throws: OpenCodeClientError.self) {
-      try await OpenCodeClient.pairNotificationPreview(server: server, callbackURL: url, ref: "ref", publicKey: "phone-public")
-    }
-    #expect(fixture.requests.count == 1)
-  }
-
-  @Test func restoringACallbackWithoutItsDeviceKeyMintsANewCapability() {
-    let relay = URL(string: "https://relay.example")!, now = Date(timeIntervalSince1970: 100)
-    let cached = SessionNotifications.Callback(url: relay.appending(path: "v2/notify/test"), expiresAt: now.addingTimeInterval(30 * 86400), token: "device", environment: "development", phonePublicKey: "old")
-    func reuse(_ publicKey: String?) -> Bool {
-      cached.isReusable(token: "device", environment: "development", publicKey: publicKey, relay: relay, now: now)
-    }
-    #expect(reuse("old"))
-    #expect(!reuse("new"))
-    #expect(reuse(nil), "A temporarily locked keychain is not a new device identity")
-  }
-
-  @Test func oldOrForeignNotificationCapabilitiesNeverReachAPrompt() {
-    let relay = URL(string: "https://relay.example")!
-    #expect(SessionNotifications.isEncryptedCallback(relay.appending(path: "v2/notify/a_B-3"), relay: relay))
-    for address in ["https://relay.example/v1/notify/abc", "http://relay.example/v2/notify/abc",
-                    "https://relay.example:444/v2/notify/abc", "https://other.example/v2/notify/abc",
-                    "https://user@relay.example/v2/notify/abc", "https://relay.example/v2/notify/a%2Fb",
-                    "https://relay.example/v2/notify/abc?extra=1", "https://relay.example/v2/notify/abc#extra"] {
-      #expect(!SessionNotifications.isEncryptedCallback(URL(string: address)!, relay: relay))
-    }
-  }
-
-  @Test func phoneSendCarriesItsNotificationCallback() async throws {
+  @Test func aPlainSendCarriesNoMetadata() async throws {
     let fixture = WireFixture { _ in .json(status: 200, body: "{}") }
     defer { fixture.close() }
-    let callback = URL(string: "https://relay.example/v2/notify/sealed")!
 
-    try await PromptNotification.$callbackURL.withValue(callback) {
-      try await OpenCodeClient.liveValue.sendPrompt(fixture.server, "ses_1", "hello", [], [], "msg_1", .steer)
-    }
+    try await OpenCodeClient.liveValue.sendPrompt(fixture.server, "ses_1", "hello", [], [], "msg_1", .steer)
 
     let request = try #require(fixture.requests.first)
-    #expect(try request.json() == [
-      "id": "msg_1", "text": "hello", "delivery": "steer",
-      "metadata": ["notification": ["callbackURL": callback.absoluteString]],
-    ] as NSDictionary)
+    #expect(try request.json() == ["id": "msg_1", "text": "hello", "delivery": "steer"] as NSDictionary)
   }
 
   @Test func aSendToAFolderThatIsGoneSaysSo() async throws {
@@ -104,24 +57,6 @@ struct WireRequestTests {
     #expect(fixture.requests.count == 1)
     #expect(request.route == "POST /api/session/ses_1/move")
     #expect(try request.json() == ["directory": "/work/repo"] as NSDictionary)
-  }
-
-  @Test(arguments: [
-    (#"{"data":[{"id":"opencode.plan","state":{"status":"active"}},{"source":{"type":"x"}},{"id":"opencode-notify-callback","state":{"status":"active"}}]}"#, OpenCodeNotifyPluginStatus.active),
-    (#"{"data":[{"id":"opencode-notify-callback","state":{"status":"failed"}}]}"#, .inactive),
-    (#"{"data":[{"id":"opencode.plan","state":{"status":"active"}}]}"#, .missing),
-  ])
-  func notifyPluginStatusReadsThePluginList(body: String, expected: OpenCodeNotifyPluginStatus) async throws {
-    let fixture = WireFixture { _ in .json(status: 200, body: body) }
-    defer { fixture.close() }
-
-    let status = try await OpenCodeClient.liveValue.notifyPluginStatus(fixture.server)
-
-    #expect(status == expected)
-    let request = try #require(fixture.requests.first)
-    #expect(request.method == "GET")
-    #expect(request.path == "/api/plugin")
-    #expect(request.query == nil, "A location-scoped read would boot that location's services")
   }
 
   /// Stop asks the server to resume steering messages, as the web app and
@@ -269,44 +204,6 @@ struct WireRequestTests {
     #expect(remote?.value(forHTTPHeaderField: "Authorization") == nil)
   }
 
-  @Test func assistantReplyStopsAtNextUserMessageSoSteersDoNotDuplicateFinalAnswer() async throws {
-    let voice1 = VoiceHandoff.format(instruction: "First voice request", transcriptDelta: [])
-    let voice2 = VoiceHandoff.format(instruction: "Second voice request", transcriptDelta: [])
-    let voice3 = VoiceHandoff.format(instruction: "Third voice request", transcriptDelta: [])
-    struct Message: Encodable {
-      struct Part: Encodable {
-        var type: String
-        var text: String?
-      }
-      var id: String
-      var type: String
-      var time = ["created": 1]
-      var content: [Part]
-    }
-    struct Payload: Encodable { var data: [Message] }
-    let payload = Payload(data: [
-      Message(id: "msg_a4", type: "assistant", content: [.init(type: "text", text: "Final answer after typed steer.")]),
-      Message(id: "msg_typed", type: "user", content: [.init(type: "text", text: "Typed composer steer mid-run")]),
-      Message(id: "msg_a3", type: "assistant", content: [.init(type: "text", text: nil)]),
-      Message(id: "msg_3", type: "user", content: [.init(type: "text", text: voice3)]),
-      Message(id: "msg_a2", type: "assistant", content: [.init(type: "text", text: "Interim answer for second request.")]),
-      Message(id: "msg_2", type: "user", content: [.init(type: "text", text: voice2)]),
-      Message(id: "msg_a1", type: "assistant", content: [.init(type: "text", text: nil)]),
-      Message(id: "msg_1", type: "user", content: [.init(type: "text", text: voice1)]),
-    ])
-    let body = String(data: try JSONEncoder().encode(payload), encoding: .utf8)!
-    let fixture = WireFixture { _ in .json(status: 200, body: body) }
-    defer { fixture.close() }
-
-    let first = try await OpenCodeClient.liveValue.assistantReply(fixture.server, "ses_1", "msg_1")
-    let second = try await OpenCodeClient.liveValue.assistantReply(fixture.server, "ses_1", "msg_2")
-    let third = try await OpenCodeClient.liveValue.assistantReply(fixture.server, "ses_1", "msg_3")
-
-    #expect(first == nil, "msg_1 had no text before the next voice delegation msg_2; must not steal msg_2's reply")
-    #expect(second == "Interim answer for second request.")
-    #expect(third == "Final answer after typed steer.", "A typed composer steer mid-run must still return the final assistant reply for msg_3")
-  }
-
   @Test func waitForIdleRewaitsWhenWaitTimesOutWhileSessionRemainsActive() async throws {
     let waitAttempts = LockIsolated(0)
     let fixture = WireFixture { request in
@@ -409,8 +306,6 @@ struct WireRequestTests {
       $0.continuousClock = ImmediateClock()
     } operation: {
       try await OpenCodeClient.liveValue.waitForIdle(fixture.server, "ses_1")
-      let reply = try await OpenCodeClient.liveValue.assistantReply(fixture.server, "ses_1", "msg_1")
-      #expect(reply == "Finished during the network blip.")
     }
     #expect(waitAttempts.value == 1)
     #expect(activeChecks.value == 1)

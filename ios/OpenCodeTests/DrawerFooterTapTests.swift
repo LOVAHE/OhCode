@@ -5,7 +5,7 @@ import Testing
 import UIKit
 @testable import OpenCode
 
-/// Rows scrolled beneath New Session, Call and Settings never steal their taps:
+/// Rows scrolled beneath New Session and Settings never steal their taps:
 /// `DrawerListCollectionView` turns away touches across the full footer band
 /// (`safeArea.bottom + footerReach`), both at rest and while scrolled, and
 /// `DrawerFooterHitTarget` maps any turned-away tap inside a button's frame
@@ -67,8 +67,7 @@ struct DrawerFooterTapTests {
       actions: DrawerListActions(
         select: { _ in },
         menu: { _, _ in UIMenu(children: []) },
-        openCatchUp: {},
-        openWhatsNew: {}
+        openCatchUp: {}
       )
     )
     controller.loadViewIfNeeded()
@@ -143,10 +142,10 @@ struct DrawerFooterTapTests {
     #expect(!controller.gestureRecognizer(tap, shouldRequireFailureOf: UITapGestureRecognizer(target: nil, action: nil)))
   }
 
-  /// `DrawerFooterHitTarget` resolves New Session, Call and Settings across
+  /// `DrawerFooterHitTarget` resolves New Session and Settings across
   /// their full height and returns nil in margins, gaps and outside the row.
   @Test func footerHitTargetMapsButtonsAndSwallowsGaps() {
-    func hit(_ x: CGFloat, _ y: CGFloat, showsCall: Bool = true, newSessionWidth: CGFloat = 152) -> DrawerFooterHitTarget? {
+    func hit(_ x: CGFloat, _ y: CGFloat, newSessionWidth: CGFloat = 152) -> DrawerFooterHitTarget? {
       DrawerFooterHitTarget.target(
         at: CGPoint(x: x, y: y),
         drawerWidth: 300,
@@ -154,8 +153,7 @@ struct DrawerFooterTapTests {
         rowBottom: 23,
         controlsHeight: 50,
         newSessionWidth: newSessionWidth,
-        trailingSlotWidth: 50,
-        showsCall: showsCall
+        trailingSlotWidth: 50
       )
     }
 
@@ -165,15 +163,14 @@ struct DrawerFooterTapTests {
     #expect(hit(168, 73) == .newSession)
     #expect(hit(90, 70, newSessionWidth: 0) == nil)
 
-    // Call spans x: 184..<234 when shown; empty gap when hidden.
-    #expect(hit(200, 50, showsCall: true) == .call)
-    #expect(hit(200, 50, showsCall: false) == nil)
+    // Left of Settings is an empty gap.
+    #expect(hit(200, 50) == nil)
 
     // Settings spans x: 234...284.
     #expect(hit(234, 50) == .settings)
     #expect(hit(284, 70) == .settings)
 
-    // Margins, gap between New Session and Call, below and above the row.
+    // Margins, the gap before Settings, below and above the row.
     #expect(hit(8, 50) == nil)
     #expect(hit(176, 50) == nil)
     #expect(hit(292, 50) == nil)

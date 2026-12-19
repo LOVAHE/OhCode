@@ -152,7 +152,7 @@ nonisolated extension OpenCodeClient {
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     server.authorize(&request)
 
-    let observation = NetworkObservation(request: request, diagnosticPath: mediaUploadPath)
+    let observation = NetworkObservation(request: request, diagnosticPath: mediaUploadPath, uploadBytes: data.count)
     defer { observation.end() }
     @Dependency(\.openCodeTransport) var sessions
     let body: Data

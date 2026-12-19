@@ -132,10 +132,7 @@ struct QueuedMessageRow: View {
   @ScaledMetric(relativeTo: .body) private var thumbnail: CGFloat = 40
   @ScaledMetric(relativeTo: .body) private var disc: CGFloat = 30
 
-  /// A queued voice delegation reads as its Voice message, not its prompt.
-  private var text: String {
-    VoiceHandoff.parse(input.text)?.displayText ?? input.text
-  }
+  private var text: String { input.text }
 
   /// More than two lines: a tap shows the rest.
   private var canExpand: Bool { expanded || fullTextHeight > shownTextHeight + 1 }

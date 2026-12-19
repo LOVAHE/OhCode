@@ -203,10 +203,9 @@ struct AttachmentPickerButton: View {
   }
 }
 
-/// What the menu offers. Paste is a system paste control, so it can only be
-/// tapped, never chosen by releasing a drag over it.
+/// What the menu offers.
 enum AttachmentMenuItem: Hashable, CaseIterable {
-  case camera, photos, files, location, paste
+  case camera, photos, files, location
 
   var title: String {
     switch self {
@@ -214,7 +213,6 @@ enum AttachmentMenuItem: Hashable, CaseIterable {
     case .photos: "Photos"
     case .files: "Files"
     case .location: "Location"
-    case .paste: "Paste"
     }
   }
 
@@ -224,11 +222,8 @@ enum AttachmentMenuItem: Hashable, CaseIterable {
     case .photos: "photo.on.rectangle"
     case .files: "folder"
     case .location: "location"
-    case .paste: "doc.on.clipboard"
     }
   }
-
-  var isDragSelectable: Bool { self != .paste }
 
   /// Whether this device has a camera: asked once, not on every render.
   static let cameraAvailable = UIImagePickerController.isSourceTypeAvailable(.camera)
@@ -254,13 +249,8 @@ final class AttachmentMenuPress {
 
   /// The row under the finger.
   private(set) var highlighted: AttachmentMenuItem?
-  /// The pasteboard holds an image, so the menu offers Paste. Read as + is
-  /// touched and as the pasteboard changes (`watchPasteboard`), never while
-  /// the session draws: each read is a round trip to the pasteboard server.
-  private(set) var pasteboardHasImages = false
 
   @ObservationIgnored @Dependency(\.haptics) private var haptics
-  @ObservationIgnored @Dependency(\.pasteboard) private var pasteboard
   @ObservationIgnored private var touch: Touch?
 
   private struct Touch {
@@ -278,22 +268,6 @@ final class AttachmentMenuPress {
   /// The menu opened, by a tap, a hold, or assistive technology.
   func menuOpened() {
     haptics.play(.lightTap)
-    refreshPasteboard()
-  }
-
-  /// Follows the pasteboard while the session is on screen.
-  func watchPasteboard() async {
-    for await hasImages in pasteboard.imageAvailability() {
-      setPasteboardHasImages(hasImages)
-    }
-  }
-
-  private func refreshPasteboard() {
-    setPasteboardHasImages(pasteboard.hasImages())
-  }
-
-  private func setPasteboardHasImages(_ hasImages: Bool) {
-    if pasteboardHasImages != hasImages { pasteboardHasImages = hasImages }
   }
 
   /// A row tapped (a slide-release ticks in `ended`).
@@ -309,7 +283,6 @@ final class AttachmentMenuPress {
   func began(isOpen: Bool) {
     touch = Touch(wasOpen: isOpen)
     highlighted = nil
-    refreshPasteboard()
   }
 
   /// The hold elapsed, or the finger moved before it did. Returns whether
@@ -356,7 +329,7 @@ final class AttachmentMenuPress {
   }
 
   static func item(at point: CGPoint, rows: [AttachmentMenuItem: CGRect]) -> AttachmentMenuItem? {
-    rows.first { $0.key.isDragSelectable && $0.value.contains(point) }?.key
+    rows.first { $0.value.contains(point) }?.key
   }
 }
 

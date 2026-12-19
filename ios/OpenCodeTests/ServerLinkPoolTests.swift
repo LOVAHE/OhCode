@@ -148,20 +148,6 @@ nonisolated struct ServerLinkPoolTests {
     #expect(store.epoch == ServerLinkEpoch(pools: 0, changes: 1))
   }
 
-  /// A call's log reads the app's one path monitor, tunnel included.
-  @Test func aCallLogNamesTheNetworkFromTheSharedPath() {
-    typealias Snapshot = NetworkPathMonitor.Snapshot
-    let wifi = Snapshot.Interface(type: "wifi", name: "en0")
-    let tunnel = Snapshot.Interface(type: "other", name: "utun4")
-    #expect(VoiceCallLogRecorder.describe(Snapshot(status: .satisfied, interfaces: [wifi])) == "Wi-Fi")
-    #expect(VoiceCallLogRecorder.describe(Snapshot(status: .satisfied, interfaces: [wifi, tunnel])) == "Wi-Fi · VPN")
-    #expect(VoiceCallLogRecorder.describe(Snapshot(
-      status: .satisfied, interfaces: [.init(type: "cellular", name: "pdp_ip0")], isExpensive: true, isConstrained: true
-    )) == "cellular · expensive · Low Data Mode")
-    #expect(VoiceCallLogRecorder.describe(Snapshot(status: .requiresConnection, interfaces: [])) == "waiting for a connection")
-    #expect(VoiceCallLogRecorder.describe(Snapshot(status: .unsatisfied, interfaces: [])) == "no connection")
-  }
-
   // MARK: Interrupting reads
 
   /// A read stuck on a socket the phone moved away from goes again on the

@@ -420,8 +420,7 @@ final class MotionXRay {
       currentStepLabel = "1. Keyboard Up (Focus Composer)"
       noteEvent(
         kind: "state", name: "composerState(.keyboardUp)",
-        detail: "Raises software keyboard under the composer bar",
-        tunables: ["composer.morph.leastLift"]
+        detail: "Raises software keyboard under the composer bar"
       )
     case .typingOneLine:
       if currentStepLabel == "0. Initial State" || currentStepLabel?.contains("Dictation") == true {

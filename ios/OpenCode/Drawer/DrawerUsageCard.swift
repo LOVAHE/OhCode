@@ -36,11 +36,16 @@ struct DrawerUsageButton: View {
   }
 }
 
-private struct DrawerUsageCard: View {
+struct DrawerUsageCard: View {
   let store: StoreOf<DrawerUsageFeature>
   let server: OpenCodeServer
   @ScaledMetric(relativeTo: .body) private var width: CGFloat = 300
   @State private var contentHeight: CGFloat?
+
+  init(store: StoreOf<DrawerUsageFeature>, server: OpenCodeServer) {
+    self.store = store
+    self.server = server
+  }
 
   private static let estimatedHeight: CGFloat = 120
 

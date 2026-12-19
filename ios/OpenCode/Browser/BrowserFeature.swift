@@ -50,12 +50,6 @@ struct BrowserFeature {
       return PageShareRequest(pageID: pageID, url: url, title: displayTitle)
     }
 
-    /// What the voice agent is told you're looking at.
-    var viewing: VoiceViewingPage? {
-      guard let url, pageID != nil else { return nil }
-      return VoiceViewingPage(url: url, title: displayTitle, isOpen: true)
-    }
-
     var canSendAsk: Bool {
       !askDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -268,11 +262,4 @@ nonisolated struct PageShareRequest: Codable, Equatable, Sendable {
   var pageID: UUID
   var url: URL
   var title: String
-}
-
-/// The page the voice agent hears about.
-nonisolated struct VoiceViewingPage: Equatable, Sendable {
-  var url: URL
-  var title: String
-  var isOpen: Bool
 }

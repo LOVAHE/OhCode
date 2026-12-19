@@ -1,17 +1,18 @@
 import XCTest
 
-/// Photos with the keyboard up (OC-354): the sheet grows from the + menu and
-/// rests on the keys, which stay up, and folds back onto it.
+/// Photos with the keyboard up (OC-354): the sheet grows from the + menu
+/// into the keyboard's place as the keys go, and folds back onto the menu as
+/// they come back.
 extension PlusMenuLabTests {
-  /// With private APIs off (`-disable-private-apis`) too, the sheet rests on
-  /// the keys' top in the app's window, the keys still up.
-  func testPhotosWithTheKeyboardUpWithoutPrivateAPIsRestsOnTheKeys() async throws {
+  /// With private APIs off (`-disable-private-apis`) too, the keys go and
+  /// the sheet stands on the screen's foot, four whole rows of the picker
+  /// above its controls.
+  func testPhotosWithTheKeyboardUpWithoutPrivateAPIsTakeItsPlace() async throws {
     try await start(appearance: "dark", arguments: ["-disable-private-apis"])
     let keyboard = app.keyboards.firstMatch
     tap(answerField(named: "Message"))
     XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
     try await waitUntilStill([composer])
-    let keys = keyboard.frame
     try await openMenu()
     tap(app.buttons["Photos"])
     XCTAssertTrue(grid.waitForExistence(timeout: 3), "The picker")
@@ -19,19 +20,22 @@ extension PlusMenuLabTests {
     try await waitUntil(timeout: 4) { (self.trace.value as? String ?? "").contains("open: ") }
     let opened = trace.value as? String ?? ""
     let glass = try XCTUnwrap(GlassMotion.frames("open", in: opened)?.last?.rect, opened)
-    save("rests-on-keys")
-    XCTAssertLessThanOrEqual(glass.maxY, keys.minY + 2, "On the keys' top: \(glass) vs \(keys)")
-    XCTAssertTrue(keyboard.exists && keyboard.frame.minY < app.windows.firstMatch.frame.maxY - 120, "The keys stay up")
+    let screen = app.windows.firstMatch.frame
+    save("takes-the-keys-place")
+    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 3), "The keys go")
+    XCTAssertGreaterThan(glass.maxY, screen.maxY - 16, "On the screen's foot: \(glass) vs \(screen)")
+    XCTAssertGreaterThanOrEqual(grid.frame.height / ((grid.frame.width - 4) / 3 + 2), 4, "Four whole rows: \(grid.frame)")
     XCTAssertTrue(app.buttons["plus-photo-camera"].isHittable, "The foot takes taps")
     tap(app.buttons["plus-photo-back"])
     XCTAssertTrue(menu.waitForExistence(timeout: 3))
     try await waitUntilStill([menu])
-    XCTAssertTrue(keyboard.exists, "The keyboard is where it was")
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "The keyboard comes back")
   }
 
-  /// Kit's ask (OC-354): Photos grows the menu's bubble into a full-width
-  /// sheet on the keyboard, which stays; the rows blur out as the picker
-  /// blurs in, Back folds it onto the menu, and nothing jumps.
+  /// Kit's ask (OC-354), with ChatGPT's room: Photos grows the menu's bubble
+  /// into a full-width sheet in the keyboard's place as the keys go; the rows
+  /// blur out as the picker blurs in, Back folds it onto the menu as the keys
+  /// come back, and nothing jumps.
   func testPhotosGrowsTheMenuIntoASheetAndBackWithoutAJump() async throws {
     for (appearance, reduceMotion) in [("dark", false), ("light", false), ("dark", true)] {
       try await start(appearance: appearance, arguments: reduceMotion ? ["-lab-reduce-motion", "YES"] : [])
@@ -48,8 +52,9 @@ extension PlusMenuLabTests {
       XCTAssertTrue(grid.waitForExistence(timeout: 3), "The picker (\(label))")
       try await waitUntilStill([grid])
       save("sheet-\(appearance)\(reduceMotion ? "-reduced" : "")")
-      XCTAssertTrue(keyboard.exists, "Photos keep the keyboard (\(label))")
+      XCTAssertTrue(keyboard.waitForNonExistence(timeout: 3), "Photos put the keyboard away (\(label))")
       XCTAssertGreaterThan(grid.frame.width, screen.width - 40, "As wide as the screen (\(label)): \(grid.frame)")
+      XCTAssertGreaterThanOrEqual(grid.frame.height / ((grid.frame.width - 4) / 3 + 2), 4, "Four whole rows (\(label)): \(grid.frame)")
       XCTAssertFalse(menu.isHittable, "The menu gave way to the sheet (\(label))")
       let back = app.buttons["plus-photo-back"]
       let camera = app.buttons["plus-photo-camera"]
@@ -87,7 +92,7 @@ extension PlusMenuLabTests {
       try await waitUntil(timeout: 3) { !self.grid.exists }
       XCTAssertTrue(menu.waitForExistence(timeout: 2))
       try await waitUntil(timeout: 3) { self.menu.isHittable }
-      XCTAssertTrue(keyboard.waitForExistence(timeout: 2), "The keyboard stayed (\(label))")
+      XCTAssertTrue(keyboard.waitForExistence(timeout: 3), "The keyboard came back (\(label))")
       try await waitUntilStill([menu])
       XCTAssertEqual(menu.frame.minY, menuRest.minY, accuracy: 2, "The menu where it was (\(label))")
       if !reduceMotion {

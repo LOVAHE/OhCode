@@ -399,36 +399,6 @@ nonisolated final class DiagnosticsRecorder: Observable, @unchecked Sendable {
     return String(flattened.prefix(excerptLimit - 1)) + "…"
   }
 
-  /// A voice call's Realtime socket failed, closed, or expired. Only the
-  /// error's domain and codes and the service's close reason are kept.
-  func recordVoiceSocketEvent(
-    _ name: String,
-    domain: String,
-    code: Int,
-    closeCode: Int,
-    underlyingDomain: String? = nil,
-    underlyingCode: Int? = nil,
-    closeReason: String? = nil,
-    errorCategory: DiagnosticsErrorCategory? = .transport
-  ) {
-    var parts = ["domain=\(domain)", "code=\(code)", "closeCode=\(closeCode)"]
-    if let underlyingDomain, let underlyingCode {
-      parts.append("underlying=\(underlyingDomain):\(underlyingCode)")
-    }
-    if let closeReason, !closeReason.isEmpty {
-      parts.append("closeReason=\(closeReason)")
-    }
-    let summary = parts.joined(separator: " ")
-    record { state, now, wall in
-      DiagnosticsEvent(
-        id: UUID(), kind: .stream, monotonicSeconds: now, wallDate: wall,
-        name: name, sessionID: state.currentSessionID,
-        navigationEpoch: state.currentNavigationEpoch,
-        reason: summary, statusCode: code, errorCategory: errorCategory
-      )
-    }
-  }
-
   func requestStarted(
     id: String, method: String, url: URL, reason: String?,
     correlation: NetworkRetry.Correlation? = NetworkRetry.correlation,

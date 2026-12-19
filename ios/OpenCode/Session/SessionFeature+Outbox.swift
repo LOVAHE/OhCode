@@ -131,7 +131,6 @@ extension SessionFeature {
       enqueueRunningPrompt(pending, in: &state)
       if admission == .sent { state.sentDeliveries[id] = pending.delivery }
       if pending.waitsBehindRun, let model = pending.model, state.queuedPicks[id] == nil { state.queuedPicks[id] = model }
-      if pending.waitsBehindRun, let agent = pending.agent, state.queuedAgentPicks[id] == nil { state.queuedAgentPicks[id] = agent }
     } else if !Self.containsMessage(id, in: state.items) {
       let previousFirstID = state.firstVisibleItemID
       state.items.append(contentsOf: Self.promptRows(
@@ -275,7 +274,6 @@ extension SessionFeature {
     if state.movingFailedSendID == id { state.movingFailedSendID = nil }
     if !keepsBubble {
       state.queuedPicks[id] = nil
-      state.queuedAgentPicks[id] = nil
       state.items.removeAll { Self.item($0, belongsTo: id) }
       state.optimisticPromptIDs.remove(id)
     }

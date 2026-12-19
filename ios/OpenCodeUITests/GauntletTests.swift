@@ -1608,7 +1608,7 @@ final class GauntletTests: GauntletUITestCase {
     let message = answerField(named: "Message")
     tap(message)
     openInlinePhotoPicker()
-    XCTAssertTrue(app.keyboards.firstMatch.exists, "Photos keep the keyboard")
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3), "Photos put the keyboard away")
 
     tapPickerItem(1)
     let first = app.descendants(matching: .any)["pending-attachment-0"]

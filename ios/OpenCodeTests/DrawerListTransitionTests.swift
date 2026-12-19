@@ -413,7 +413,7 @@ struct DrawerListTransitionTests {
       shortcutMotion: DrawerShortcutMotion(),
       serverSwap: ServerSwapMotion(),
       inputs: inputs,
-      actions: DrawerListActions(select: { _ in }, menu: { _, _ in UIMenu(children: []) }, openCatchUp: {}, openWhatsNew: {})
+      actions: DrawerListActions(select: { _ in }, menu: { _, _ in UIMenu(children: []) }, openCatchUp: {})
     )
 
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

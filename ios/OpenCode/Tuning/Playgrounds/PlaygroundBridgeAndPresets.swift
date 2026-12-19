@@ -119,14 +119,12 @@ nonisolated enum SessionListPlaygroundPreset: String, CaseIterable, Identifiable
 /// Shortcut row combinations in the Session List Playground, covering all
 /// spacing branches in `DrawerListShortcutRow`.
 nonisolated enum DrawerShortcutsMode: String, CaseIterable, Identifiable, Sendable {
-  case both, catchUp, whatsNew, none
+  case catchUp, none
 
   var id: String { rawValue }
   var title: String {
     switch self {
-    case .both: "Both Shortcuts"
-    case .catchUp: "Catch Up Only"
-    case .whatsNew: "What’s New Only"
+    case .catchUp: "Catch Up"
     case .none: "No Shortcuts"
     }
   }
@@ -147,7 +145,7 @@ nonisolated enum DrawerSectionsMode: String, CaseIterable, Identifiable, Sendabl
 }
 
 /// Every state chip in the Composer Playground, grouped by category so Kit can
-/// jump to any composer, dictation, voice call, or panel state in one tap.
+/// jump to any composer, dictation, or panel state in one tap.
 nonisolated enum ComposerPlaygroundState: String, CaseIterable, Identifiable, Sendable {
   // Composer states
   case empty
@@ -164,19 +162,6 @@ nonisolated enum ComposerPlaygroundState: String, CaseIterable, Identifiable, Se
   case dictationCancelArmed
   case dictationFinishing
 
-  // Voice call lifecycle
-  case callConnecting
-  case callIdle
-  case callYouSpeaking
-  case callAgentSpeaking
-  case callBothSpeaking
-  case callMuted
-  case callReconnecting
-  case callCaptions
-  case callNeedsInput
-  case callEnded
-  case callFailed
-
   // Docked & floating panels
   case permissionDock
   case questionDock
@@ -191,7 +176,6 @@ nonisolated enum ComposerPlaygroundState: String, CaseIterable, Identifiable, Se
   enum Category: String, CaseIterable, Identifiable, Sendable {
     case composer = "Composer"
     case dictation = "Dictation"
-    case voice = "Voice Call"
     case panels = "Panels & Docks"
 
     var id: String { rawValue }
@@ -203,9 +187,6 @@ nonisolated enum ComposerPlaygroundState: String, CaseIterable, Identifiable, Se
       .composer
     case .dictationHold, .dictationLocked, .dictationCancelArmed, .dictationFinishing:
       .dictation
-    case .callConnecting, .callIdle, .callYouSpeaking, .callAgentSpeaking, .callBothSpeaking,
-         .callMuted, .callReconnecting, .callCaptions, .callNeedsInput, .callEnded, .callFailed:
-      .voice
     case .permissionDock, .questionDock, .modelList, .levelPickerBars, .levelPickerPill,
          .attachmentMenu, .photoCard:
       .panels
@@ -225,17 +206,6 @@ nonisolated enum ComposerPlaygroundState: String, CaseIterable, Identifiable, Se
     case .dictationLocked: "Locked (Streaming)"
     case .dictationCancelArmed: "Cancel Armed"
     case .dictationFinishing: "Finishing"
-    case .callConnecting: "Connecting"
-    case .callIdle: "Connected Idle"
-    case .callYouSpeaking: "You Speaking"
-    case .callAgentSpeaking: "Agent Speaking"
-    case .callBothSpeaking: "Both Speaking"
-    case .callMuted: "Muted"
-    case .callReconnecting: "Reconnecting"
-    case .callCaptions: "Streaming Captions"
-    case .callNeedsInput: "Call Needs Input"
-    case .callEnded: "Call Ended"
-    case .callFailed: "Call Failed"
     case .permissionDock: "Permission Dock"
     case .questionDock: "Question Dock"
     case .modelList: "Model List"

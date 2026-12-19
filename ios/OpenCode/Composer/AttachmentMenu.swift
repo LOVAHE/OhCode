@@ -1,6 +1,5 @@
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// Where the attachment menu is.
 enum AttachmentMenuPhase: Hashable {
@@ -71,9 +70,6 @@ struct AttachmentMenuRows: View {
   /// rows' icons line up under it.
   let buttonCenterX: CGFloat
   var highlighted: AttachmentMenuItem?
-  /// Set once the menu's entrance has settled, so the UIKit paste control
-  /// never fights the blur or scale of the opening/closing rows.
-  var pasteControlReady = true
   var staggeredEntrance = false
   var entranceProgress: CGFloat = 1
   var entranceBlur: CGFloat = 0
@@ -84,7 +80,6 @@ struct AttachmentMenuRows: View {
   /// in the rows' own space.
   var onRowFrame: ((AttachmentMenuItem, CGRect) -> Void)?
   var onChoose: (AttachmentMenuItem) -> Void = { _ in }
-  var onPaste: ([NSItemProvider]) -> Void = { _ in }
 
   @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 48
   @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 26
@@ -133,14 +128,9 @@ struct AttachmentMenuRows: View {
                            circularIcon: largeMenu)
   }
 
-  @ViewBuilder
   private func row(_ item: AttachmentMenuItem) -> some View {
-    if item == .paste {
-      AttachmentPasteRow(label: label(item), isReady: pasteControlReady, onPaste: onPaste)
-    } else {
-      Button { onChoose(item) } label: { label(item) }
-        .buttonStyle(AttachmentMenuRowStyle(isHighlighted: highlighted == item))
-    }
+    Button { onChoose(item) } label: { label(item) }
+      .buttonStyle(AttachmentMenuRowStyle(isHighlighted: highlighted == item))
   }
 }
 
@@ -196,103 +186,6 @@ private struct AttachmentMenuRowHighlight: ViewModifier {
       )
       // The shared press: lit at once under the finger, let go on its exit.
       .animation(Motion.press.animation(isLit ? .enter : .exit, reduceMotion: reduceMotion), value: isLit)
-  }
-}
-
-/// The system paste control reads the pasteboard without the paste alert,
-/// but only while the system trusts it: at full opacity, unmasked and
-/// unclipped, with no filter, the size of what's touched, in legible colors,
-/// and with its target's paste configuration set before the target is;
-/// otherwise it dims and falls back to the alert. It always draws an opaque
-/// background (a clear one turns black) and centers its title, but what's
-/// drawn over it doesn't matter. So the row is the control, covered with
-/// the panel's glass color, under the same icon, title, and press highlight
-/// as the other rows.
-private struct AttachmentPasteRow: View {
-  let label: AttachmentMenuRowLabel
-  var isReady = true
-  let onPaste: ([NSItemProvider]) -> Void
-
-  @State private var isPressed = false
-
-  var body: some View {
-    if isReady {
-      SystemPasteControl(onPress: { isPressed = $0 }, onPaste: onPaste)
-        .frame(maxWidth: .infinity, minHeight: label.height)
-        .overlay {
-          label
-            .modifier(AttachmentMenuRowHighlight(isLit: isPressed))
-            .background(
-              Color(SystemPasteControl.glass),
-              in: .rect(cornerRadius: AttachmentMenuRowLabel.highlightRadius, style: .continuous)
-            )
-            .allowsHitTesting(false)
-            // The control below is the row's one element.
-            .accessibilityHidden(true)
-        }
-    } else {
-      label
-        .modifier(AttachmentMenuRowHighlight(isLit: false))
-        .frame(maxWidth: .infinity, minHeight: label.height)
-    }
-  }
-}
-
-private struct SystemPasteControl: UIViewRepresentable {
-  let onPress: (Bool) -> Void
-  let onPaste: ([NSItemProvider]) -> Void
-
-  /// About the menu's glass over the session, opaque as the control
-  /// requires. Simulators under-render glass: judge the match on a phone.
-  static let glass = UIColor { traits in
-    traits.userInterfaceStyle == .dark
-      ? UIColor(red: 0.227, green: 0.235, blue: 0.259, alpha: 1)
-      : UIColor(white: 0.98, alpha: 1)
-  }
-
-  func makeUIView(context: Context) -> PasteTarget {
-    let configuration = UIPasteControl.Configuration()
-    configuration.displayMode = .labelOnly
-    // Concentric with the panel, like the cover, so no corner shows past the glass.
-    configuration.cornerStyle = .fixed
-    configuration.cornerRadius = AttachmentMenuRowLabel.highlightRadius
-    configuration.baseBackgroundColor = Self.glass
-    configuration.baseForegroundColor = .label
-    let target = PasteTarget()
-    target.onPaste = onPaste
-    target.onPress = onPress
-    // Before the control takes the target, or it won't accept images.
-    target.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [UTType.image.identifier])
-    let control = UIPasteControl(configuration: configuration)
-    control.target = target
-    control.addAction(UIAction { [weak target] _ in target?.onPress(true) }, for: [.touchDown, .touchDragEnter])
-    control.addAction(
-      UIAction { [weak target] _ in target?.onPress(false) },
-      for: [.touchUpInside, .touchUpOutside, .touchDragExit, .touchCancel]
-    )
-    control.translatesAutoresizingMaskIntoConstraints = false
-    target.addSubview(control)
-    NSLayoutConstraint.activate([
-      control.leadingAnchor.constraint(equalTo: target.leadingAnchor),
-      control.topAnchor.constraint(equalTo: target.topAnchor),
-      control.bottomAnchor.constraint(equalTo: target.bottomAnchor),
-      control.trailingAnchor.constraint(equalTo: target.trailingAnchor),
-    ])
-    return target
-  }
-
-  func updateUIView(_ target: PasteTarget, context: Context) {
-    target.onPaste = onPaste
-    target.onPress = onPress
-  }
-
-  final class PasteTarget: UIView {
-    var onPaste: ([NSItemProvider]) -> Void = { _ in }
-    var onPress: (Bool) -> Void = { _ in }
-
-    override func paste(itemProviders: [NSItemProvider]) {
-      onPaste(itemProviders)
-    }
   }
 }
 

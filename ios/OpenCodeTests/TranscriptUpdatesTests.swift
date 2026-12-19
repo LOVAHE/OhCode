@@ -135,7 +135,7 @@ struct TranscriptUpdatesTests {
     await store.finish()
   }
 
-  @Test(arguments: ["unknown", "revert", "gap", "otherServer", "resume"])
+  @Test(arguments: ["unknown", "revert", "gap", "otherServer", "resumeAfterRevert", "unsettledRunState"])
   func withoutAUsableWatermarkTheRefreshReadsThePage(condition: String) async {
     var initial = state()
     var reason = SessionFeature.RefreshReason.invalidation
@@ -144,7 +144,13 @@ struct TranscriptUpdatesTests {
     case "revert": initial.session?.revertMessageID = "msg_002"
     case "gap": initial.missedEvents = .init(itemID: "msg_003", messageID: "msg_003", refreshID: 0)
     case "otherServer": initial.transcriptWatermark?.serverID = "elsewhere"
-    default: reason = .resume
+    case "resumeAfterRevert":
+      initial.session?.revertMessageID = "msg_002"
+      initial.transcriptWatermark?.revertMessageID = "msg_002"
+      reason = .resume
+    default:
+      initial.initialTranscriptIsFresh = false
+      reason = .runState
     }
     let updates = LockIsolated(0)
     let pages = LockIsolated(0)
@@ -225,6 +231,147 @@ struct TranscriptUpdatesTests {
     #expect(since.value == (serverReportsIt ? [Int64(1_234)] : []))
     #expect(pages.value == (serverReportsIt ? 1 : 2))
     await store.finish()
+  }
+
+  @Test(arguments: [SessionFeature.RefreshReason.resume, .reconnect, .runState, .watchdog, .snapshot])
+  func wholeWindowReadsAskOnlyWhatChangedSinceTheWatermark(reason: SessionFeature.RefreshReason) async {
+    let edited = markdown("msg_002-text-0", "Edited")
+    let since = LockIsolated<[Int64]>([])
+    let pages = LockIsolated(0)
+    var initial = state()
+    if reason == .reconnect || reason == .resume {
+      initial.missedEvents = .init(itemID: second.id, messageID: second.id, refreshID: 0)
+    }
+    let store = TestStore(initialState: initial) { SessionFeature() } withDependencies: {
+      $0.continuousClock = ImmediateClock()
+      $0.openCodeClient.getSession = { _, _ in session }
+      $0.openCodeClient.transcript = { _, _, _ in
+        pages.withValue { $0 += 1 }
+        return [first, edited, second]
+      }
+      $0.openCodeClient.transcriptUpdates = { _, _, watermark, _ in
+        since.withValue { $0.append(watermark) }
+        return OpenCodeTranscriptUpdates(messages: [.init(id: "msg_002", items: [edited])], watermark: 2_000, hasMore: false)
+      }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.refreshRequested(reason))
+    await store.receive(\.refreshResponse)
+    #expect(since.value == [1_000])
+    #expect(pages.value == 0)
+    #expect(store.state.items == [first, edited, second])
+    #expect(store.state.transcriptWatermark?.value == 2_000)
+    #expect(store.state.missedEvents == nil)
+    await store.skipInFlightEffects(strict: false)
+  }
+
+  @Test(arguments: [400, 404, 401])
+  func aServerThatRefusesUpdatedSinceIsReadByPage(status: Int) async {
+    let pages = LockIsolated(0)
+    let store = TestStore(initialState: state()) { SessionFeature() } withDependencies: {
+      $0.continuousClock = ImmediateClock()
+      $0.openCodeClient.getSession = { _, _ in session }
+      $0.openCodeClient.transcript = { _, _, _ in
+        pages.withValue { $0 += 1 }
+        return [first, reply, second]
+      }
+      $0.openCodeClient.transcriptUpdates = { _, _, _, _ throws(OpenCodeClientError) in
+        throw OpenCodeClientError(message: "The server returned HTTP \(status).", statusCode: status)
+      }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.refreshRequested(.runState))
+    await store.receive(\.refreshResponse)
+    #expect(pages.value == (status == 401 ? 0 : 1))
+    #expect(store.state.refreshFailed == (status == 401))
+    await store.skipInFlightEffects(strict: false)
+  }
+
+  @Test func theRunsEndUnderAReadInFlightReadsOnceMore() async {
+    let gate = AsyncStream<Void>.makeStream()
+    let pages = LockIsolated(0)
+    var initial = state(watermark: nil)
+    initial.isExternallyActive = true
+    let store = TestStore(initialState: initial) { SessionFeature() } withDependencies: {
+      $0.continuousClock = ImmediateClock()
+      $0.openCodeClient.getSession = { _, _ in session }
+      $0.openCodeClient.transcript = { _, _, _ in
+        let count = pages.withValue { $0 += 1; return $0 }
+        if count == 1 { for await _ in gate.stream { break } }
+        return [first, reply, second]
+      }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.refreshRequested(.invalidation))
+    await store.send(.externalRunStateChanged(isRunning: false))
+    #expect(store.state.refresh?.followup == .runState)
+    gate.continuation.yield(); gate.continuation.finish()
+    await store.receive(\.refreshResponse)
+    await store.receive(.refreshRequested(.runState))
+    await store.receive(\.refreshResponse)
+    await store.finish()
+    #expect(pages.value == 2)
+  }
+
+  @Test(arguments: ["covered", "cutShort", "silent"])
+  func aReturnToAStreamThatStayedOpenReadsNothing(condition: String) async {
+    var initial = state()
+    initial.streamIsHealthy = true
+    initial.streamSupportsProjection = true
+    initial.hasRenderedFirstContentFrame = true
+    initial.isBackgrounded = true
+    initial.isSceneActive = false
+    initial.isVisible = false
+    if condition == "cutShort" { initial.owedReads.owe(.transcript) }
+    let pages = LockIsolated(0)
+    let updates = LockIsolated(0)
+    let store = TestStore(initialState: initial) { SessionFeature() } withDependencies: {
+      $0.continuousClock = ImmediateClock()
+      $0.serverLink.streamIsOpen = { _ in true }
+      $0.serverLink.streamSilence = { _ in condition == "silent" ? .seconds(90) : .seconds(1) }
+      $0.openCodeClient.getSession = { _, _ in session }
+      $0.openCodeClient.viewSession = { _, _, _ in }
+      $0.openCodeClient.transcript = { _, _, _ in
+        pages.withValue { $0 += 1 }
+        return [first, reply, second]
+      }
+      $0.openCodeClient.transcriptUpdates = { _, _, watermark, _ in
+        updates.withValue { $0 += 1 }
+        return OpenCodeTranscriptUpdates(messages: [], watermark: watermark, hasMore: false)
+      }
+      $0.openCodeClient.sessionFamily = { _, root in .init(sessions: [root], activeSessionIDs: []) }
+      $0.openCodeClient.runningShells = { _, _ in [] }
+      $0.openCodeClient.runningJobs = { _, _ in [] }
+      $0.openCodeClient.pendingInputs = { _, _ in [] }
+      $0.openCodeClient.familyPendingRequests = { _, _, _ in .init(permissions: [], forms: []) }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.sceneActiveChanged(true))
+    await store.send(.visibilityChanged(true))
+    if condition == "covered" {
+      #expect(store.state.missedEvents == nil)
+      #expect(store.state.refresh == nil)
+    } else {
+      await store.receive(.refreshRequested(.resume))
+      await store.receive(\.refreshResponse)
+    }
+    await store.skipInFlightEffects(strict: false)
+    #expect(pages.value == 0)
+    #expect(updates.value == (condition == "covered" ? 0 : 1))
+  }
+
+  @Test func onlyAClientErrorOtherThanAuthOrThrottlingMeansUpdatesAreUnsupported() {
+    #expect(SessionFeature.updatesAreUnsupported(.init(message: "", statusCode: 400)))
+    #expect(SessionFeature.updatesAreUnsupported(.init(message: "", statusCode: 404)))
+    #expect(SessionFeature.updatesAreUnsupported(.init(message: "", isUnsupported: true)))
+    #expect(!SessionFeature.updatesAreUnsupported(.init(message: "", statusCode: 401)))
+    #expect(!SessionFeature.updatesAreUnsupported(.init(message: "", statusCode: 429)))
+    #expect(!SessionFeature.updatesAreUnsupported(.init(message: "", statusCode: 500)))
+    #expect(!SessionFeature.updatesAreUnsupported(.unreachable(.timedOut)))
   }
 
   @Test func decodingUpdatesKeepsServerOrderAndTheWatermark() throws {

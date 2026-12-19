@@ -276,10 +276,6 @@ private struct BackgroundWorkPresentation: ViewModifier {
       .haptic(.tap, trigger: isPresented) { _, open in open }
       .onChange(of: store.session?.id) { _, _ in reset() }
       .onChange(of: store.taskIdentity) { _, _ in reset() }
-      // A call takes the composer's place; its transcript covers the pills.
-      .onChange(of: store.voice != nil) { _, inCall in
-        if inCall { isPresented = false }
-      }
       .onChange(of: isCovered) { _, covered in
         if covered {
           dragController.reset()

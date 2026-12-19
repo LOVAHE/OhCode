@@ -11,9 +11,7 @@ extension HomeFeature {
            .serverEvent(.projectUpdated), .serverEvent(.sessionMoved),
            .sessionDetail(.presented(.missingFolderMoved)),
            .sessionDetail(.presented(.sessionCreated)), .deleteSessionConfirmed,
-           .deleteSessionResponse,
-           .inboxSidebar(.selection(.deleteConfirmed)),
-           .inboxSidebar(.selection(.deleteFinished)), .transcriptCacheFlushRequested:
+           .deleteSessionResponse, .transcriptCacheFlushRequested:
         state.persistSnapshot(at: snapshotDate.now)
       case let .renameSessionResponse(_, serverID, _, nil) where serverID == state.server.persistenceID:
         state.persistSnapshot(at: snapshotDate.now)
@@ -24,16 +22,6 @@ extension HomeFeature {
     switch action {
     case .catchUp:
       return reduceCatchUp(into: &state, action: action)
-
-    case .notificationSettingsRequested,
-         .notificationPermissionLoaded,
-         .enableNotificationsTapped,
-         .notificationPermissionRequested,
-         .notificationSettingsOpened,
-         .notifyPluginCheckRequested,
-         .notifyPluginChecked,
-         .notifyPluginSetUpTapped:
-      return reduceNotifications(into: &state, action: action)
 
     case .task,
          .transcriptCacheFlushRequested,
@@ -68,12 +56,7 @@ extension HomeFeature {
       state.serverSwitchNote = nil
       return .send(note.reason == .signInFailed ? .pairServerRequested : .serverSwitchTapped(note.server))
 
-    case let .sessionActivitySettled(sessionID, items):
-      noteSessionActivitySettled(&state, sessionID: sessionID, items: items)
-      return .none
-
-    case .voiceCallCommand,
-         .dictationCommand,
+    case .dictationCommand,
          .sharesReceived,
          .systemActionOpened,
          .systemPublishRequested:
@@ -119,8 +102,8 @@ extension HomeFeature {
     case .settingsTapped,
          .sessionDrawerArrived,
          .newSessionTapped,
-         .drawerCallTapped,
          .selectedTranscriptResponse,
+         .coldCachedTranscriptLoaded,
          .transcriptPrefetched,
          .cachedTranscriptRefreshed,
          .drawerRowPressed,
@@ -154,15 +137,6 @@ extension HomeFeature {
       if !shows { state.isDrawerOpen = false }
       return .none
 
-    case .whatsNew(.buttonTapped):
-      // Pushed over the open drawer, like Settings.
-      state.settingsVoicePage = nil
-      state.isSettingsShown = true
-      return .none
-
-    case let .whatsNew(.tryTapped(destination, entryID)):
-      return tryWhatsNew(destination, from: entryID, &state)
-
     case .inAppNoticeTapped:
       guard let notice = state.inAppNotice else { return .none }
       state.inAppNotice = nil
@@ -185,34 +159,27 @@ extension HomeFeature {
       return .none
 #endif
 
-    case .settings(.experimentalFeatureChanged(.sessionLiveActivity, false)),
-         .settings(.experimentalFeatureApplied(.sessionLiveActivity, false)):
-      return stopSessionActivity(&state)
-
     case .settings:
       return .none
 
-    case let .inboxSidebar(.archiveResponse(sessionID, _, nil)):
+    case let .archive(.archiveResponse(sessionID, _, nil)):
       return archiveConfirmed(&state, sessionID: sessionID)
 
-    case let .inboxSidebar(.archived(.unarchiveResponse(session, nil))):
+    case let .archive(.archived(.unarchiveResponse(session, nil))):
       return unarchiveConfirmed(&state, session: session)
 
-    case let .inboxSidebar(.archived(.rowTapped(sessionID))):
+    case let .archive(.archived(.rowTapped(sessionID))):
       state.listArchivedSession(sessionID)
       return .none
 
-    case let .inboxSidebar(.archived(.deleteSwiped(sessionID))):
+    case let .archive(.archived(.deleteSwiped(sessionID))):
       state.listArchivedSession(sessionID)
       return reduceDrawer(into: &state, action: .deleteSessionTapped(sessionID))
-
-    case let .inboxSidebar(.selection(selectionAction)):
-      return reduceInboxSelection(into: &state, action: selectionAction)
 
     case .binding, .sessionDetail(.dismiss), .serverSwitchTapped,
          .editServerRequested, .serverRemovalConfirmed, .pairServerRequested, .addServerRequested,
          .openIOSSettingsRequested,
-         .whatsNew, .feedback, .inboxSidebar:
+         .archive:
       return .none
 #if !APP_STORE
     case .onboardingPlayground, .traces:

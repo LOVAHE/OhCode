@@ -73,7 +73,6 @@ struct SubagentStackTests {
     #expect(pushed.items.map(\.id) == ["child-message"], "its first frame comes from what the parent cached")
     #expect(pushed.familySessions.map(\.id) == ["child", "grandchild"], "its own subagents, known already")
     #expect(pushed.permissionRequests.map(\.id) == ["grandchild-permission"], "its family's requests only")
-    #expect(pushed.callsFromRoot)
     // The parent is exactly as it was, live underneath.
     #expect(store.state.sessionDetail?.navigationID == parentID)
     #expect(store.state.sessionDetail?.session?.id == "root")
@@ -171,244 +170,32 @@ struct SubagentStackTests {
     await store.skipInFlightEffects()
   }
 
-  @Test func rootOwnedCallAdmissionReachesOnlyTheMatchingSubagent() async throws {
-    let child = self.child
-    let outbox = PromptOutbox()
-    var state = home()
-    var voice = VoiceFeature.State(server: server, session: child)
-    voice.phase = .live
-    state.sessionDetail?.voice = voice
-    var childScreen = SessionFeature.State(server: server, session: child, cachedItems: [])
-    childScreen.navigationID = 1
-    childScreen.callsFromRoot = true
-    var grandchildScreen = SessionFeature.State(server: server, session: grandchild, cachedItems: [])
-    grandchildScreen.navigationID = 2
-    grandchildScreen.callsFromRoot = true
-    state.subagentStack.append(childScreen)
-    state.subagentStack.append(grandchildScreen)
-    let childID = try #require(state.subagentStack.first?.id)
-    outbox.recordAdmitted(
-      .init(messageID: "msg_child_voice", text: "Check the build", attachments: [], requestEpoch: 0),
-      sessionID: child.id, serverKey: server.persistenceID
-    )
-    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      $0.promptOutbox = outbox
-      $0.date.now = Date(timeIntervalSince1970: 100)
-      $0.openCodeClient.pendingInputs = { _, id in
-        #expect(id == child.id)
-        return []
-      }
-      $0.openCodeClient.message = { _, _, _ throws(OpenCodeClientError) in
-        throw OpenCodeClientError(message: "Offline")
-      }
-      $0.openCodeClient.transcript = { _, id, _ in
-        #expect(id == child.id)
-        return []
-      }
-      $0.openCodeClient.getSession = { _, id in
-        #expect(id == child.id)
-        return child
-      }
-      $0.openCodeClient.sessionFamily = { _, root in .init(sessions: [root], activeSessionIDs: []) }
-      $0.openCodeClient.modelCatalog = { _, _ in .init(models: [], defaultModel: nil) }
-      $0.openCodeClient.familyPendingRequests = { _, _, _ in .init(permissions: [], forms: []) }
-      $0.openCodeClient.runningShells = { _, _ in [] }
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.sessionDetail(.presented(.voice(.presented(.delegate(.promptAdmitted(sessionID: child.id)))))))
-    await store.receive(\.subagentStack[id: childID].voicePromptAdmitted)
-    await store.finish()
-    #expect(store.state.subagentStack[id: childID]?.queuedInputs.map(\.id) == ["msg_child_voice"])
-    #expect(store.state.subagentStack.last?.queuedInputs.isEmpty == true)
-    #expect(store.state.sessionDetail?.queuedInputs.isEmpty == true)
-    #expect(store.state.sessionDetail?.items.map(\.id) == ["root-message"])
-  }
-
-  @Test func aLiveCallFollowsPushesAndPops() async throws {
-    let rootModel = OpenCodeModelRef(id: "claude-opus-4", providerID: "anthropic", variant: "high")
-    let childModel = OpenCodeModelRef(id: "gpt-5.4", providerID: "openai", variant: "medium")
-    let rootURL = URL(string: "https://docs.example.com/root")!
-    let childURL = URL(string: "https://docs.example.com/child")!
-    var state = home()
-    state.sessionDetail?.currentModel = rootModel
-    state.sessionDetail?.pendingModel = rootModel
-    state.sessionDetail?.items = [
-      .userText(id: "root-message", text: "Inspect the build"),
-      .compaction(id: "cmp-root", info: .init(status: .completed)),
-    ]
-    state.sessionDetail?.browser.pageID = UUID(0)
-    state.sessionDetail?.browser.url = rootURL
-    state.sessionDetail?.familyPendingModels[child.id] = childModel
-    state.sessionDetail?.familyTranscriptCache[child.id] = [
-      .userText(id: "child-message", text: "Explore the repo"),
-      .compaction(id: "cmp-child", info: .init(status: .completed)),
-    ]
-    var voice = VoiceFeature.State(server: server, session: root)
-    voice.phase = .live
-    voice.viewing = state.sessionDetail?.browser.viewing
-    state.sessionDetail?.voice = voice
-    state.sessionDetail?.reconcileInvariants()
-    #expect(state.sessionDetail?.voice?.pendingModel == rootModel)
-    #expect(state.sessionDetail?.voice?.targetNeedsInput == true)
-    #expect(state.sessionDetail?.voice?.compactions[root.id] == "cmp-root")
-    #expect(state.sessionDetail?.voice?.viewing?.url == rootURL)
-
-    let store = store(state)
-
-    await open("child", in: store)
-    #expect(store.state.sessionDetail?.voice?.target.sessionID == "child", "the root's call retargets to the screen on top")
-    #expect(store.state.subagentStack.last?.voice == nil, "the root keeps owning it")
-    #expect(store.state.sessionDetail?.voice?.pendingModel == childModel, "the pushed subagent's waiting model pick projects onto the call")
-    #expect(store.state.sessionDetail?.voice?.targetNeedsInput == true, "the grandchild's pending permission keeps targetNeedsInput true on the pushed subagent")
-    #expect(store.state.sessionDetail?.voice?.compactions[child.id] == "cmp-child", "the pushed subagent's finished compaction seeds into the call")
-    #expect(store.state.sessionDetail?.voice?.viewing == nil, "the parent's browser page does not stay over the pushed subagent")
-    await store.receive(\.sessionDetail.presented.voice.presented.targetChanged)
-
-    let childID = try #require(store.state.subagentStack.last?.id)
-    await store.send(.subagentStack(.element(id: childID, action: .browser(.open(childURL)))))
-    await store.receive(\.sessionDetail.presented.voice.presented.viewingChanged)
-    #expect(store.state.sessionDetail?.voice?.viewing?.url == childURL, "browser changes on the top subagent forward .viewingChanged to the root-owned call")
-
-    await store.send(.subagentsPopped(toDepth: 0))
-    #expect(store.state.sessionDetail?.voice?.target.sessionID == "root")
-    #expect(store.state.sessionDetail?.voice?.pendingModel == rootModel, "popping back to the root restores its waiting model pick")
-    #expect(store.state.sessionDetail?.voice?.targetNeedsInput == true, "popping back to the root restores its pending request flag")
-    #expect(store.state.sessionDetail?.voice?.compactions[root.id] == "cmp-root")
-    #expect(store.state.sessionDetail?.voice?.viewing?.url == rootURL, "popping back to the root restores its active browser page")
-    await store.receive(\.sessionDetail.presented.voice.presented.targetChanged)
-    await store.skipInFlightEffects()
-  }
-
   @Test func rePushingASubagentAfterApplyingOrChangingItsModelDoesNotRestoreStaleFamilyPendingModel() async throws {
     let staleModel = OpenCodeModel(modelID: "gpt-5.4", providerID: "openai", name: "GPT-5.4")
     let newerModel = OpenCodeModel(modelID: "claude-opus-4", providerID: "anthropic", name: "Claude Opus 4")
     var state = home(listingChild: true)
     state.sessionDetail?.familyPendingModels[child.id] = staleModel.ref
-    var voice = VoiceFeature.State(server: server, session: root)
-    voice.phase = .live
-    state.sessionDetail?.voice = voice
 
     let store = store(state)
     await open("child", in: store)
-    await store.receive(\.sessionDetail.presented.voice.presented.targetChanged)
     let firstChildID = try #require(store.state.subagentStack.last?.id)
     #expect(store.state.subagentStack.last?.pendingModel == staleModel.ref)
-    #expect(store.state.sessionDetail?.voice?.pendingModel == staleModel.ref)
 
     // Changing the model on the pushed subagent and applying it forwards to
-    // noteModel and sessionDetail, updating sessions and voice.pendingModel.
+    // noteModel and sessionDetail, updating sessions.
     await store.send(.subagentStack(.element(id: firstChildID, action: .modelPicked(newerModel))))
-    #expect(store.state.sessionDetail?.voice?.pendingModel == newerModel.ref)
     await store.send(.subagentStack(.element(id: firstChildID, action: .modelApplied(sessionID: "child", newerModel.ref))))
     #expect(store.state.subagentStack.last?.pendingModel == nil)
     #expect(store.state.subagentStack.last?.currentModel == newerModel.ref)
-    #expect(store.state.sessionDetail?.voice?.pendingModel == nil)
     #expect(store.state.sessions.first(where: { $0.id == "child" })?.model == newerModel.ref)
     #expect(store.state.sessionDetail?.familyPendingModels[child.id] == staleModel.ref)
 
     // Popping and re-pushing the subagent uses its snapshot (currentModel == newerModel.ref,
     // pendingModel == nil) instead of restoring parent.familyPendingModels[child.id].
     await store.send(.subagentsPopped(toDepth: 0))
-    await store.receive(\.sessionDetail.presented.voice.presented.targetChanged)
     await open("child", in: store)
-    await store.receive(\.sessionDetail.presented.voice.presented.targetChanged)
     #expect(store.state.subagentStack.last?.currentModel == newerModel.ref)
     #expect(store.state.subagentStack.last?.pendingModel == nil)
-    #expect(store.state.sessionDetail?.voice?.pendingModel == nil)
-    await store.skipInFlightEffects()
-  }
-
-  @Test func startingACallFromAPushedSubagentSyncsTheTopScreensVoiceInvariants() async throws {
-    let childModel = OpenCodeModelRef(id: "gpt-5.4", providerID: "openai", variant: "high")
-    let childURL = URL(string: "https://docs.example.com/subagent")!
-    var state = home()
-    state.waitingPicks[child.id] = childModel
-    state.sessionDetail?.familyTranscriptCache[child.id] = [
-      .userText(id: "child-message", text: "Explore the repo"),
-      .compaction(id: "cmp-child", info: .init(status: .completed)),
-    ]
-    state.sessionDetail?.beginAnswering()
-    state.sessionDetail?.$voiceModeEnabled.withLock { $0 = true }
-    state.sessionDetail?.$openAIAPIKey.withLock { $0 = "sk-test" }
-    defer {
-      state.sessionDetail?.$voiceModeEnabled.withLock { $0 = false }
-      state.sessionDetail?.$openAIAPIKey.withLock { $0 = nil }
-    }
-    #expect(state.sessionDetail?.isAnsweringRequest == true)
-
-    let store = store(state)
-
-    await open("child", in: store)
-    let childID = try #require(store.state.subagentStack.last?.id)
-    await store.send(.subagentStack(.element(id: childID, action: .browser(.open(childURL)))))
-
-    await store.send(.subagentStack(.element(id: childID, action: .voiceTapped)))
-    await store.receive(\.subagentStack)
-
-    let voice = try #require(store.state.sessionDetail?.voice)
-    #expect(voice.target.sessionID == "child")
-    #expect(voice.pendingModel == childModel, "starting a call from a pushed subagent carries its waiting model pick")
-    #expect(voice.targetNeedsInput == true, "starting a call from a pushed subagent reflects its pending requests")
-    #expect(voice.compactions[child.id] == "cmp-child", "starting a call from a pushed subagent seeds its finished compaction")
-    #expect(voice.viewing?.url == childURL, "starting a call from a pushed subagent carries its open browser page")
-    await store.skipInFlightEffects()
-  }
-
-  @Test func switchingToARestoredSessionDuringACallSyncsPendingRequestsAndEndsAnswering() async throws {
-    let otherModel = OpenCodeModelRef(id: "claude-sonnet-4", providerID: "anthropic", variant: "high")
-    var state = home()
-    state.sharedDrafts[SharedDraftTarget(sessionID: "other")] = SharedComposerDraft(text: "Parked message on other")
-    state.transcriptCache["other"] = [
-      .userText(id: "other-msg", text: "Deploy"),
-      .compaction(id: "cmp-other", info: .init(status: .completed)),
-    ]
-    var otherDetail = state.makeDetail(for: session("other"), cachedItems: state.transcriptCache["other"])
-    otherDetail.currentModel = otherModel
-    otherDetail.pendingModel = otherModel
-    otherDetail.hasLoadedPendingRequests = true
-    otherDetail.permissionRequests = [
-      .init(id: "other-perm", sessionID: "other", action: "shell", resources: ["deploy.sh"]),
-    ]
-    state.remember(otherDetail)
-
-    var voice = VoiceFeature.State(server: server, session: root)
-    voice.phase = .live
-    state.sessionDetail?.voice = voice
-
-    let store = store(state)
-    await store.send(.sessionTapped("other"))
-
-    let switched = try #require(store.state.sessionDetail)
-    #expect(switched.session?.id == "other")
-    #expect(switched.isAnsweringRequest, "a floating call leaves the composer, so the request docks")
-    #expect(switched.voice?.target.sessionID == "other")
-    #expect(switched.voice?.pendingModel == otherModel)
-    #expect(switched.voice?.targetNeedsInput == true, "restored pending requests on the target session sync to voice.targetNeedsInput")
-    #expect(switched.voice?.compactions["other"] == "cmp-other")
-
-    // Deferred switch (`selectedTranscriptResponse` when `transcriptCache` misses)
-    // runs the same `makeDetail` → `finishDetailTransition` → `reconcileInvariants` path.
-    await store.send(.sessionTapped("root"))
-    var deferredState = store.state
-    deferredState.transcriptCache.removeValue(forKey: "other")
-    let deferredStore = self.store(deferredState)
-    deferredStore.dependencies.openCodeClient.transcript = { _, sessionID, _ in
-      sessionID == "other"
-        ? [.userText(id: "other-msg", text: "Deploy"), .compaction(id: "cmp-other-2", info: .init(status: .completed))]
-        : []
-    }
-    await deferredStore.send(.sessionTapped("other"))
-    await deferredStore.receive(\.selectedTranscriptResponse)
-    await deferredStore.receive(\.sessionDetail.presented.transcriptResponse)
-    await deferredStore.receive(\.sessionDetail.presented.voice.presented.compactionObserved)
-    let deferredSwitched = try #require(deferredStore.state.sessionDetail)
-    #expect(deferredSwitched.session?.id == "other")
-    #expect(deferredSwitched.isAnsweringRequest)
-    #expect(deferredSwitched.voice?.target.sessionID == "other")
-    #expect(deferredSwitched.voice?.pendingModel == otherModel)
-    #expect(deferredSwitched.voice?.targetNeedsInput == true)
-    #expect(deferredSwitched.voice?.compactions["other"] == "cmp-other-2")
-    await deferredStore.skipInFlightEffects()
     await store.skipInFlightEffects()
   }
 
@@ -422,7 +209,7 @@ struct SubagentStackTests {
     await store.skipInFlightEffects()
   }
 
-  /// Opening a subagent already pushed (a link, the voice agent) goes back
+  /// Opening a subagent already pushed (a link) goes back
   /// to it; the root is never rebuilt as that subagent.
   @Test func openingAPushedSubagentAgainGoesBackToIt() async throws {
     let store = store(home(listingChild: true))
@@ -536,9 +323,6 @@ struct SubagentStackTests {
       shell: .init(id: "sh_1", command: "ls", sessionID: "root")
     )
     detail.folderBrowser = FolderBrowserFeature.State(server: server)
-    var voice = VoiceFeature.State(server: server, session: root)
-    voice.phase = .live
-    detail.voice = voice
     state.sessionDetail = detail
 
     let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
@@ -555,20 +339,17 @@ struct SubagentStackTests {
     }
     store.exhaustivity = .off(showSkippedAssertions: false)
 
-    // Start the 600ms debounced browser-viewing notification for the call,
-    // then switch family member (which clears sessionSheet and shellOutput)
-    // and end the call before 600ms elapses.
+    // Open the browser, then switch family member (which clears
+    // sessionSheet and shellOutput).
     await store.send(.sessionDetail(.presented(.browser(.open(URL(string: "https://example.com")!)))))
     await store.send(.sessionDetail(.presented(.familyPicked("child"))))
     #expect(store.state.sessionDetail?.sessionSheet == nil)
     #expect(store.state.sessionDetail?.shellOutput == nil)
 
-    // Clear voice and folderBrowser, then advance past the 600ms debounce and
-    // send late child and dismiss actions for each cleared child.
+    // Clear folderBrowser, then advance and send late child and dismiss
+    // actions for each cleared child.
     await store.send(.sessionDetail(.presented(.projectPickerDismissed)))
     #expect(store.state.sessionDetail?.folderBrowser == nil)
-    await store.send(.sessionDetail(.presented(.voice(.dismiss))))
-    #expect(store.state.sessionDetail?.voice == nil)
     await clock.advance(by: .milliseconds(700))
 
     await store.send(.sessionDetail(.presented(.sessionSheet(.failureDismissed))))
@@ -576,7 +357,6 @@ struct SubagentStackTests {
     await store.send(.sessionDetail(.presented(.shellOutput(.dismiss))))
     await store.send(.sessionDetail(.presented(.folderBrowser(.presented(.routesChanged([]))))))
     await store.send(.sessionDetail(.presented(.folderBrowser(.dismiss))))
-    await store.send(.sessionDetail(.presented(.voice(.dismiss))))
     await store.skipInFlightEffects()
   }
 

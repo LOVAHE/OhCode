@@ -15,12 +15,10 @@ extension HomeFeature {
         state.syncSeenItemsFromOpenDetail(sessionID: sessionID)
       }
       state.appLeft(at: appAwayDate.now)
-      return .merge(publishAppBadge(state), waitToSettleSessionActivity(state))
+      return .none
 
     case .backgroundHoldEnded:
-      let keeps = state.sessionDetail.map { detail in
-        (detail.voice.map { !$0.phase.isTerminal } ?? false) || detail.hasLiveDictation
-      } ?? false
+      let keeps = state.sessionDetail?.hasLiveDictation ?? false
       if state.connection.keepsStreamInBackground != keeps { state.connection.keepsStreamInBackground = keeps }
       return .none
 
@@ -85,7 +83,6 @@ extension HomeFeature {
          detail.isDraft,
          detail.draftProject == nil,
          !detail.hasPromptContent,
-         detail.voice == nil,
          !detail.hasLiveDictation {
         var recents = state.projectsByRecency
         let start = state.newSessionDirectory ?? directory
@@ -119,18 +116,11 @@ extension HomeFeature {
     if state.isConnected { state.initializeInbox() }
     // A restored session was open before any change could publish it.
     eventStreamFocus.publish(sceneWindow.id, state.streamFocusSessionIDs)
-    let voiceLiveActivity = voiceLiveActivity
     let dictationLiveActivity = dictationLiveActivity
     return .merge(
       state.isConnected
         ? .merge(refreshAttention(state), resolveActiveAncestry(state))
         : refreshSnapshot(&state),
-      .run { send in
-        for await command in voiceLiveActivity.commands() {
-          await send(.voiceCallCommand(command))
-        }
-      }
-      .cancellable(id: CancelID.voiceCallCommands, cancelInFlight: true),
       .run { send in
         for await command in dictationLiveActivity.commands() {
           await send(.dictationCommand(command))
@@ -284,7 +274,7 @@ extension HomeFeature {
         if state.lastViewedSessionIDs[state.server.persistenceID] != nil {
           state.$lastViewedSessionIDs.withLock { $0[state.server.persistenceID] = nil }
         }
-        state.sessionDetail = state.makeDraft(reason: VoiceFeature.State.MoveReason.sessionWentAway)
+        state.sessionDetail = state.makeDraft(reason: "the session went away on the server")
       } else if state.sessionDetail?.isDraft == true {
         // A draft opened before the first snapshot (cold launch, empty
         // cache) has no folders to offer; refresh its choices as the list
@@ -341,9 +331,8 @@ extension HomeFeature {
       let attention = needsAttentionRefresh ? refreshAttention(state) : .none
       let ancestry = resolveActiveAncestry(state)
       let prefetch = prefetchTranscripts(state)
-      let voiceSnapshot = Effect<Action>.merge(
+      let snapshotSettled = Effect<Action>.merge(
         .merge(staleUncachedReads),
-        notifyVoiceSnapshot(&state, activeIDs: snapshot.activeSessionIDs),
         .cancel(id: CancelID.snapshotRetry),
         .cancel(id: CancelID.lastKnownActivity),
         .cancel(id: CancelID.connectionGrace),
@@ -364,7 +353,7 @@ extension HomeFeature {
           attention,
           ancestry,
           prefetch,
-          voiceSnapshot,
+          snapshotSettled,
           detailActivity,
           subagentRuns,
           searchesServer,
@@ -375,7 +364,7 @@ extension HomeFeature {
           detailReconnected
         )
       }
-    return .merge(attention, ancestry, prefetch, voiceSnapshot, detailActivity, subagentRuns, searchesServer, detailReconnected)
+    return .merge(attention, ancestry, prefetch, snapshotSettled, detailActivity, subagentRuns, searchesServer, detailReconnected)
   }
 
   @inline(never)
@@ -476,15 +465,10 @@ extension HomeFeature {
     let server = state.server
     let roots = state.sessions
     let directories = Self.attentionDirectories(state)
-    let board = voiceSessionBoard
     return .run { send in
       try await clock.sleep(for: .milliseconds(150))
       if let sessionIDs = try? await openCodeClient.homeAttention(server, roots, directories) {
         await send(.attentionRefreshed(sessionIDs))
-        board.attentionRead(server.persistenceID, true)
-      } else if !Task.isCancelled {
-        // Kept rows stay on screen, but the delegator reports them as unknown.
-        board.attentionRead(server.persistenceID, false)
       }
     }
     .cancellable(id: CancelID.attention, cancelInFlight: true)

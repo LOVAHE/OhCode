@@ -46,7 +46,6 @@ extension SessionView {
             .hiddenUnderComposerPanel(composerPanelCovers)
       }
       composerCapsule
-        .hiddenUnderFloatingCall(floatingCallCovers)
         .environment(\.composerGlassOwnedByOnePicker, composerGlassOwnedByOnePicker)
         .background {
           OnePickerComposerProbe(controller: onePicker)
@@ -76,10 +75,9 @@ extension SessionView {
       // showing it never changes the transcript's insets.
       .overlay(alignment: .topTrailing) {
         if !hasComposerPills {
-          jumpToLatestButton(isShown: scrollEdgeBridge.showsJumpButton && !holdsClientToolCard)
+          jumpToLatestButton(isShown: scrollEdgeBridge.showsJumpButton)
             .hiddenUnderComposerPanel(composerPanelCovers)
-            // Above a resting orb too, which stands where the pills would.
-            .modifier(OrbClearanceLift(clearance: orbClearance, base: 44 + pillGap))
+            .offset(y: -(44 + pillGap))
         }
       }
       // A draft's recent projects stand above the composer as an overlay,
@@ -110,9 +108,8 @@ extension SessionView {
                     .hiddenUnderComposerPanel(composerPanelCovers)
             }
           }
-          // A stack's spacing above whatever comes first, and the resting
-          // orb's room: it stands over the area's top.
-          .modifier(OrbClearanceLift(clearance: orbClearance, base: pillGap))
+          // A stack's spacing above whatever comes first.
+          .offset(y: -pillGap)
       }
       .animation(Motion.microIn.animation(scrollEdgeBridge.showsJumpButton ? .enter : .exit, reduceMotion: reducedMotion), value: scrollEdgeBridge.showsJumpButton)
       // The list leaving, and folding down to its chosen row and back. The
@@ -125,6 +122,7 @@ extension SessionView {
       .animation(composerColumnAnimation(opening: listContext.connection != nil), value: listContext.connection != nil)
       .animation(composerColumnAnimation(opening: store.settledRequestLoadError != nil), value: store.settledRequestLoadError != nil)
       .padding(.top, 6)
+      .sessionTabBar(onCatchUpOpen == nil ? tabBar : nil, bridge: scrollEdgeBridge, isCovered: composerPanelCovers)
       // `safeAreaInset` supplies the home-indicator clearance when the
       // keyboard is hidden; with the keyboard up the pill needs its own
       // breathing room so it doesn't sit flush against the keys, and the
@@ -138,7 +136,6 @@ extension SessionView {
       .animation(composerColumnAnimation(opening: !queuedMessages.isEmpty), value: queuedMessages.map(\.id))
       .animation(composerColumnAnimation(opening: store.showsTodoProgress), value: store.showsTodoProgress)
       .animation(composerColumnAnimation(opening: store.hasBackgroundWork), value: store.hasBackgroundWork)
-      .animation(composerColumnAnimation(opening: callCapsuleStatus != nil), value: callCapsuleStatus)
       .animation(composerColumnAnimation(opening: store.offersSendTo), value: store.offersSendTo)
   }
 
@@ -150,10 +147,9 @@ extension SessionView {
     Motion.layout.animation(opening ? .enter : .exit, reduceMotion: reducedMotion)
   }
 
-  /// A panel grown out of the composer, or the Living Orb's card, stands over what sits above it.
+  /// A panel grown out of the composer stands over what sits above it.
   var composerPanelCovers: Bool {
     onePicker.isOpen || autocompleteController.isOpen
-      || floatingCallCovers
   }
 
   /// A touch another control owns (a held mic, the attachment menu's press,
@@ -205,27 +201,22 @@ extension SessionView {
   }
 
   var hasComposerPills: Bool {
-    store.hasBackgroundWork || !queuedMessages.isEmpty || callCapsuleStatus != nil || store.showsTodoProgress
+    store.hasBackgroundWork || !queuedMessages.isEmpty || store.showsTodoProgress
       || store.offersSendTo
   }
 
-  /// The call's status pill: reconnecting, or a lost call.
-  var callCapsuleStatus: VoiceCallStatus? { callStore?.composerStatus }
-
   /// The jump button in the pill rows.
-  private var showsPillJump: Bool { scrollEdgeBridge.showsJumpButton && !holdsClientToolCard }
+  private var showsPillJump: Bool { scrollEdgeBridge.showsJumpButton }
 
   /// The pill rows' layout and where Jump to latest stands: `ComposerPillRows`.
   @ViewBuilder private var composerPillStack: some View {
     let hasWork = store.hasBackgroundWork
     let hasQueued = !queuedMessages.isEmpty
     let hasTodo = store.showsTodoProgress
-    let callStatus = callCapsuleStatus
     let offersSendTo = store.offersSendTo
-    if hasWork || hasQueued || hasTodo || callStatus != nil || offersSendTo {
+    if hasWork || hasQueued || hasTodo || offersSendTo {
       ComposerPillRows(
         hasActivity: hasWork || offersSendTo,
-        hasCall: callStatus != nil,
         hasQueued: hasQueued || hasTodo,
         activity: {
           if hasWork {
@@ -241,12 +232,6 @@ extension SessionView {
             )
           } else {
             ComposerPillLabel(title: "Send to") { Image(systemName: "arrowshape.turn.up.right") }
-          }
-        },
-        call: {
-          if let callStatus {
-            VoiceCallStatusCapsule(status: callStatus) { callStore?.send($0.action) }
-            .motionMicroTransition()
           }
         },
         queued: {
@@ -266,9 +251,8 @@ extension SessionView {
         },
         rowJump: { jumpToLatestButton(isShown: showsPillJump, collapsesSlot: $0) },
         floatingJump: {
-          // Above a resting orb too.
           jumpToLatestButton(isShown: showsPillJump)
-            .modifier(OrbClearanceLift(clearance: orbClearance, base: 44 + ComposerTunables.pillGap.value))
+            .offset(y: -(44 + ComposerTunables.pillGap.value))
         }
       )
     }
@@ -395,11 +379,6 @@ extension SessionView {
       expanded: expanded,
       keepsSendVisible: true
     )
-    // A floating call holds the mic: the composer offers only typing.
-    if callOwnsAudio || callLanding, controls.trailing == .mic || controls.secondaryMic != .none {
-      if controls.trailing == .mic { controls.trailing = .send(enabled: false) }
-      controls.secondaryMic = .none
-    }
     return (expanded, controls)
   }
 
@@ -457,13 +436,11 @@ extension SessionView {
 
   /// Keep the field and controls mounted while layout changes, preserving focus,
   /// selection, and attachment-picker state through the expansion animation.
-  /// A call's rows grow out of the same glass.
   private var composerCapsule: some View {
     let docksRequest = docksRequest
     let showsRequestPanel = holdsRequestPanelRoom || lingersRequestPanel
-    let (callRoom, showsCallRows) = callRowsRoom(showsRequestPanel: showsRequestPanel)
-    let showsAutocomplete = !showsRequestPanel && !showsCallRows
-    let autocompleteExtent = showsCallRows ? callRoom : showsAutocomplete ? autocompleteController.glassExtent : 0
+    let showsAutocomplete = !showsRequestPanel
+    let autocompleteExtent = showsAutocomplete ? autocompleteController.glassExtent : 0
     let base = ZStack(alignment: .bottom) {
       // A pending request's panel grows up out of the composer on its
       // glass, and the composer's row below it becomes your own answer.
@@ -471,13 +448,13 @@ extension SessionView {
         .composerSwap(reducedMotion: reducedMotion)
     }
     .composerSurface(
-      panel: composerSurfacePanel(docksRequest: docksRequest, showsRequestPanel: showsRequestPanel, showsCallRows: showsCallRows),
+      panel: composerSurfacePanel(docksRequest: docksRequest, showsRequestPanel: showsRequestPanel),
       // Laid out from its arrival until its glass has folded.
       panelExtent: showsRequestPanel ? activeRequestPanelHeight : autocompleteExtent,
       // Under Reduce Motion the glass keeps its reach while it fades.
       panelReveal: lingersRequestPanel ? activeRequestPanelHeight : autocompleteExtent,
-      panelShown: docksRequest || callRoom > 0 || (showsAutocomplete && (reducedMotion ? autocompleteController.isOpen : autocompleteController.isShown)),
-      controlsTakeTouches: composerPresentation.expanded, panelHidden: floatingCallCovers
+      panelShown: docksRequest || (showsAutocomplete && (reducedMotion ? autocompleteController.isOpen : autocompleteController.isShown)),
+      controlsTakeTouches: composerPresentation.expanded
     )
     .simultaneousGesture(
       DragGesture(minimumDistance: 10, coordinateSpace: .named(AttachmentMenuAnchors.space))
@@ -491,14 +468,14 @@ extension SessionView {
     .background { ComposerKeyboardDismissal(input: { scrollEdgeBridge.sendTransition.input }) }
     // The panel is drawn above the bar's frame; the session makes room for
     // it as it grows and keeps it until the glass has folded, so nothing
-    // under the panel moves while it shows. A call's bar never leaves it.
+    // under the panel moves while it shows.
     // With and without the panel's room, as laid out frame by frame (the
     // room animates): their difference is the room, exactly, mid-animation too.
     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bar in
       requestPanelMeasures.inputs.bar = bar
       syncRequestPanelInputs()
     }
-    .padding(.top, requestPanelRoom + callRoom)
+    .padding(.top, requestPanelRoom)
     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { capsule in
       requestPanelMeasures.inputs.capsule = capsule
       syncRequestPanelInputs()
@@ -533,20 +510,18 @@ extension SessionView {
       // may never change again, so the glass takes it as laid out now.
       if let height = requestPanelGesture.laidOut { followRequestPanel(height: height) }
       showsBackgroundWork = false
-      // The call's card makes way in `floatingCallCoverage`.
       if attachmentMenu != .closed {
         withAnimation(AttachmentMenuMotion.close(reduceMotion: reducedMotion)) { attachmentMenu = .closed }
       }
       closeModelPanels()
     }
-    .onChange(of: holdsClientToolCard) { _, held in if held { clearOverClientToolCard() } }
     .background {
       // Behind the composer, so its × stays reachable: a tap anywhere else
       // or a downward drag dismisses the menu or the photo card.
       switch ComposerDismissTarget.current(
         attachmentMenuOpen: attachmentMenu != .closed,
         autocompleteOpen: store.autocomplete.isOpen,
-        autocompleteDrawn: showsAutocomplete && !floatingCallCovers
+        autocompleteDrawn: showsAutocomplete
       ) {
       case .attachmentMenu:
         AttachmentMenuDismissArea(onDismiss: closeAttachmentMenu, extent: 4_000)
@@ -585,11 +560,6 @@ extension SessionView {
     .background { if ComposerExpandTrace.isEnabled { ComposerExpandProbeView(role: .capsule) } }
     #endif
     .coordinateSpace(.named(dictationRowSpace))
-    // The inline photo picker can't stay under a call's transcript.
-    .onChange(of: hasCall) { _, hasCall in
-      guard hasCall, attachmentMenu != .closed else { return }
-      withAnimation(AttachmentMenuMotion.close(reduceMotion: reducedMotion)) { attachmentMenu = .closed }
-    }
     return attachComposerAutocomplete(to: base)
   }
 
@@ -642,11 +612,9 @@ extension SessionView {
   }
 
   @ViewBuilder
-  private func composerSurfacePanel(docksRequest: Bool, showsRequestPanel: Bool, showsCallRows: Bool) -> some View {
+  private func composerSurfacePanel(docksRequest: Bool, showsRequestPanel: Bool) -> some View {
     if showsRequestPanel || docksRequest {
       requestPanel(isShown: docksRequest)
-    } else if showsCallRows, let callStore {
-      VoiceCallRowsPanelContent(store: callStore, panel: callRowsPanel, live: callRows)
     } else {
       ComposerAutocompletePanel(controller: autocompleteController) { rowID in
         store.send(.autocomplete(.rowChosen(rowID)))
@@ -908,7 +876,7 @@ extension SessionView {
                     store.send(.nonSendNewlineInserted($0))
                   },
                   onDropTargetedChange: { isImageDropTargeted = $0 },
-                  refusesFocus: { [onePicker, covered = floatingCallCovers] in onePicker.isOpen || covered },
+                  refusesFocus: { [onePicker] in onePicker.isOpen },
                   returnKeySends: store.returnKeySends,
                   sendTransition: scrollEdgeBridge.sendTransition,
                   autocompleteBridge: configuredAutocompleteBridge,
@@ -930,8 +898,8 @@ extension SessionView {
           .accessibilityHidden(recording)
           // In a leaf of its own: only it observes every keystroke.
           .modifier(ComposerDraftWatch(store: store) { old, new in
-            // The photo sheet rests on the keyboard over the field: typing
-            // folds it away so the text shows where it lands.
+            // The draft changing under the photo sheet folds it away so the
+            // text shows where it lands.
             if photoSheet.isOpen, old != new { closePhotoSheet() }
             // Vertical-axis fields swallow the send key as a newline; a single
             // appended "\n" is the return key (pastes never match this shape).
@@ -1111,17 +1079,6 @@ extension SessionView {
     }
     #endif
     .animation(Motion.swap.animation(isImageDropTargeted ? .enter : .exit, reduceMotion: reducedMotion), value: isImageDropTargeted)
-    // Under the Living Orb's card the composer is behind its glass: its
-    // container would otherwise take VoiceOver's and XCUITest's touches.
-    // Only added while hidden, and inside the container: an explicit `false`
-    // unhid every hidden view inside (the hold layer over Stop), and after
-    // the container it stretched its frame over them (the menu's 4,000 pt
-    // dismiss area). Not for the model list: the composer fades out to
-    // nothing under it (`OnePickerComposerFade`), which hides it from
-    // VoiceOver too, and hiding it here while its glass turned to `.identity`
-    // left Send's accessibility frame stretched over the whole composer once
-    // the list closed, so VoiceOver and XCTest lost Send after every pick.
-    .accessibilityHidden(true, isEnabled: floatingCallCovers)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("session-composer")
     // Answering, escape from the bar's controls dismisses as the panel's

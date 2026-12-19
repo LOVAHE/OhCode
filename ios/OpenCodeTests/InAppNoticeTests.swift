@@ -1,7 +1,6 @@
 import ComposableArchitecture
 import Foundation
 import Testing
-import UserNotifications
 @testable import OpenCode
 
 @MainActor
@@ -33,8 +32,6 @@ struct InAppNoticeTests {
   struct Recorded {
     let haptics = LockIsolated<[String]>([])
     let announcements = LockIsolated<[String]>([])
-    let cleared = LockIsolated<[Set<String>]>([])
-    let clearedNeedsInput = LockIsolated<[Set<String>]>([])
   }
 
   func store(
@@ -53,10 +50,6 @@ struct InAppNoticeTests {
       $0.accessibilityAnnouncer = .init { text, urgent in
         recorded.announcements.withValue { $0.append(urgent ? "urgent: \(text)" : text) }
       }
-      $0.deliveredNotifications = .init(
-        removeAll: { ids in recorded.cleared.withValue { $0.append(ids) } },
-        removeNeedsInput: { ids in recorded.clearedNeedsInput.withValue { $0.append(ids) } }
-      )
       $0.openCodeClient.viewSession = { _, _, _ in }
       $0.openCodeClient.transcript = { _, _, _ in [] }
       $0.openCodeClient.homeAttention = { _, _, _ in attention.value }
@@ -358,48 +351,5 @@ struct InAppNoticeTests {
     #expect(store.state.inAppNotice == nil)
     #expect(store.state.sessionDetail?.session?.id == "upload")
     await store.skipInFlightEffects()
-  }
-
-  // MARK: Notification Center
-
-  @Test func viewingASessionClearsItsDeliveredNotifications() async {
-    var state = home()
-    state.transcriptCache = ["login": []]
-    let recorded = Recorded()
-    let store = store(state, mode: .off, recorded: recorded)
-    await store.send(.sessionTapped("login"))
-    await store.finish()
-    #expect(recorded.cleared.value.last == ["login"])
-  }
-
-  @Test func answeringARequestClearsItsNeedsInputNotifications() async {
-    var state = home()
-    state.attentionSessionIDs = ["upload", "login"]
-    let recorded = Recorded()
-    let store = store(state, mode: .off, recorded: recorded)
-    await store.send(.attentionRefreshed(["login"]))
-    await store.finish()
-    #expect(recorded.clearedNeedsInput.value == [["upload"]])
-  }
-
-  @Test func bannersForOtherSessionsGoOnlyToNotificationCenterWhileNoticesAreOn() {
-    let presentation = DeliveredNotifications.presentation
-    #expect(presentation("ses_a", "ses_a", .all) == [])
-    #expect(presentation("ses_b", "ses_a", .off) == [.banner, .sound, .list])
-    #expect(presentation("ses_b", "ses_a", .needsInput) == [.list])
-    #expect(presentation("ses_b", nil, .all) == [.list])
-    #expect(presentation(nil, "ses_a", .all) == [.banner, .sound, .list])
-  }
-
-  @Test func needsInputStatusesAreTheOnlyOnesClearedOnAnswer() {
-    func content(_ status: String) -> UNMutableNotificationContent {
-      let content = UNMutableNotificationContent()
-      content.threadIdentifier = "ses_a"
-      content.userInfo = ["opencode": ["sessionID": "ses_a", "status": status]]
-      return content
-    }
-    #expect(DeliveredNotifications.isNeedsInput(content("permission")))
-    #expect(!DeliveredNotifications.isNeedsInput(content("succeeded")))
-    #expect(DeliveredNotifications.sessionID(of: content("succeeded")) == "ses_a")
   }
 }

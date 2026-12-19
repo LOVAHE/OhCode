@@ -25,21 +25,19 @@ extension SessionFeature.State {
   }
 
   func updatesWatermark(for reason: SessionFeature.RefreshReason) -> Int64? {
-    let opens: Bool
-    switch reason {
-    case .invalidation, .settlement: opens = false
-    case .open: opens = true
-    default: return nil
-    }
     guard let session = self.session,
           let watermark = transcriptWatermark,
           watermark.serverID == server.persistenceID,
           watermark.sessionID == session.id,
           watermark.revertMessageID == session.revertMessageID else { return nil }
-    if opens {
-      guard session.revertMessageID == nil, !items.isEmpty, !SessionFeature.holdsRunningCompaction(items) else { return nil }
-    } else {
+    switch reason {
+    case .invalidation, .settlement:
       guard missedEvents == nil, initialTranscriptIsFresh else { return nil }
+    case .open:
+      guard session.revertMessageID == nil, !items.isEmpty, !SessionFeature.holdsRunningCompaction(items) else { return nil }
+    case .resume, .reconnect, .runState, .watchdog, .snapshot:
+      guard initialTranscriptIsFresh, session.revertMessageID == nil, !items.isEmpty,
+            !SessionFeature.holdsRunningCompaction(items) else { return nil }
     }
     return watermark.value
   }
@@ -73,6 +71,19 @@ extension SessionFeature {
       default: false
       }
     }
+
+    var readsWholeWindow: Bool {
+      switch self {
+      case .invalidation, .settlement: false
+      default: true
+      }
+    }
+  }
+
+  nonisolated static func updatesAreUnsupported(_ error: OpenCodeClientError) -> Bool {
+    if error.isUnsupported { return true }
+    guard let status = error.statusCode else { return false }
+    return (400..<500).contains(status) && ![401, 403, 408, 429].contains(status)
   }
 
 
@@ -143,6 +154,17 @@ extension SessionFeature {
     guard state.missedEvents == nil, state.streamIsHealthy, state.isSettled || state.streamSupportsProjection,
           let silence = serverLink.streamSilence(state.server.persistenceID) else { return false }
     return silence < HomeConnectionFeature.foregroundSilence
+  }
+
+  func streamCoveredAbsence(_ state: State) -> Bool {
+    state.refresh == nil && !state.owedReads.owes(.transcript) && !state.refreshFailed && state.initialTranscriptIsFresh
+      && serverLink.streamIsOpen(state.server.persistenceID) && streamCarriesContent(state)
+  }
+
+  func streamRestartsOnReturn(_ state: State) -> Bool {
+    let id = state.server.persistenceID
+    guard serverLink.streamIsOpen(id), let silence = serverLink.streamSilence(id) else { return true }
+    return silence >= HomeConnectionFeature.foregroundSilence
   }
 
   func stopWatchdog(_ state: inout State) -> Effect<Action> {
@@ -257,8 +279,14 @@ extension SessionFeature {
         catch { return nil }
       }
       async let sessionRead: OpenCodeSession? = try? await client.getSession(server, session.id)
-      guard let updates = try await client.transcriptUpdates(server, session.id, watermark, Self.initialFetchLimit),
-            !updates.hasMore else {
+      let answered: OpenCodeTranscriptUpdates?
+      do throws(OpenCodeClientError) {
+        answered = try await client.transcriptUpdates(server, session.id, watermark, Self.initialFetchLimit)
+      } catch {
+        guard Self.updatesAreUnsupported(error) else { throw error }
+        answered = nil
+      }
+      guard let updates = answered, !updates.hasMore else {
         let loaded = try await client.transcriptWithContextUsageAndCursor(server, session.id, Self.initialFetchLimit)
         let read = await sessionRead
         return .init(
@@ -335,7 +363,7 @@ extension SessionFeature {
     let target: RefreshTarget = if let messageID = reason.messageID, messageIsInWindow {
       .message(messageID)
     } else if let updatesWatermark {
-      .updates(updatesWatermark, coalesces: reason != .open, readsContext: reason == .open && readsContext)
+      .updates(updatesWatermark, coalesces: !reason.readsWholeWindow, readsContext: reason.readsWholeWindow && readsContext)
     } else {
       .page(client.beginTranscript(server, session.id, Self.initialFetchLimit, true))
     }

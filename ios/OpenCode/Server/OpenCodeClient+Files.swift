@@ -193,9 +193,12 @@ nonisolated extension OpenCodeClient {
     request.setValue("application/json", forHTTPHeaderField: "Accept")
     server.authorize(&request)
 
-    let observation = NetworkObservation(request: request, diagnosticPath: "/api/experimental/fs/write")
+    let fileBytes = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize
+    let observation = NetworkObservation(request: request, diagnosticPath: "/api/experimental/fs/write", uploadBytes: fileBytes)
     defer { observation.end() }
     @Dependency(\.openCodeTransport) var sessions
+    @Dependency(\.readCoalescer) var coalescer
+    defer { coalescer.invalidate(serverID: server.persistenceID) }
     let data: Data
     let response: URLResponse
     do {

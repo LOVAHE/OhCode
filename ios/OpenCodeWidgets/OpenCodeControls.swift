@@ -3,25 +3,10 @@ import SwiftUI
 import WidgetKit
 
 /// Control Center, Lock Screen and Action button controls. Each opens the
-/// app, which runs the intent (see ControlIntents.swift). Start Call and
-/// Open Session are set up for a session, Last Viewed Session by default.
+/// app, which runs the intent (see ControlIntents.swift). Open Session is
+/// set up for a session, Last Viewed Session by default.
 /// Names, symbols and descriptions come from `OpenCodeControlInfo`, which
 /// Settings › Controls & Shortcuts lists too.
-struct StartCallControl: ControlWidget {
-  private let info = OpenCodeControlInfo.startCall
-
-  var body: some ControlWidgetConfiguration {
-    AppIntentControlConfiguration(kind: info.id, provider: SessionControlProvider()) { value in
-      ControlWidgetButton(action: StartCallControlIntent(target: value.targetID)) {
-        Label(String(localized: info.title), systemImage: info.symbol)
-        Text(value.title)
-      }
-    }
-    .displayName(info.title)
-    .description(info.summary)
-  }
-}
-
 struct OpenSessionControl: ControlWidget {
   private let info = OpenCodeControlInfo.openSession
 

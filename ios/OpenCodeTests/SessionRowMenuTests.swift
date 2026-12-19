@@ -4,9 +4,9 @@ import Testing
 import UIKit
 @testable import OpenCode
 
-/// The session rows' press-and-hold menu (`SessionRowMenu`), shared by the
-/// drawer and the Inbox Sidebar, and its Rename and Archive; the session
-/// header's Archive; the drawer's Archived row.
+/// The drawer's session rows' press-and-hold menu (`SessionRowMenu`), and
+/// its Rename and Archive; the session header's Archive; the drawer's
+/// Archived row.
 @MainActor
 @Suite(.serialized)
 struct SessionRowMenuTests {
@@ -35,7 +35,7 @@ struct SessionRowMenuTests {
       isDrawerVisible: true, customBottom: false, hardBottomEdge: false, topGap: 0, bottomGap: 0,
       style: DrawerListStyle()
     )
-    return DrawerListModel.build(state: state, inputs: inputs, liftedID: nil, catchUpMounted: false, whatsNewMounted: false)
+    return DrawerListModel.build(state: state, inputs: inputs, liftedID: nil, catchUpMounted: false)
   }
 
   private func rows(_ state: HomeFeature.State) -> [DrawerListItem] {
@@ -45,14 +45,11 @@ struct SessionRowMenuTests {
   // MARK: The menu
 
   /// Rename sits after Pin, Hide and Mute are gone, Archive sits after Read and
-  /// before Delete (not destructive), Inbox Sidebar leaves Pin out, Multiple Windows leads.
-  @Test func oneMenuForBothListsWithArchiveBeforeDelete() {
+  /// before Delete (not destructive), Multiple Windows leads.
+  @Test func oneMenuWithArchiveBeforeDelete() {
     let state = home()
     #expect(state.sessionRowMenu(other, isPinned: false, opensWindows: false) == [[
       .pin(isPinned: false), .rename, .read(isUnread: true), .archive, .delete,
-    ]])
-    #expect(state.sessionRowMenu(session, isPinned: nil, opensWindows: false) == [[
-      .rename, .read(isUnread: false), .archive, .delete,
     ]])
     #expect(state.sessionRowMenu(session, isPinned: true, opensWindows: true) == [
       [.openInNewWindow],
@@ -66,7 +63,7 @@ struct SessionRowMenuTests {
     #expect(!SessionRowMenuItem.archive.isDestructive)
     #expect(SessionRowMenuItem.delete.isDestructive)
     #expect(SessionRowMenuItem.rename.action(for: session) == .renameSessionTapped("ses_a"))
-    #expect(SessionRowMenuItem.archive.action(for: session) == .inboxSidebar(.archiveTapped(sessionID: "ses_a", title: "Audit fixes")))
+    #expect(SessionRowMenuItem.archive.action(for: session) == .archive(.archiveTapped(sessionID: "ses_a", title: "Audit fixes")))
     #expect(SessionRowMenuItem.delete.action(for: session) == .deleteSessionTapped("ses_a"))
     #expect(SessionRowMenuItem.read(isUnread: true).action(for: other) == .markRead("ses_b"))
     #expect(SessionRowMenuItem.openInNewWindow.action(for: session) == nil)
@@ -356,12 +353,12 @@ struct SessionRowMenuTests {
     }
     #expect(rows(store.state).contains(.session("ses_a")))
     await store.send(SessionRowMenuItem.archive.action(for: session)!) {
-      $0.inboxSidebarStatus.archivedIDs = ["ses_a"]
+      $0.archiveStatus.archivedIDs = ["ses_a"]
     }
     #expect(!rows(store.state).contains(.session("ses_a")))
     #expect(!store.state.visibleSessions.contains { $0.id == "ses_a" })
-    await store.receive(\.inboxSidebar.archiveResponse) {
-      $0.inboxSidebarStatus.archivedIDs = []
+    await store.receive(\.archive.archiveResponse) {
+      $0.archiveStatus.archivedIDs = []
       $0.sessions[0].archivedMilliseconds = 1_000_000
       $0.$sessionReadDates.withLock { $0["\(server.persistenceID)|ses_a"] = Date(timeIntervalSince1970: 500) }
       $0.setSeenWatermark(SessionSeenWatermark(itemID: nil, viewedMilliseconds: 2_000), for: "ses_a")
@@ -383,19 +380,19 @@ struct SessionRowMenuTests {
       }
     }
     await store.send(SessionRowMenuItem.archive.action(for: session)!) {
-      $0.inboxSidebarStatus.archivedIDs = ["ses_a"]
+      $0.archiveStatus.archivedIDs = ["ses_a"]
     }
-    await store.receive(\.inboxSidebar.archiveResponse) {
-      $0.inboxSidebarStatus.archivedIDs = []
-      $0.inboxSidebarStatus.archiveError = "Couldn’t archive “Audit fixes”. Offline"
+    await store.receive(\.archive.archiveResponse) {
+      $0.archiveStatus.archivedIDs = []
+      $0.archiveStatus.archiveError = "Couldn’t archive “Audit fixes”. Offline"
     }
     let model = list(store.state)
     #expect(rows(store.state).contains(.session("ses_a")))
     #expect(model.sections[.top]?.contains(.deletionError) == true)
     #expect(model.deletionError == "Couldn’t archive “Audit fixes”. Offline")
     await clock.advance(by: .seconds(3))
-    await store.receive(\.inboxSidebar.archiveErrorCleared) {
-      $0.inboxSidebarStatus.archiveError = nil
+    await store.receive(\.archive.archiveErrorCleared) {
+      $0.archiveStatus.archiveError = nil
     }
     #expect(list(store.state).sections[.top]?.contains(.deletionError) == false)
   }
@@ -412,11 +409,11 @@ struct SessionRowMenuTests {
       $0.openCodeClient.viewSession = { _, _, _ in }
     }
     store.exhaustivity = .off
-    await store.send(.inboxSidebar(.archiveTapped(sessionID: "ses_b", title: "Other")))
-    await store.receive(\.inboxSidebar.archiveResponse)
+    await store.send(.archive(.archiveTapped(sessionID: "ses_b", title: "Other")))
+    await store.receive(\.archive.archiveResponse)
     #expect(store.state.openAtLaunch == .session("ses_a", unchecked: .newSession))
-    await store.send(.inboxSidebar(.archiveTapped(sessionID: "ses_a", title: "Audit fixes")))
-    await store.receive(\.inboxSidebar.archiveResponse)
+    await store.send(.archive(.archiveTapped(sessionID: "ses_a", title: "Audit fixes")))
+    await store.receive(\.archive.archiveResponse)
     #expect(store.state.openAtLaunch == .newSession)
     #expect(store.state.openAtLaunchTitle == nil)
     await store.finish()
@@ -440,8 +437,8 @@ struct SessionRowMenuTests {
     store.exhaustivity = .off(showSkippedAssertions: false)
     await store.send(.sessionDetail(.presented(.sessionMenu(.archiveTapped))))
     await store.receive(\.sessionDetail.presented.delegate.archiveSession, "ses_a")
-    await store.receive(\.inboxSidebar.archiveTapped)
-    await store.receive(\.inboxSidebar.archiveResponse)
+    await store.receive(\.archive.archiveTapped)
+    await store.receive(\.archive.archiveResponse)
     #expect(store.state.sessions.first { $0.id == "ses_a" }?.isArchived == true)
     #expect(store.state.sessionDetail?.session?.id == "ses_a")
     await store.skipInFlightEffects()
@@ -456,14 +453,14 @@ struct SessionRowMenuTests {
     var state = home()
     // Hidden while archived list hasn't loaded yet or is empty.
     #expect(list(state).sections[.recents]?.contains(.archived) == false)
-    state.inboxSidebarStatus.archived.sessions = []
+    state.archiveStatus.archived.sessions = []
     #expect(list(state).sections[.recents]?.contains(.archived) == false)
 
     let archived = OpenCodeSession(
       id: "ses_arch", title: "Old run", projectID: "p", directory: "/project",
       updatedAt: Date(timeIntervalSince1970: 10), archivedMilliseconds: 10_000
     )
-    state.inboxSidebarStatus.archived.sessions = [archived]
+    state.archiveStatus.archived.sessions = [archived]
     #expect(list(state).sections[.recents]?.last == .archived)
     state.sessionPages.older.next = "cursor"
     #expect(list(state).sections[.recents]?.last == .footer)
@@ -476,7 +473,7 @@ struct SessionRowMenuTests {
     #expect(list(state).sections[.recents] == [.empty, .archived])
 
     // Hidden again once the last archived session is deleted or unarchived.
-    state.inboxSidebarStatus.archived.unarchivingIDs = ["ses_arch"]
+    state.archiveStatus.archived.unarchivingIDs = ["ses_arch"]
     #expect(list(state).sections[.recents] == [.empty])
   }
 

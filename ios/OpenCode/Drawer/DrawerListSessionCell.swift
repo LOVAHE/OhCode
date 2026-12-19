@@ -33,6 +33,8 @@ final class DrawerListSessionCell: UICollectionViewCell {
   private let dot = UIImageView()
   private let ring = DrawerListActivityRing()
   private let time = UILabel()
+  private let snippet = UILabel()
+  private let note = UILabel()
   private let surface = DrawerRowInteraction.DrawerRowView()
   private var coordinator: DrawerRowInteraction.Coordinator?
   private let element = DrawerListRowAccessibilityView()
@@ -84,6 +86,12 @@ final class DrawerListSessionCell: UICollectionViewCell {
     time.textAlignment = .right
     time.alpha = 0
     slide.addSubview(time)
+    for label in [snippet, note] {
+      label.numberOfLines = 1
+      label.lineBreakMode = .byTruncatingTail
+      label.isHidden = true
+      slide.addSubview(label)
+    }
     slide.accessibilityElementsHidden = true
     surface.accessibilityElementsHidden = true
     // A cell always reports as a Cell; the row's own view reports as a
@@ -140,7 +148,7 @@ final class DrawerListSessionCell: UICollectionViewCell {
     let onTint = row.selected && style.row.selection == .tint
     let color: UIColor = if onTint {
       .white
-    } else if row.muted {
+    } else if row.muted || row.deletedOnServer {
       .secondaryLabel
     } else if emphasis == .active, style.unreadTone != .primary {
       style.unreadTone.uiColor
@@ -168,6 +176,7 @@ final class DrawerListSessionCell: UICollectionViewCell {
 
     time.font = DrawerListFonts.monospacedDigits(DrawerListFonts.font(.footnote, weight: .regular, traits: traits))
     time.text = row.time
+    configureSubtitles(row, traits: traits, onTint: onTint)
 
     // The selected row's mark: the shipped fill, the accent behind it, an
     // outline, or a bar at its leading edge.
@@ -190,7 +199,14 @@ final class DrawerListSessionCell: UICollectionViewCell {
     element.accessibilityIdentifier = "drawer-session-row-\(row.session.id)"
     element.accessibilityLabel = row.title
     element.accessibilityValue = row.accessibilityValue
-    element.accessibilityTraits = row.selected ? [.button, .selected] : .button
+    element.accessibilityTraits = row.deletedOnServer ? [.button, .notEnabled] : row.selected ? [.button, .selected] : .button
+    surface.isUserInteractionEnabled = !row.deletedOnServer
+    guard !row.deletedOnServer else {
+      element.accessibilityCustomActions = []
+      element.activate = nil
+      setNeedsLayout()
+      return
+    }
     var custom = [
       UIAccessibilityCustomAction(name: row.isPinnedSection ? "Unpin" : "Pin") { _ in actions.togglePin(); return true },
       UIAccessibilityCustomAction(name: "Rename") { _ in actions.rename(); return true },
@@ -217,6 +233,46 @@ final class DrawerListSessionCell: UICollectionViewCell {
       Motion.microIn.animate(reduceMotion: false) { self.layoutIfNeeded() }
     }
   }
+
+  private func configureSubtitles(_ row: DrawerListRow, traits: UITraitCollection, onTint: Bool) {
+    let base = onTint ? UIColor.white.withAlphaComponent(0.8) : UIColor.secondaryLabel
+    if let found = row.snippet {
+      let font = DrawerListFonts.font(.subheadline, weight: .regular, traits: traits)
+      let text = NSMutableAttributedString(string: found.text, attributes: [.font: font, .foregroundColor: base])
+      let length = (found.text as NSString).length
+      let lower = min(found.highlight.lowerBound, length)
+      let upper = min(found.highlight.upperBound, length)
+      if upper > lower {
+        text.addAttributes([
+          .font: DrawerListFonts.font(.subheadline, weight: .semibold, traits: traits),
+          .foregroundColor: onTint ? UIColor.white : UIColor.label,
+        ], range: NSRange(location: lower, length: upper - lower))
+      }
+      snippet.attributedText = text
+      snippet.isHidden = false
+    } else {
+      snippet.attributedText = nil
+      snippet.isHidden = true
+    }
+    if row.deletedOnServer {
+      note.font = DrawerListFonts.font(.footnote, weight: .regular, traits: traits)
+      note.textColor = onTint ? UIColor.white.withAlphaComponent(0.8) : .tertiaryLabel
+      note.text = String(localized: "Deleted on server")
+      note.isHidden = false
+    } else {
+      note.text = nil
+      note.isHidden = true
+    }
+  }
+
+  private static func subtitleHeights(for row: DrawerListRow, traits: UITraitCollection) -> [CGFloat] {
+    var heights: [CGFloat] = []
+    if row.snippet != nil { heights.append(ceil(DrawerListFonts.font(.subheadline, weight: .regular, traits: traits).lineHeight)) }
+    if row.deletedOnServer { heights.append(ceil(DrawerListFonts.font(.footnote, weight: .regular, traits: traits).lineHeight)) }
+    return heights
+  }
+
+  static let subtitleGap: CGFloat = 2
 
   private func setHeld(_ held: Bool) {
     guard held != isHeld else { return }
@@ -371,8 +427,13 @@ final class DrawerListSessionCell: UICollectionViewCell {
     if row.project != nil {
       line = max(line, DrawerListProjectTile.side(base: style.row.projectIconSize, category: traits.preferredContentSizeCategory))
     }
-    return max(style.rowHeight, line) + style.row.rowGap
+    let subtitles = subtitleHeights(for: row, traits: traits)
+    guard !subtitles.isEmpty else { return max(style.rowHeight, line) + style.row.rowGap }
+    let content = line + subtitles.reduce(0) { $0 + subtitleGap + $1 }
+    return max(style.rowHeight, content + 2 * subtitleInset) + style.row.rowGap
   }
+
+  static let subtitleInset: CGFloat = 8
 
   override func preferredLayoutAttributesFitting(_ attributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
     guard let row else { return attributes }
@@ -418,7 +479,9 @@ final class DrawerListSessionCell: UICollectionViewCell {
     bar.layer.cornerRadius = 1.5
 
     let lineHeight = max(title.lineHeight, tile.isHidden ? 0 : tile.side)
-    let lineMidY = (height - lineHeight) / 2 + lineHeight / 2
+    let subtitles = Self.subtitleHeights(for: row, traits: traitCollection)
+    let contentHeight = lineHeight + subtitles.reduce(0) { $0 + Self.subtitleGap + $1 }
+    let lineMidY = (height - contentHeight) / 2 + lineHeight / 2
 
     var x = style.textInset
     if !tile.isHidden {
@@ -429,13 +492,20 @@ final class DrawerListSessionCell: UICollectionViewCell {
     let statusInset = row.indicator == .none ? 0 : indicator + style.row.statusGap
     let titleMaxX = width - style.trailingInset - statusInset
     place(title, CGRect(x: x, y: lineMidY - lineHeight / 2, width: max(0, titleMaxX - x), height: lineHeight))
+    var subtitleY = lineMidY + lineHeight / 2
+    let subtitleWidth = max(0, width - style.trailingInset - x)
+    for (label, labelHeight) in zip([snippet, note].filter { !$0.isHidden }, subtitles) {
+      subtitleY += Self.subtitleGap
+      place(label, CGRect(x: x, y: subtitleY, width: subtitleWidth, height: labelHeight))
+      subtitleY += labelHeight
+    }
     let indicatorX = width - style.trailingInset - indicator
     place(ring, CGRect(x: indicatorX + 2, y: lineMidY - 7, width: 14, height: 14))
     place(dot, CGRect(x: indicatorX, y: lineMidY - indicator / 2, width: indicator, height: indicator))
 
     // Right-aligned in the gutter the slide opens, `spacing` before the row.
     let timeSize = time.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: height))
-    place(time, CGRect(x: -DrawerTimeReveal.spacing - timeSize.width, y: (height - timeSize.height) / 2, width: timeSize.width, height: timeSize.height))
+    place(time, CGRect(x: -DrawerTimeReveal.spacing - timeSize.width, y: lineMidY - timeSize.height / 2, width: timeSize.width, height: timeSize.height))
   }
 }
 

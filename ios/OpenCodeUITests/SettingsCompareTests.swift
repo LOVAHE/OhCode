@@ -65,7 +65,6 @@ final class SettingsCompareTests: SessionLabUITestCase {
   /// switched on (p217), then scrolled to its end.
   func testExperimentalSettings() async throws {
     try await start(mode: "markdown", launchArguments: ["-tuning-enabled", "NO"])
-    // Not `openDrawer()`: an earlier run may have left Inbox Sidebar's rows.
     tap(button("Open sessions"))
     XCTAssertTrue(button("Settings").waitForExistence(timeout: 5))
     try await Task.sleep(for: .seconds(1))
@@ -282,73 +281,6 @@ final class SettingsCompareTests: SessionLabUITestCase {
     try await markSyncEnd()
     try await Task.sleep(for: .milliseconds(600))
   }
-  /// Settings › Voice redesign: Model + provider key row (OpenAI Verified ->
-  /// Grok Missing -> OpenAI Verified), then Voice picker with TTS preview playback.
-  func testVoiceSettingsRedesign() async throws {
-    try await start(
-      mode: "markdown",
-      launchArguments: [
-        "-voice-mode-enabled", "<true/>",
-        "-voice-engine", "gpt-live",
-        "-voice-call-voice", "cedar",
-        "-tuning-enabled", "NO",
-      ],
-      environment: launchEnvironment.merging([
-        "OPENCODE_LAB_VOICE_DEMO": "1",
-        "OPENCODE_LAB_VOICE_MUTE_OUTPUT": "1",
-        "OPENCODE_LAB_OPENAI_KEY": "lab-voice-preview-key",
-        "OPENCODE_LAB_XAI_KEY": "NONE",
-        "OPENCODE_LAB_RAISE_TO_TALK_SUPPORTED": "1",
-      ]) { $1 }
-    )
-    try await openDrawer()
-    tap(button("Settings"))
-    XCTAssertTrue(settingsBar.waitForExistence(timeout: 5))
-    let settingsVoice = app.buttons["settings-voice"]
-    XCTAssertTrue(settingsVoice.waitForExistence(timeout: 5))
-    tap(settingsVoice)
-    XCTAssertTrue(app.navigationBars["Voice"].waitForExistence(timeout: 5))
-    try await Task.sleep(for: .seconds(1.8))
-
-    try await markSustainedSyncPoint()
-    try await Task.sleep(for: .seconds(2.0))
-
-    let enginePicker = app.descendants(matching: .any).matching(
-      NSPredicate(format: "identifier == 'voice-model-picker' OR label BEGINSWITH 'Voice Model' OR label BEGINSWITH 'Model'")
-    ).firstMatch
-    XCTAssertTrue(enginePicker.waitForExistence(timeout: 5))
-    let enginePickerFrame = enginePicker.frame
-    point(CGPoint(x: enginePickerFrame.midX, y: enginePickerFrame.midY)).tap()
-    let grokOption = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Grok Voice")).firstMatch
-    XCTAssertTrue(grokOption.waitForExistence(timeout: 5))
-    try await Task.sleep(for: .milliseconds(500))
-    point(CGPoint(x: grokOption.frame.midX, y: grokOption.frame.midY)).tap()
-    try await Task.sleep(for: .seconds(2.0))
-
-    point(CGPoint(x: enginePickerFrame.midX, y: enginePickerFrame.midY)).tap()
-    let gptLiveOption = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "GPT-Live")).firstMatch
-    XCTAssertTrue(gptLiveOption.waitForExistence(timeout: 5))
-    try await Task.sleep(for: .milliseconds(500))
-    point(CGPoint(x: gptLiveOption.frame.midX, y: gptLiveOption.frame.midY)).tap()
-    try await Task.sleep(for: .seconds(1.6))
-
-    let voiceRow = app.buttons["voice-picker-row"]
-    XCTAssertTrue(voiceRow.waitForExistence(timeout: 5))
-    let voiceRowFrame = voiceRow.frame
-    try await markSustainedSyncPoint()
-    point(CGPoint(x: voiceRowFrame.midX, y: voiceRowFrame.midY)).tap()
-    let cedarRow = app.buttons["call-voice-cedar"]
-    XCTAssertTrue(cedarRow.waitForExistence(timeout: 5))
-    try await Task.sleep(for: .seconds(1.2))
-
-    if app.buttons["voice-preview-cedar"].exists {
-      let previewFrame = app.buttons["voice-preview-cedar"].frame
-      point(CGPoint(x: previewFrame.midX, y: previewFrame.midY)).tap()
-    }
-    try await Task.sleep(for: .seconds(2.2))
-    try await markSustainedSyncEnd()
-  }
-
   /// Synchronized dark before/after across ConnectionCard name, ServerPage
   /// title and Add Server row alignment, scanner fallback Title Case, pairing
   /// alert backticks, Name field prompt, and Connect keyboard dismissal.

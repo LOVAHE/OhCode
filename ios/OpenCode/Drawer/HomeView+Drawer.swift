@@ -32,13 +32,7 @@ extension HomeView {
     // the drawer's bottom, inverting the pocket mid-list. `DrawerFooterBackdrop`
     // anchors the blur and fade to the controls at the drawer's bottom instead.
     let customBottom = DrawerTunables.bottomMode.value == .custom || DrawerKeyboardMonitor.shared.isKeyboardOnScreen
-    return Group {
-      if ExperimentalFeature.inboxSidebar.isActive(inboxSidebarSwitch) {
-        inboxSidebarList
-      } else {
-        sessionList(width: width, insets: insets, footerBottom: footerBottom, customBottom: customBottom)
-      }
-    }
+    return sessionList(width: width, insets: insets, footerBottom: footerBottom, customBottom: customBottom)
     .modifier(DrawerListPerfProbe.Marker())
     // The title and search, and New Session and Settings, lie over the list
     // rather than beside it: rows scroll on beneath them and soften into
@@ -124,10 +118,6 @@ extension HomeView {
         closeSessionDrawer()
         store.send(.catchUpTapped)
       },
-      openWhatsNew: {
-        DrawerKeyboardHold.cardWillChange()
-        store.send(.whatsNew(.buttonTapped))
-      },
       footerTapped: { point in
         guard !search.isFocused else { return }
         let target = DrawerFooterHitTarget.target(
@@ -137,14 +127,11 @@ extension HomeView {
           rowBottom: insets.bottom + footerBottom,
           controlsHeight: drawerControlsHeight,
           newSessionWidth: drawerNewSessionWidth,
-          trailingSlotWidth: DrawerTunables.footerHeight.value,
-          showsCall: store.drawerShowsCallButton
+          trailingSlotWidth: DrawerTunables.footerHeight.value
         )
         switch target {
         case .newSession:
           if store.connectionStatus != .disconnected { startNewSessionFromDrawer() }
-        case .call:
-          triggerDrawerCallFromFooter()
         case .settings:
           openSettings()
         case nil:
@@ -182,25 +169,9 @@ extension HomeView {
       initial: true
     ) { _, trigger in
       if trigger.visible, trigger.connected {
-        store.send(.inboxSidebar(.archived(.listRequested)))
+        store.send(.archive(.archived(.listRequested)))
       }
     }
-  }
-
-  /// Inbox Sidebar (experimental): the sessions as an inbox.
-  private var inboxSidebarList: some View {
-    InboxSidebarList(
-      store: store,
-      selectedSessionID: drawerSelectedSessionID,
-      isVisible: isDrawerVisible,
-      headerScroll: headerScroll,
-      select: { selectSession($0) },
-      openCatchUp: {
-        DrawerKeyboardHold.cardWillChange()
-        closeSessionDrawer()
-        store.send(.catchUpTapped)
-      }
-    )
   }
 
   /// The part of New Session and Settings that rises above their bar
@@ -216,12 +187,6 @@ extension HomeView {
         .contentShape(.rect)
         .onTapGesture { if store.connectionStatus != .disconnected { startNewSessionFromDrawer() } }
       Spacer(minLength: 0)
-      if store.drawerShowsCallButton {
-        Color.clear
-          .frame(width: DrawerTunables.footerHeight.value)
-          .contentShape(.rect)
-          .onTapGesture { triggerDrawerCallFromFooter() }
-      }
       Color.clear
         .frame(width: DrawerTunables.footerHeight.value)
         .contentShape(.rect)
@@ -234,7 +199,6 @@ extension HomeView {
     .padding(.bottom, drawerControlsHeight - drawerControlsReach + insets.bottom + footerBottom)
     .ignoresSafeArea()
     .modifier(DrawerSearchFocusHitTesting(state: search))
-    .modifier(InboxSelectionHitGate(store: store, isOn: ExperimentalFeature.inboxSidebar.isActive(inboxSidebarSwitch)))
     .accessibilityHidden(true)
   }
 
@@ -244,16 +208,6 @@ extension HomeView {
     endSearch()
     closeSessionDrawer()
     store.send(.newSessionTapped)
-  }
-
-  private func triggerDrawerCallFromFooter() {
-    // As the Call button's lower half: out of it when idle, no tap while
-    // disconnected, and no tap while a hung-up call's shape is still landing.
-    let live = store.drawerCallIsLive
-    if floatingCallCenter.isLanding, !live { return }
-    if !live, store.connectionStatus == .disconnected { return }
-    if !live { floatingCallCenter.breakoutFrom = floatingCallCenter.drawerCallButton }
-    store.send(.drawerCallTapped)
   }
 
   /// Room above the title and search: search's centre sits on the session
@@ -304,10 +258,6 @@ extension HomeView {
           DrawerFooterTrailing(store: store, openSettings: openSettings)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { drawerControlsHeight = $0 }
-        // Inbox Sidebar: selecting swaps them for the selection's actions.
-        .modifier(InboxSelectionSwap(store: store, isOn: ExperimentalFeature.inboxSidebar.isActive(inboxSidebarSwitch)) {
-          InboxSelectionActionBar(store: store)
-        })
       }
       // The pill and the cog stand on the row highlights' outer edges.
       .padding(.horizontal, DrawerMetrics.rowEdge)
@@ -425,57 +375,33 @@ extension HomeView {
   func openSettings() {
     store.send(.settingsTapped)
   }
+
+  var sessionTabBar: SessionTabBarContext? {
+    guard navigationStyle.showsTabBar else { return nil }
+    return SessionTabBarContext(
+      isDraft: store.sessionDetail?.session == nil,
+      isSettingsShown: store.isSettingsShown,
+      server: store.server,
+      canStartNewSession: store.connectionStatus != .disconnected,
+      onNewSession: { startNewSessionFromDrawer() },
+      onSettings: { openSettings() },
+      onSearch: { focusDrawerSearchFromShortcut() }
+    )
+  }
 }
 
-/// The footer's trailing controls: the Call button and Settings in one
-/// glass capsule (`glassEffectUnion`), each a `footerHeight` square.
-/// Without a call to offer or show (Voice not set up) the capsule is
-/// Settings' circle alone: Settings keeps its square and place, and the
-/// call's half folds into it. It also tells the floating call whether the
-/// drawer is open (`isDrawerOpen`), so a call ending lands in the call's
-/// half only while it shows. Its own view, so a call's changes redraw only it.
+/// The footer's trailing control: Settings, a `footerHeight` glass circle.
 private struct DrawerFooterTrailing: View {
   let store: StoreOf<HomeFeature>
   let openSettings: () -> Void
-  @Namespace private var glass
-  @Environment(\.accessibilityReduceMotion) private var reducedMotion
-  @Environment(\.floatingCallCenter) private var floatingCallCenter
 
   var body: some View {
-    let showsCall = store.drawerShowsCallButton
     let size = DrawerTunables.footerHeight.value
-    GlassEffectContainer(spacing: 0) {
-      HStack(spacing: 0) {
-        if showsCall {
-          DrawerCallButton(store: store)
-            .frame(width: size, height: size)
-            .openCodeTapTarget()
-            // tap-target: ok the button fills its half (`contentShape(.rect)`).
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .glassEffectUnion(id: "footer", namespace: glass)
-            .transition(.opacity)
-        }
-        settingsButton
-          .frame(width: size, height: size)
-          .openCodeTapTarget()
-          // tap-target: ok the button fills its square (`contentShape(.rect)`).
-          .glassEffect(.regular.interactive(), in: .capsule)
-          .glassEffectUnion(id: "footer", namespace: glass)
-          // The call's half stands left of Settings: the orb breaks out of
-          // it, and a call ending with the drawer open lands there.
-          .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { settings in
-            let slot = settings.offsetBy(dx: -settings.width, dy: 0)
-            floatingCallCenter.drawerCallButton = store.drawerShowsCallButton ? DrawerCallButton.circle(in: slot) : nil
-          }
-      }
-    }
-    .animation(Motion.layout.animation(showsCall ? .enter : .exit, reduceMotion: reducedMotion), value: showsCall)
-    .onChange(of: store.isDrawerOpen, initial: true) { _, open in floatingCallCenter.isDrawerOpen = open }
-    .onChange(of: showsCall) { _, shows in if !shows { floatingCallCenter.drawerCallButton = nil } }
-    .onDisappear {
-      floatingCallCenter.isDrawerOpen = false
-      floatingCallCenter.drawerCallButton = nil
-    }
+    settingsButton
+      .frame(width: size, height: size)
+      .openCodeTapTarget()
+      // tap-target: ok the button fills its square (`contentShape(.rect)`).
+      .glassEffect(.regular.interactive(), in: .capsule)
   }
 
   private var settingsButton: some View {
@@ -497,64 +423,6 @@ private struct DrawerFooterTrailing: View {
   }
 }
 
-/// The drawer's Call button, the footer capsule's half beside Settings and
-/// the app's one call button. Idle it starts a call on the screen behind
-/// the drawer, else the last viewed session (`drawerCallTapped`); during a
-/// call it shows the call is live (green), and a tap grows the orb into its
-/// card. The orb breaks out of, and a call ending with the drawer open lands
-/// fading into, a circle in its half (`FloatingCallCenter.drawerCallButton`).
-/// Its glass is the footer's capsule.
-struct DrawerCallButton: View {
-  let store: StoreOf<HomeFeature>
-  @Environment(\.floatingCallCenter) private var floatingCallCenter
-  @Environment(\.accessibilityReduceMotion) private var reducedMotion
-  @State private var frame: CGRect = .zero
-
-  /// The circle a floating call breaks out of and lands back in, centred in
-  /// the button's half, a composer control's size.
-  static func circle(in square: CGRect) -> CGRect {
-    let diameter = ComposerTunables.buttonDiameter.value
-    return CGRect(x: square.midX - diameter / 2, y: square.midY - diameter / 2, width: diameter, height: diameter)
-  }
-
-  var body: some View {
-    // A hung-up call's shape is still landing in it: it reads live until
-    // the shape has landed, and takes no tap meanwhile, so a redial never
-    // starts under the last call's landing.
-    let landing = floatingCallCenter.isLanding
-    let live = store.drawerCallIsLive || landing
-    let disconnected = !live && store.connectionStatus == .disconnected
-    Button {
-      // Idle, the orb breaks out of this half.
-      if !live, frame.width > 0 { floatingCallCenter.breakoutFrom = Self.circle(in: frame) }
-      store.send(.drawerCallTapped)
-    } label: {
-      Image(systemName: live ? "phone.badge.waveform.fill" : "phone.fill")
-        .foregroundStyle(live ? AnyShapeStyle(.green) : AnyShapeStyle(disconnected ? .tertiary : .primary))
-        .contentTransition(.symbolEffect(.replace))
-        .font(.body.weight(.semibold))
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(.rect)
-    }
-    .buttonStyle(.plain)
-    .disabled(disconnected || (landing && !store.drawerCallIsLive))
-    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-      frame = $0
-      if store.drawerShowsCallButton, $0.width > 0 {
-        floatingCallCenter.drawerCallButton = Self.circle(in: $0)
-      }
-    }
-    .animation(Motion.swap.animation(reduceMotion: reducedMotion), value: live)
-    .accessibilityLabel(live ? "Show Call" : "Start Call")
-    .accessibilityValue(live ? "Call in progress" : "")
-    .accessibilityIdentifier("drawer-call")
-    .accessibilityShowsLargeContentViewer {
-      Label(live ? "Show Call" : "Start Call", systemImage: "phone.fill")
-    }
-  }
-}
-
 /// New Session's label in its pill. The symbol's ink sits as far from the
 /// pill's leading end as from its top at every text size (OC-477), so its
 /// leading padding shrinks as the symbol grows; the trailing stays
@@ -567,8 +435,8 @@ struct DrawerNewSessionLabel: View {
   @State private var smallestLabelWidth: CGFloat = 0
 
   var body: some View {
-    // At accessibility sizes, beside the call button and Settings, the words
-    // may not fit a phone's drawer: a circle like theirs, named by the Large
+    // At accessibility sizes, beside Settings, the words may not fit a
+    // phone's drawer: a circle like its, named by the Large
     // Content Viewer, rather than “New S…”. `ViewThatFits` measures the
     // label at full size, so its ideal width is the smallest it scales to:
     // the words stay whenever they fit at `minimumScaleFactor`.

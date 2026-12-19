@@ -167,7 +167,7 @@ struct SystemEntityQueryTests {
 
   @Test
   func entitiesNameTheirActions() {
-    #expect(SessionEntity.lastViewed(in: nil).action(startsCall: true) == SystemAction(destination: .lastViewed, startsCall: true))
+    #expect(SessionEntity.lastViewed(in: nil).action() == SystemAction(destination: .lastViewed))
     #expect(SessionEntity.newSession(in: nil).action() == SystemAction(destination: .draft(projectID: nil)))
     let session = SessionEntity(directoryServer().sessions[0], serverKey: serverKey)
     #expect(session.action() == SystemAction(serverKey: serverKey, destination: .session("ses_newer")))
@@ -187,12 +187,12 @@ struct SystemEntityQueryTests {
 struct SessionControlTests {
   @Test
   func aControlsChoiceBecomesItsAction() {
-    #expect(SystemAction(controlTarget: nil, startsCall: true) == SystemAction(destination: .lastViewed, startsCall: true))
-    #expect(SystemAction(controlTarget: SessionEntity.lastViewedID, startsCall: true) == SystemAction(destination: .lastViewed, startsCall: true))
-    #expect(SystemAction(controlTarget: SessionEntity.newSessionID, startsCall: true) == SystemAction(destination: .draft(projectID: nil), startsCall: true))
-    #expect(SystemAction(controlTarget: "\(serverKey):ses_older", startsCall: false) == SystemAction(serverKey: serverKey, destination: .session("ses_older")))
+    #expect(SystemAction(controlTarget: nil) == SystemAction(destination: .lastViewed))
+    #expect(SystemAction(controlTarget: SessionEntity.lastViewedID) == SystemAction(destination: .lastViewed))
+    #expect(SystemAction(controlTarget: SessionEntity.newSessionID) == SystemAction(destination: .draft(projectID: nil)))
+    #expect(SystemAction(controlTarget: "\(serverKey):ses_older") == SystemAction(serverKey: serverKey, destination: .session("ses_older")))
     // An ID that isn't a choice or a scoped session is Last Viewed Session.
-    #expect(SystemAction(controlTarget: "garbage", startsCall: false) == SystemAction(destination: .lastViewed))
+    #expect(SystemAction(controlTarget: "garbage") == SystemAction(destination: .lastViewed))
   }
 
   @Test
@@ -249,10 +249,6 @@ struct SessionControlTests {
   func controlIntentsPostTheirChoice() async throws {
     // `perform` posts to the shared inbox; read back what it posted.
     var actions = SystemActionInbox.shared.actions().makeAsyncIterator()
-    _ = try await StartCallControlIntent(target: "\(serverKey):ses_newer").perform()
-    #expect(await actions.next() == SystemAction(serverKey: serverKey, destination: .session("ses_newer"), startsCall: true, origin: .control))
-    _ = try await StartCallControlIntent(target: nil).perform()
-    #expect(await actions.next() == SystemAction(destination: .lastViewed, startsCall: true, origin: .control))
     _ = try await OpenSessionControlIntent(target: SessionEntity.newSessionID).perform()
     #expect(await actions.next() == SystemAction(destination: .draft(projectID: nil)))
     _ = try await NewSessionControlIntent().perform()
@@ -271,7 +267,7 @@ struct SystemActionTests {
   }
 
   @Test
-  func linksNeverStartCalls() throws {
+  func unknownLinksOpenNothing() throws {
     #expect(SystemAction(url: try #require(URL(string: "ohcode://call"))) == nil)
     #expect(SystemAction(url: try #require(URL(string: "https://session/ses_x"))) == nil)
     #expect(SystemAction(url: try #require(URL(string: "ohcode://session"))) == nil)
@@ -286,9 +282,9 @@ struct SystemActionTests {
   @Test
   func theInboxHoldsActionsUntilSomeoneListens() async {
     let inbox = SystemActionInbox()
-    inbox.post(SystemAction(destination: .lastViewed, startsCall: true))
+    inbox.post(SystemAction(destination: .lastViewed))
     var iterator = inbox.actions().makeAsyncIterator()
-    #expect(await iterator.next() == SystemAction(destination: .lastViewed, startsCall: true))
+    #expect(await iterator.next() == SystemAction(destination: .lastViewed))
     inbox.post(SystemAction(destination: .draft(projectID: nil)))
     #expect(await iterator.next() == SystemAction(destination: .draft(projectID: nil)))
   }
@@ -308,7 +304,7 @@ struct SystemActionTests {
 struct QuickActionTests {
   @Test
   func recentSessionsFillTheFourSlots() {
-    let items = SystemQuickAction.items(for: directoryServer(), voiceAvailable: false)
+    let items = SystemQuickAction.items(for: directoryServer())
     #expect(items.map(\.kind) == [.openSession, .openSession, .openSession])
     #expect(items.map(\.title) == ["Fix login", "Scratch", "Older work"])
     #expect(items.map(\.subtitle) == ["app", nil, "docs"])
@@ -316,25 +312,15 @@ struct QuickActionTests {
   }
 
   @Test
-  func startCallTakesASlotWhenVoiceIsSetUp() {
-    let items = SystemQuickAction.items(for: directoryServer(), voiceAvailable: true)
-    #expect(items.map(\.kind) == [.startCall, .openSession, .openSession])
-    #expect(items[0].title == "Start Call")
-    #expect(items[0].subtitle == "Older work")
-  }
-
-  @Test
   func noServerNoDynamicItems() {
-    #expect(SystemQuickAction.items(for: nil, voiceAvailable: true).isEmpty)
+    #expect(SystemQuickAction.items(for: nil).isEmpty)
   }
 
   @Test
   func tappedItemsBecomeActions() {
-    for item in SystemQuickAction.items(for: directoryServer(), voiceAvailable: true) {
+    for item in SystemQuickAction.items(for: directoryServer()) {
       #expect(SystemQuickAction.action(type: item.kind.rawValue, userInfo: item.userInfo) == item.action)
     }
-    #expect(SystemQuickAction.action(type: "ai.opencode.mobilecode.start-call", userInfo: ["server": serverKey])
-      == SystemAction(serverKey: serverKey, destination: .lastViewed, startsCall: true, origin: .quickAction))
     // The static New Session item carries no user info.
     #expect(SystemQuickAction.action(type: "ai.opencode.mobilecode.new-session", userInfo: nil) == SystemAction(destination: .draft(projectID: nil)))
     #expect(SystemQuickAction.action(type: "ai.opencode.mobilecode.open-session", userInfo: nil) == nil)
@@ -406,20 +392,11 @@ struct SystemPromptSenderTests {
 
 @MainActor
 struct SystemRoutingTests {
-  private func home(lastViewed: String? = nil, voiceConfigured: Bool = false) -> HomeFeature.State {
+  private func home(lastViewed: String? = nil) -> HomeFeature.State {
     var state = HomeFeature.State(server: server, snapshot: .init(projects: [project, docs], sessions: [older, newer], activeSessionIDs: []))
     state.$lastViewedSessionIDs.withLock { $0[server.persistenceID] = lastViewed }
     state.sessionDetail = state.makeDraft()
-    if voiceConfigured {
-      state.sessionDetail?.$voiceModeEnabled.withLock { $0 = true }
-      state.sessionDetail?.$openAIAPIKey.withLock { $0 = "sk-test" }
-    }
     return state
-  }
-
-  private func resetVoice(_ state: HomeFeature.State) {
-    state.sessionDetail?.$voiceModeEnabled.withLock { $0 = false }
-    state.sessionDetail?.$openAIAPIKey.withLock { $0 = nil }
   }
 
   @Test
@@ -429,7 +406,7 @@ struct SystemRoutingTests {
       $0.openCodeClient.transcript = hangingTranscript
     }
     store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.systemActionOpened(.session("ses_older"), startsCall: false))
+    await store.send(.systemActionOpened(.session("ses_older")))
     await store.receive(.sessionTapped("ses_older"))
     #expect(store.state.sessionDetail?.session?.id == "ses_older")
     await store.skipInFlightEffects()
@@ -442,7 +419,7 @@ struct SystemRoutingTests {
       $0.openCodeClient.transcript = hangingTranscript
     }
     remembered.exhaustivity = .off(showSkippedAssertions: false)
-    await remembered.send(.systemActionOpened(.lastViewed, startsCall: false))
+    await remembered.send(.systemActionOpened(.lastViewed))
     await remembered.receive(.sessionTapped("ses_older"))
     await remembered.skipInFlightEffects()
 
@@ -451,7 +428,7 @@ struct SystemRoutingTests {
       $0.openCodeClient.transcript = hangingTranscript
     }
     fresh.exhaustivity = .off(showSkippedAssertions: false)
-    await fresh.send(.systemActionOpened(.lastViewed, startsCall: false))
+    await fresh.send(.systemActionOpened(.lastViewed))
     await fresh.receive(.sessionTapped("ses_newer"))
     await fresh.skipInFlightEffects()
   }
@@ -463,7 +440,7 @@ struct SystemRoutingTests {
     state.isSettingsShown = true
     let store = TestStore(initialState: state) { HomeFeature() }
     store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.systemActionOpened(.draft(projectID: "prj_docs"), startsCall: false))
+    await store.send(.systemActionOpened(.draft(projectID: "prj_docs")))
     #expect(store.state.sessionDetail?.isDraft == true)
     #expect(store.state.sessionDetail?.draftProject == docs)
     #expect(store.state.isSettingsShown == false)
@@ -475,93 +452,14 @@ struct SystemRoutingTests {
     state.sessionDetail?.draft = "Half typed"
     let store = TestStore(initialState: state) { HomeFeature() }
     store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.systemActionOpened(.draft(projectID: nil), startsCall: false))
+    await store.send(.systemActionOpened(.draft(projectID: nil)))
     #expect(store.state.sessionDetail?.draft == "Half typed")
-  }
-
-  @Test
-  func aCallOpensTheSessionAndPressesTheCallButton() async {
-    let state = home(lastViewed: "ses_older", voiceConfigured: true)
-    defer { resetVoice(state) }
-    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      $0.date.now = Date(timeIntervalSince1970: 1_000)
-      $0.continuousClock = TestClock()
-      $0.openCodeClient.getSession = { _, _ in older }
-      $0.openCodeClient.transcript = hangingTranscript
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.systemActionOpened(.lastViewed, startsCall: true))
-    #expect(store.state.sessionDetail?.session?.id == "ses_older")
-    await store.receive(.sessionDetail(.presented(.voiceTapped)))
-    #expect(store.state.sessionDetail?.voice?.target.sessionID == "ses_older")
-    #expect(store.state.lastViewedSessionIDs[server.persistenceID] == "ses_older")
-    await store.skipInFlightEffects()
-  }
-
-  @Test
-  func aBackgroundCallStartsWithoutItsViewAppearing() async {
-    let state = home(lastViewed: "ses_older", voiceConfigured: true)
-    defer { resetVoice(state) }
-    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      $0.date.now = Date(timeIntervalSince1970: 1_000)
-      $0.continuousClock = TestClock()
-      $0.openCodeClient.getSession = { _, _ in older }
-      $0.openCodeClient.transcript = hangingTranscript
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.systemActionOpened(.lastViewed, startsCall: true, inBackground: true))
-    await store.receive(.sessionDetail(.presented(.voiceTapped)))
-    await store.receive(.sessionDetail(.presented(.voice(.presented(.startIfNeeded)))))
-    #expect(store.state.sessionDetail?.voice?.target.sessionID == "ses_older")
-    await store.skipInFlightEffects(strict: false)
-  }
-
-  @Test
-  func aCallInANewSessionCreatesAnEmptySessionForIt() async {
-    let state = home(voiceConfigured: true)
-    defer { resetVoice(state) }
-    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      $0.date.now = Date(timeIntervalSince1970: 1_000)
-      $0.continuousClock = TestClock()
-      $0.uuid = .incrementing
-      $0.openCodeClient.createSession = { _, directory, id in
-        OpenCodeSession(id: id ?? "", title: "", projectID: "p", directory: directory, updatedAt: .distantPast)
-      }
-      $0.openCodeClient.familyPendingRequests = { _, _, _ in .init(permissions: [], forms: []) }
-      $0.openCodeClient.pendingInputs = { _, _ in [] }
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.systemActionOpened(.draft(projectID: nil), startsCall: true))
-    await store.receive(.sessionDetail(.presented(.voiceTapped)))
-    #expect(store.state.sessionDetail?.voice != nil)
-    await store.receive(\.sessionDetail.presented.sessionCreated)
-    await store.receive(\.sessionDetail.presented.voice.presented.draftSessionCreated)
-    let sessionID = store.state.sessionDetail?.session?.id
-    #expect(sessionID?.hasPrefix("ses_") == true)
-    #expect(store.state.sessionDetail?.voice?.target.sessionID == sessionID)
-    await store.skipInFlightEffects(strict: false)
-  }
-
-  @Test
-  func aCallWithoutVoiceSetUpOpensSettings() async {
-    let state = home()
-    state.sessionDetail?.$voiceModeEnabled.withLock { $0 = false }
-    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      $0.openCodeClient.getSession = { _, _ in newer }
-      $0.openCodeClient.transcript = hangingTranscript
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.systemActionOpened(.session("ses_newer"), startsCall: true))
-    #expect(store.state.sessionDetail?.session?.id == "ses_newer")
-    #expect(store.state.sessionDetail?.voice == nil)
-    #expect(store.state.isSettingsShown)
-    await store.skipInFlightEffects()
   }
 
   @Test
   func anUnlistedSessionIsIgnoredByHome() async {
     let store = TestStore(initialState: home()) { HomeFeature() }
-    await store.send(.systemActionOpened(.session("ses_unknown"), startsCall: false))
+    await store.send(.systemActionOpened(.session("ses_unknown")))
   }
 
   // MARK: AppFeature
@@ -579,7 +477,7 @@ struct SystemRoutingTests {
     store.exhaustivity = .off(showSkippedAssertions: false)
     let action = SystemAction(serverKey: serverKey, destination: .session("ses_older"))
     await store.send(.systemActionReceived(action))
-    await store.receive(.home(.systemActionOpened(.session("ses_older"), startsCall: false)))
+    await store.receive(.home(.systemActionOpened(.session("ses_older"))))
     await store.receive(.home(.sessionTapped("ses_older")))
     #expect(store.state.pendingSystemAction == nil)
     await store.skipInFlightEffects()
@@ -592,7 +490,7 @@ struct SystemRoutingTests {
     let store = TestStore(initialState: state) { AppFeature() }
     store.exhaustivity = .off(showSkippedAssertions: false)
     await store.send(.systemActionReceived(SystemAction(destination: .draft(projectID: nil))))
-    await store.receive(.home(.systemActionOpened(.draft(projectID: nil), startsCall: false)))
+    await store.receive(.home(.systemActionOpened(.draft(projectID: nil))))
   }
 
   @Test
@@ -619,13 +517,13 @@ struct SystemRoutingTests {
       $0.openCodeClient.transcript = hangingTranscript
     }
     store.exhaustivity = .off(showSkippedAssertions: false)
-    let action = SystemAction(serverKey: otherKey, destination: .session("ses_remote"), startsCall: false)
+    let action = SystemAction(serverKey: otherKey, destination: .session("ses_remote"))
     await store.send(.systemActionReceived(action))
     #expect(store.state.pendingSystemAction == action)
     #expect(store.state.home == nil)
     await store.receive(\.healthResponse)
     await store.receive(\.homeResponse)
-    await store.receive(.home(.systemActionOpened(.session("ses_remote"), startsCall: false)))
+    await store.receive(.home(.systemActionOpened(.session("ses_remote"))))
     await store.receive(.home(.sessionTapped("ses_remote")))
     #expect(store.state.home?.server.persistenceID == otherServer.persistenceID)
     #expect(store.state.pendingSystemAction == nil)
@@ -656,10 +554,10 @@ struct SystemRoutingTests {
       $0.continuousClock = TestClock()
     }
     store.exhaustivity = .off(showSkippedAssertions: false)
-    let action = SystemAction(serverKey: serverKey, destination: .session(archived.id), startsCall: false)
+    let action = SystemAction(serverKey: serverKey, destination: .session(archived.id))
     await store.send(.systemActionReceived(action))
     await store.receive(\.systemSessionLoaded)
-    await store.receive(.home(.systemActionOpened(.session(archived.id), startsCall: false)))
+    await store.receive(.home(.systemActionOpened(.session(archived.id))))
     await store.receive(.home(.sessionTapped(archived.id)))
     #expect(store.state.home?.sessions.contains(archived) == true)
     await store.skipInFlightEffects()
@@ -675,10 +573,9 @@ struct SystemRoutingTests {
       $0.openCodeClient.getSession = { _, _ throws(OpenCodeClientError) in throw .unreachable(.timedOut) }
     }
     store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.systemActionReceived(SystemAction(controlTarget: "\(serverKey):ses_gone", startsCall: true)))
+    await store.send(.systemActionReceived(SystemAction(controlTarget: "\(serverKey):ses_gone")))
     await store.receive(\.systemSessionLoaded)
     #expect(store.state.systemActionError == "It may have been deleted, or the server may be unavailable.")
-    #expect(store.state.home?.sessionDetail?.voice == nil)
   }
 
   @Test
@@ -715,7 +612,7 @@ struct SystemPublisherTests {
   func removingAServerCancelsItsPendingPublish() async throws {
     let jobs = LockIsolated<[SystemIntegrationPublisher.Job]>([])
     let publisher = SystemIntegrationPublisher(delay: .milliseconds(50)) { job in jobs.withValue { $0.append(job) } }
-    publisher.schedule(key: "a", voiceAvailable: false) { entry("a") }
+    publisher.schedule(key: "a") { entry("a") }
     publisher.remove("a")
     try await settle(jobs, count: 1)
     #expect(jobs.value == [.remove("a")])
@@ -725,24 +622,24 @@ struct SystemPublisherTests {
   func eachServerDebouncesOnItsOwn() async throws {
     let jobs = LockIsolated<[SystemIntegrationPublisher.Job]>([])
     let publisher = SystemIntegrationPublisher(delay: .milliseconds(50)) { job in jobs.withValue { $0.append(job) } }
-    publisher.schedule(key: "a", voiceAvailable: false) { entry("a", title: "First") }
-    publisher.schedule(key: "b", voiceAvailable: false) { entry("b") }
-    publisher.schedule(key: "a", voiceAvailable: true) { entry("a", title: "Second") }
+    publisher.schedule(key: "a") { entry("a", title: "First") }
+    publisher.schedule(key: "b") { entry("b") }
+    publisher.schedule(key: "a") { entry("a", title: "Second") }
     try await settle(jobs, count: 2)
     #expect(jobs.value.count == 2)
-    #expect(jobs.value.contains(.publish(entry("b"), voiceAvailable: false)))
-    #expect(jobs.value.contains(.publish(entry("a", title: "Second"), voiceAvailable: true)))
+    #expect(jobs.value.contains(.publish(entry("b"))))
+    #expect(jobs.value.contains(.publish(entry("a", title: "Second"))))
   }
 
   @Test
   func aRemovalAfterAPublishRunsAfterIt() async throws {
     let jobs = LockIsolated<[SystemIntegrationPublisher.Job]>([])
     let publisher = SystemIntegrationPublisher(delay: .milliseconds(20)) { job in jobs.withValue { $0.append(job) } }
-    publisher.schedule(key: "a", voiceAvailable: false) { entry("a") }
+    publisher.schedule(key: "a") { entry("a") }
     try await settle(jobs, count: 1)
     publisher.remove("a")
     try await settle(jobs, count: 2)
-    #expect(jobs.value == [.publish(entry("a"), voiceAvailable: false), .remove("a")])
+    #expect(jobs.value == [.publish(entry("a")), .remove("a")])
   }
 }
 
@@ -765,7 +662,7 @@ struct SystemColdLaunchTests {
     }
     defer { store.state.$cachedHomeSnapshots.withLock { $0 = [:] } }
     store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.systemPublishRequested(voiceAvailable: true))
+    await store.send(.systemPublishRequested)
     #expect(published.value.isEmpty)
     await store.send(.snapshotRefreshed(snapshot))
     #expect(published.value.last?.sessions.map(\.id) == ["ses_newer", "ses_older"])
@@ -805,7 +702,7 @@ struct SystemColdLaunchTests {
     #expect(store.state.home?.sessionDetail?.isDraft == true)
 
     await store.send(.home(.snapshotRefreshed(snapshot)))
-    await store.receive(.home(.systemActionOpened(.lastViewed, startsCall: false)))
+    await store.receive(.home(.systemActionOpened(.lastViewed)))
     await store.receive(.home(.sessionTapped("ses_older")))
     #expect(store.state.pendingSystemAction == nil)
     await store.skipInFlightEffects()
@@ -831,7 +728,7 @@ struct SystemColdLaunchTests {
     store.exhaustivity = .off(showSkippedAssertions: false)
     await store.send(.systemActionReceived(SystemAction(destination: .lastViewed)))
     await store.receive(\.systemSessionLoaded)
-    await store.receive(.home(.systemActionOpened(.session(remembered.id), startsCall: false)))
+    await store.receive(.home(.systemActionOpened(.session(remembered.id))))
     await store.receive(.home(.sessionTapped(remembered.id)))
     await store.skipInFlightEffects()
   }
@@ -859,7 +756,7 @@ struct SystemColdLaunchTests {
     store.exhaustivity = .off(showSkippedAssertions: false)
     await store.send(.systemActionReceived(SystemAction(destination: .lastViewed)))
     await store.receive(\.systemSessionLoaded)
-    await store.receive(.home(.systemActionOpened(.lastViewed, startsCall: false)))
+    await store.receive(.home(.systemActionOpened(.lastViewed)))
     await store.receive(.home(.sessionTapped("ses_newer")))
     #expect(store.state.systemActionError == nil)
     await store.skipInFlightEffects()
@@ -871,28 +768,14 @@ struct SystemColdLaunchTests {
     state.sessionDetail = SessionFeature.State(server: server, session: newer, cachedItems: [])
     let store = TestStore(initialState: state) { HomeFeature() }
     store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.systemActionOpened(.draft(projectID: "prj_gone"), startsCall: false))
+    await store.send(.systemActionOpened(.draft(projectID: "prj_gone")))
     #expect(store.state.sessionDetail?.isDraft == true)
     #expect(store.state.sessionDetail?.draftProject == nil)
   }
 }
 
 @MainActor
-struct SystemVoiceAvailabilityTests {
-  @Test
-  func settingUpVoiceRepublishesTheQuickActions() async {
-    let published = LockIsolated<[Bool]>([])
-    let state = HomeFeature.State(server: server, snapshot: .init(projects: [project], sessions: [newer], activeSessionIDs: []))
-    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      $0.systemIntegration.publish = { publication in published.withValue { $0.append(publication.voiceAvailable) } }
-    }
-    // The view's first appearance, then Settings turning Voice on.
-    await store.send(.systemPublishRequested(voiceAvailable: false))
-    await store.send(.systemPublishRequested(voiceAvailable: true)) {
-      $0.systemVoiceAvailable = true
-    }
-    #expect(published.value == [false, true])
-  }
+struct SystemServerNameTests {
 
   @Test
   func renamingTheServerInPlaceRepublishesItsName() async {
@@ -917,108 +800,3 @@ struct SystemVoiceAvailabilityTests {
   }
 }
 
-@MainActor
-struct SystemCallTests {
-  private func store(_ state: HomeFeature.State) -> TestStoreOf<HomeFeature> {
-    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      $0.date.now = Date(timeIntervalSince1970: 1_000)
-      $0.continuousClock = TestClock()
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    return store
-  }
-
-  private func home(viewing detail: SessionFeature.State) -> HomeFeature.State {
-    var state = HomeFeature.State(server: server, snapshot: .init(projects: [project, docs], sessions: [older, newer], activeSessionIDs: []))
-    state.sessionDetail = detail
-    state.sessionDetail?.$voiceModeEnabled.withLock { $0 = true }
-    state.sessionDetail?.$openAIAPIKey.withLock { $0 = "sk-test" }
-    return state
-  }
-
-  @Test
-  func anEndedCallOnTheTargetIsClearedSoTheNewOneStarts() async {
-    var detail = SessionFeature.State(server: server, session: newer, cachedItems: [])
-    var ended = VoiceFeature.State(server: server, session: newer)
-    ended.phase = .ended
-    detail.voice = ended
-    let store = store(home(viewing: detail))
-    defer {
-      store.state.sessionDetail?.$voiceModeEnabled.withLock { $0 = false }
-      store.state.sessionDetail?.$openAIAPIKey.withLock { $0 = nil }
-    }
-    await store.send(.systemActionOpened(.session("ses_newer"), startsCall: true))
-    await store.receive(.sessionDetail(.presented(.voiceTapped)))
-    #expect(store.state.sessionDetail?.voice?.phase.isTerminal == false)
-    await store.skipInFlightEffects()
-  }
-
-  @Test
-  func aSubagentOnScreenGivesWayToItsSession() async {
-    let child = OpenCodeSession(id: "ses_child", title: "Subagent", projectID: "prj_app", directory: "/work/app", updatedAt: .now, parentID: "ses_newer")
-    var detail = SessionFeature.State(server: server, session: newer, cachedItems: [])
-    detail.session = child
-    #expect(detail.familyRootID == "ses_newer")
-    let store = store(home(viewing: detail))
-    defer {
-      store.state.sessionDetail?.$voiceModeEnabled.withLock { $0 = false }
-      store.state.sessionDetail?.$openAIAPIKey.withLock { $0 = nil }
-    }
-    await store.send(.systemActionOpened(.session("ses_newer"), startsCall: true))
-    #expect(store.state.sessionDetail?.session?.id == "ses_newer")
-    await store.receive(.sessionDetail(.presented(.voiceTapped)))
-    #expect(store.state.sessionDetail?.voice?.target.sessionID == "ses_newer")
-    await store.skipInFlightEffects()
-  }
-
-  /// Runs `body`, returning the call triggers it logged.
-  private func triggers(_ body: () async -> Void) async -> [CallTrigger] {
-    let seen = LockIsolated<[CallTrigger]>([])
-    await CallTrigger.$observer.withValue({ trigger in seen.withValue { $0.append(trigger) } }) {
-      await body()
-    }
-    return seen.value
-  }
-
-  @Test
-  func aSystemCallLogsItsTriggerOnlyOnceItStarts() async {
-    let detail = SessionFeature.State(server: server, session: newer, cachedItems: [])
-    let store = store(home(viewing: detail))
-    defer {
-      store.state.sessionDetail?.$voiceModeEnabled.withLock { $0 = false }
-      store.state.sessionDetail?.$openAIAPIKey.withLock { $0 = nil }
-    }
-    let started = await triggers {
-      await store.send(.systemActionOpened(.session("ses_newer"), startsCall: true, origin: .quickAction))
-      await store.receive(.sessionDetail(.presented(.voiceTapped)))
-    }
-    #expect(started == [.system(.quickAction)])
-    #expect(store.state.sessionDetail?.voice != nil)
-
-    // A second request while that call is live starts nothing, so logs nothing.
-    let again = await triggers {
-      await store.send(.systemActionOpened(.session("ses_newer"), startsCall: true, origin: .control))
-    }
-    #expect(again.isEmpty)
-    await store.skipInFlightEffects()
-  }
-
-  @Test
-  func aSystemCallThatOpensSettingsInsteadLogsNothing() async {
-    let detail = SessionFeature.State(server: server, session: newer, cachedItems: [])
-    var state = home(viewing: detail)
-    state.sessionDetail?.$voiceModeEnabled.withLock { $0 = false }
-    let store = store(state)
-    defer { store.state.sessionDetail?.$openAIAPIKey.withLock { $0 = nil } }
-    let logged = await triggers {
-      await store.send(.systemActionOpened(.session("ses_newer"), startsCall: true, origin: .shortcut))
-    }
-    #expect(store.state.isSettingsShown)
-    #expect(logged.isEmpty)
-    let unresolved = await triggers {
-      await store.send(.systemActionOpened(.session("ses_missing"), startsCall: true, origin: .shortcut))
-    }
-    #expect(unresolved.isEmpty)
-    await store.skipInFlightEffects()
-  }
-}

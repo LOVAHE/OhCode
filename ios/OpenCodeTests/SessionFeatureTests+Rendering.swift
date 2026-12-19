@@ -618,7 +618,6 @@ extension SessionFeatureTests {
       $0.refresh?.followup = .runState
       $0.runWorkGeneration = 1
     }
-    await store.receive(.refreshRequested(.runState))
     await store.receive(.shellsResponse(sessionID: root.id, .success([])))
     await store.receive(.refreshResponse(
       sessionID: root.id,

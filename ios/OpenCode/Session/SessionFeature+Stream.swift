@@ -191,6 +191,8 @@ extension SessionFeature {
   /// the reads it started for the reader stop, and the return reads again.
   func leaveScreen(_ state: inout State) -> Effect<Action> {
     if !state.initialTranscriptRequestIsExternal { state.isLoading = false }
+    if state.refresh != nil { state.owedReads.owe(.transcript) }
+    if state.familyRead.isInFlight { state.owedReads.owe(.family) }
     state.familyRead.cancel()
     state.openWorkRead.cancel()
     return .merge(
@@ -218,9 +220,6 @@ extension SessionFeature {
       state.server = server
       state.streamIsHealthy = true
       startOutboxIfNeeded(state)
-      if state.voice?.serverVoiceSupport != nil, state.voice?.serverVoiceSupport != .unknown {
-        state.voice?.serverVoiceSupport = .unknown
-      }
       let retune = pendingWorkAfterStreamConnected(&state)
       // A failed first read used to leave the chip on its slug until the
       // picker was opened. Retry after contact returns, even if a transcript
@@ -381,6 +380,7 @@ extension SessionFeature {
         return .none
       }
       state.refresh = nil
+      if case .success = result { state.owedReads.settle(.transcript) }
       let followup: Effect<Action> = inFlight.followup.map { .send(.refreshRequested($0)) } ?? .none
       LabMarks.mark("refresh_end(\(inFlight.reason.label))", sessionID: sessionID)
       let settleCue = settleResync(&state, refreshID: requestID)
@@ -423,8 +423,8 @@ extension SessionFeature {
         let watchedMessage: MessageRows? = if case let .message(messageID) = refresh.scope,
           state.watchesTranscript, state.newMessagesBaseline != nil { MessageRows(messageID) } else { nil }
         let messageRowsBefore = watchedMessage.map { rows in Set(state.items.lazy.filter(rows.contains).map(\.id)) } ?? []
-        let updatesOpen: Bool = if case .updates = refresh.scope { inFlight.reason == .open } else { false }
-        let watchesUpdates: Bool = if case .updates = refresh.scope, !updatesOpen {
+        let updatesSettle: Bool = if case .updates = refresh.scope { inFlight.reason.readsWholeWindow } else { false }
+        let watchesUpdates: Bool = if case .updates = refresh.scope, !updatesSettle {
           state.watchesTranscript && state.newMessagesBaseline != nil
         } else { false }
         let updatedRowIDs = watchesUpdates ? Set(refresh.items.map(\.id)) : []
@@ -481,7 +481,7 @@ extension SessionFeature {
         // watching: only the page read settles, or a read while away marks.
         let returned = state.watchesTranscript
         let settles = returned && {
-          if case .page = refresh.scope { true } else { updatesOpen && !updatesOwePage }
+          if case .page = refresh.scope { true } else { updatesSettle && !updatesOwePage }
         }()
         if settles || !returned {
           state.updateNewMessagesMark(settles: settles)
@@ -533,9 +533,9 @@ extension SessionFeature {
       if state.watchesTranscript { state.absorbFittingNewMessages() }
       guard returning else { return .none }
       startOutboxIfNeeded(state)
-      if wasBackgrounded { state.noteMissedEvents() }
+      if wasBackgrounded, !streamCoveredAbsence(state) { state.noteMissedEvents() }
       // Polls stopped for the background, not for a glance at Control Center.
-      let polls = wasBackgrounded ? resumeServerPolling(&state) : .none
+      let polls = wasBackgrounded ? resumeServerPolling(&state, fromBackground: true) : .none
       // Reads wait out the background: a Stop the server took reads on
       // from here, and a read that failed or was dropped must not leave
       // Working up with nothing running.
@@ -614,6 +614,17 @@ extension SessionFeature {
           models,
           beginResync(&state, refreshID: refresh.id),
           refreshBackgroundWork(&state, for: .resume)
+        )
+      }
+      if isForegroundResume, let session = state.session, streamCoveredAbsence(state) {
+        state.updateNewMessagesMark(settles: state.watchesTranscript)
+        return .merge(
+          models,
+          state.owedReads.owes(.family) ? refreshFamily(&state) : .none,
+          state.owedReads.owes(.shells) ? refreshShells(&state) : .none,
+          state.owedReads.owes(.jobs) ? refreshJobs(&state) : .none,
+          .send(.acceptedTranscriptUpdated(sessionID: session.id, items: state.cacheableItems)),
+          acknowledgeViewed(session, in: &state)
         )
       }
       return .merge(models, .send(.refreshRequested(isForegroundResume ? .resume : .open)))

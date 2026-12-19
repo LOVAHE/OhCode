@@ -17,27 +17,18 @@ struct SessionSettingsView: View {
   /// Opened from the drawer's Manage Servers…: the server page is pushed
   /// at once.
   var focusesServers = false
-  /// Opened from a failed call's card: Voice, and the page under it, are
-  /// pushed at once.
-  var voicePage: VoiceSettingsPage? = nil
-  /// Nil when this build offers no notifications.
-  var notifications: StoreOf<HomeFeature>? = nil
-  /// Home, for What’s New and the pages its features try.
+  /// Home, for the pages Settings pushes.
   let home: StoreOf<HomeFeature>
   /// Settings' stack, for the swipe back and VoiceOver's escape.
   let navigator: SettingsNavigator
   /// Back at the root closes Settings.
   let onClose: () -> Void
   @Shared(.appTheme) private var appTheme = .system
-  @Shared(.voiceModeEnabled) private var voiceModeEnabled = false
 #if !APP_STORE
   @Shared(.developerMode) private var developerMode = false
 #endif
   @Shared(.experimental(.hideModels)) private var hideModelsExperiment = false
   @State private var renamingServer: ServerRenamePrompt?
-  /// A failed call's card opens Settings at Voice.
-  @State private var showsVoice = false
-  @State private var openedVoicePage = false
 
   var body: some View {
     NavigationStack {
@@ -82,7 +73,7 @@ struct SessionSettingsView: View {
       ServerDetailsSettingsSection(server: server)
 #endif
 
-      // Preferences: Appearance, Sessions, Voice, and Notifications; then What’s New.
+      // Preferences: Appearance and Sessions, with Models under Hide Unused Models.
       Section {
         NavigationLink {
           AppearanceSettingsView { home.send(.settings($0)) }
@@ -100,6 +91,7 @@ struct SessionSettingsView: View {
           SettingsRow("Sessions", symbol: "bubble.left.fill", color: .blue)
         }
         .accessibilityIdentifier("settings-sessions")
+        StorageSettingsRow()
         if ExperimentalFeature.hideModels.isActive(hideModelsExperiment) {
           NavigationLink {
             ModelVisibilitySettingsView(server: home.server)
@@ -108,43 +100,19 @@ struct SessionSettingsView: View {
           }
           .accessibilityIdentifier("settings-models")
         }
-        NavigationLink {
-          VoiceSettingsView(server: home.server, sessions: home.sessions) { home.send(.settings($0)) }
-        } label: {
-          SettingsRow("Voice", symbol: "waveform", color: .indigo, value: voiceModeEnabled ? "On" : "Off")
-        }
-        .accessibilityIdentifier("settings-voice")
-        if let notifications {
-          NavigationLink {
-            NotificationSettingsView(store: notifications)
-          } label: {
-            SettingsRow("Notifications", symbol: "bell.badge.fill", color: .red,
-                        value: notifications.notificationPermission == .enabled ? "On" : "Off")
-          }
-          .accessibilityIdentifier("settings-notifications")
-        }
       }
       Section {
         PerformanceSettingsRow(server: server)
+        ControlsAndShortcutsSettingsRow()
       }
 #if APP_STORE
       Section {
-        ControlsAndShortcutsSettingsRow()
         NavigationLink {
           DiagnosticsView(server: server) { home.send(.settings($0)) }
         } label: {
           SettingsRow("About", symbol: "info.circle.fill", color: .gray)
         }
         .accessibilityIdentifier("settings-about")
-        if FeedbackConfiguration.isAvailable {
-          Button {
-            home.send(.feedback(.requested(FeedbackContext(screen: "Settings", instance: server.friendlyName))))
-          } label: {
-            SettingsRow("Send Feedback", symbol: "text.bubble.fill", color: .green)
-          }
-          .foregroundStyle(.primary)
-          .accessibilityIdentifier("settings-feedback")
-        }
         Link(destination: AppLinks.privacyPolicy) {
           SettingsRow("Privacy Policy", symbol: "hand.raised.fill", color: .blue)
         }
@@ -160,37 +128,6 @@ struct SessionSettingsView: View {
           .accessibilityIdentifier("settings-version")
       }
 #else
-      Section {
-        NavigationLink {
-          WhatsNewList(store: home)
-            .toolbar {
-              ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                  Toggle("Show in Drawer", isOn: Binding(
-                    get: { home.whatsNew.isButtonEnabled },
-                    set: { home.send(.whatsNew(.buttonEnabledChanged($0))) }
-                  ))
-                } label: {
-                  Image(systemName: "ellipsis")
-                }
-                .accessibilityLabel("What’s New options")
-              }
-            }
-        } label: {
-          SettingsRow("What’s New", symbol: "sparkles", color: .orange)
-        }
-        .accessibilityIdentifier("settings-whats-new")
-        ControlsAndShortcutsSettingsRow()
-        if FeedbackConfiguration.isAvailable {
-          Button {
-            home.send(.feedback(.requested(FeedbackContext(screen: "Settings", instance: server.friendlyName))))
-          } label: {
-            SettingsRow("Send Feedback", symbol: "text.bubble.fill", color: .green)
-          }
-          .foregroundStyle(.primary)
-          .accessibilityIdentifier("settings-feedback")
-        }
-      }
       Section {
         NavigationLink {
           ExperimentalSettingsView { home.send(.settings($0)) }
@@ -221,14 +158,6 @@ struct SessionSettingsView: View {
     .navigationTitle("Settings")
     .screenName("Settings")
     .navigationBarTitleDisplayMode(.inline)
-    .navigationDestination(isPresented: $showsVoice) {
-      VoiceSettingsView(server: home.server, sessions: home.sessions, opensPage: voicePage) { home.send(.settings($0)) }
-    }
-    .onAppear {
-      guard voicePage != nil, !openedVoicePage else { return }
-      openedVoicePage = true
-      showsVoice = true
-    }
   }
 }
 

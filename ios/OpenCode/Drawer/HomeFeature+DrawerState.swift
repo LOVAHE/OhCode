@@ -27,8 +27,8 @@ extension HomeFeature.State {
   /// earlier query show only while they still match. Hidden sessions show
   /// only while searching.
   var visibleSessions: [OpenCodeSession] {
-    // Archives in flight leave at once (`InboxSidebarFeature.Status.archivedIDs`).
-    let archiving = inboxSidebarStatus.archivedIDs
+    // Archives in flight leave at once (`SessionArchiveFeature.Status.archivedIDs`).
+    let archiving = archiveStatus.archivedIDs
     guard !search.isEmpty else {
       let hidden = hiddenSessionIDs
       return sessions.filter {
@@ -64,25 +64,110 @@ extension HomeFeature.State {
 
   var recentSessions: [OpenCodeSession] { drawerSessions.recents }
 
+  var drawerSessions: (pinned: [OpenCodeSession], recents: [OpenCodeSession]) {
+    let results = drawerResults
+    return (results.pinned, results.recents)
+  }
+
+  struct DrawerResults: Equatable {
+    var pinned: [OpenCodeSession]
+    var recents: [OpenCodeSession]
+    var contentHits: [String: SessionContentHit] = [:]
+  }
+
   /// Pinned (in pin order) and Recents (newest first), from one pass over
   /// `visibleSessions`: the drawer's list builds both on every change.
-  var drawerSessions: (pinned: [OpenCodeSession], recents: [OpenCodeSession]) {
+  /// Searching, each lists the title matches first, then the sessions whose
+  /// cached messages match.
+  var drawerResults: DrawerResults {
     let visible = visibleSessions
     let prefix = server.persistenceID + "|"
     // This server's pins, by session ID, in order.
     let pinnedIDs = pinnedSessionKeys.compactMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil }
-    guard !pinnedIDs.isEmpty else { return ([], visible.sorted { $0.updatedAt > $1.updatedAt }) }
-    let pinnedSet = Set(pinnedIDs)
-    var byID: [String: OpenCodeSession] = [:]
-    var recents: [OpenCodeSession] = []
-    for session in visible {
-      if pinnedSet.contains(session.id) {
-        if byID[session.id] == nil { byID[session.id] = session }
+    func split(_ sessions: [OpenCodeSession]) -> (pinned: [OpenCodeSession], recents: [OpenCodeSession]) {
+      guard !pinnedIDs.isEmpty else { return ([], sessions.sorted { $0.updatedAt > $1.updatedAt }) }
+      let pinnedSet = Set(pinnedIDs)
+      var byID: [String: OpenCodeSession] = [:]
+      var recents: [OpenCodeSession] = []
+      for session in sessions {
+        if pinnedSet.contains(session.id) {
+          if byID[session.id] == nil { byID[session.id] = session }
+        } else {
+          recents.append(session)
+        }
+      }
+      return (pinnedIDs.compactMap { byID[$0] }, recents.sorted { $0.updatedAt > $1.updatedAt })
+    }
+    let hits = contentSearchResults
+    guard !hits.isEmpty else {
+      let listed = split(visible)
+      return DrawerResults(pinned: listed.pinned, recents: listed.recents)
+    }
+    var titled = Set(visible.map(\.id))
+    var byTitle = visible
+    var byContent: [OpenCodeSession] = []
+    var contentHits: [String: SessionContentHit] = [:]
+    for hit in hits where !titled.contains(hit.session.id) {
+      titled.insert(hit.session.id)
+      contentHits[hit.session.id] = hit
+      if hit.deletedOnServer, hit.titleMatches {
+        byTitle.append(hit.session)
       } else {
-        recents.append(session)
+        byContent.append(hit.session)
       }
     }
-    return (pinnedIDs.compactMap { byID[$0] }, recents.sorted { $0.updatedAt > $1.updatedAt })
+    let title = split(byTitle)
+    let content = split(byContent)
+    return DrawerResults(
+      pinned: title.pinned + content.pinned,
+      recents: title.recents + content.recents,
+      contentHits: contentHits
+    )
+  }
+
+  var contentSearchResults: [SessionContentHit] {
+    guard !search.isEmpty, let content = sessionPages.content, !content.hits.isEmpty else { return [] }
+    let query = SessionContentMatcher.normalized(search)
+    let current = content.query == query
+    let archiving = archiveStatus.archivedIDs
+    let listed = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    return content.hits.compactMap { found in
+      var hit = found
+      if let session = listed[hit.session.id] {
+        hit.session = session
+        hit.deletedOnServer = false
+      }
+      let id = hit.session.id
+      guard hit.session.parentID == nil, !hit.session.isArchived, !archiving.contains(id),
+            !recentlyDeletedIDs.contains(id), hit.snippet != nil || hit.deletedOnServer,
+            current || hit.stillMatches(query) else { return nil }
+      return hit
+    }
+  }
+
+  func contentSearchStamp() -> [ObjectIdentifier] {
+    guard !LabTranscriptDiskCache.isDisabled else { return [] }
+    let serverID = server.persistenceID
+    return cachedTranscriptSnapshots.entries.compactMap { entry in
+      entry.serverID == serverID && (!entry.isLoaded || !entry.items.isEmpty) ? ObjectIdentifier(entry.encodingToken) : nil
+    }
+  }
+
+  func contentSearchSources() -> [SessionContentSource] {
+    guard !LabTranscriptDiskCache.isDisabled else { return [] }
+    let serverID = server.persistenceID
+    let listed = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    return cachedTranscriptSnapshots.entries.compactMap { entry in
+      guard entry.serverID == serverID, !entry.isLoaded || !entry.items.isEmpty,
+            let session = listed[entry.sessionID] ?? entry.session else { return nil }
+      return SessionContentSource(
+        session: session,
+        deletedOnServer: listed[entry.sessionID] == nil && entry.deletedOnServerAt != nil,
+        token: entry.encodingToken,
+        items: entry.items,
+        loadsFromDisk: !entry.isLoaded
+      )
+    }
   }
 
   /// Waiting sessions first, then newest.
@@ -90,7 +175,7 @@ extension HomeFeature.State {
 
   private func catchUpSessions(_ status: StatusSnapshot) -> [OpenCodeSession] {
     let attention = status.attention
-    let archiving = inboxSidebarStatus.archivedIDs
+    let archiving = archiveStatus.archivedIDs
     return sessions.filter { session in
       session.archivedMilliseconds == nil && !archiving.contains(session.id) && status.needsCatchUp(session)
     }.sorted { a, b in
@@ -143,7 +228,7 @@ extension HomeFeature.State {
     guard var catchUp else { return }
     let status = statusSnapshot()
     let attention = status.attention
-    let archiving = inboxSidebarStatus.archivedIDs
+    let archiving = archiveStatus.archivedIDs
     let byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     catchUp.syncQueue(
       sessionsByID: byID,
@@ -467,9 +552,12 @@ extension HomeFeature.State {
     if pendingRename?.sessionID == sessionID { pendingRename = nil }
     sessions.removeAll { $0.id == sessionID }
     sessionPages.search?.results.removeAll { $0.id == sessionID }
+    if let index = sessionPages.content?.hits.firstIndex(where: { $0.session.id == sessionID }) {
+      sessionPages.content?.hits[index].deletedOnServer = true
+    }
     sessionPages.adoptedIDs.remove(sessionID)
     markGone(sessionID)
-    inboxSidebarStatus.archived.remove(sessionID)
+    archiveStatus.archived.remove(sessionID)
     activeSessionIDs.remove(sessionID)
     activeSessionParents[sessionID] = nil
     attentionSessionIDs.remove(sessionID)
@@ -490,7 +578,12 @@ extension HomeFeature.State {
     }
     sessionSnapshotOrder.removeAll { $0 == sessionID }
     let serverID = server.persistenceID
-    $cachedTranscriptSnapshots.withLock { $0.removeEntry(serverID: serverID, sessionID: sessionID) }
+    @Dependency(\.homeSnapshotDate) var snapshotDate
+    let deletedAt = snapshotDate.now
+    var cached = cachedTranscriptSnapshots
+    if cached.markDeletedOnServer(serverID: serverID, sessionID: sessionID, at: deletedAt) {
+      $cachedTranscriptSnapshots.withLock { $0 = cached }
+    }
     purgePersistedComposer(sessionID: sessionID)
     let key = sessionKey(sessionID)
     if pinnedSessionKeys.contains(key) { $pinnedSessionKeys.withLock { $0.removeAll { $0 == key } } }
@@ -609,28 +702,6 @@ extension HomeFeature.State {
     Set([sessionDetail?.session?.id].compactMap { $0 } + subagentStack.compactMap { $0.session?.id })
   }
 
-  /// The sessions whose delivered notifications go when they're on screen.
-  var viewedNotificationThreads: Set<String> { viewing.threads }
-
-  /// What `viewedNotificationThreads` reads, compared without building
-  /// a set on every action.
-  var viewing: Viewing {
-    guard let detail = sessionDetail, detail.isVisible else { return Viewing() }
-    return Viewing(sessionID: detail.session?.id, rootID: detail.familyRootID)
-  }
-
-  struct Viewing: Equatable {
-    var sessionID: String?
-    var rootID: String?
-
-    var threads: Set<String> { Set([sessionID, rootID].compactMap { $0 }) }
-
-    /// Equal when the threads are, checked field by field first.
-    static func == (lhs: Self, rhs: Self) -> Bool {
-      (lhs.sessionID == rhs.sessionID && lhs.rootID == rhs.rootID) || lhs.threads == rhs.threads
-    }
-  }
-
   /// The drawer button's dot: whether any session besides the open one
   /// needs input or is unread. Muted sessions never light it.
   func drawerBadge(excluding openID: String?) -> DrawerBadge? {
@@ -646,13 +717,6 @@ extension HomeFeature.State {
     guard !unreadCandidateIDs.isEmpty else { return nil }
     let busy = busySessionIDs
     return unreadCandidateIDs.contains { !busy.contains($0) } ? .unread : nil
-  }
-
-  /// Projects the top pushed subagent's model pick and pending-request
-  /// attention state onto the root call when the call targets that subagent.
-  mutating func syncTopSubagentVoiceTarget(id: Int) {
-    guard subagentStack.last?.id == id, let detail = subagentStack[id: id] else { return }
-    sessionDetail?.syncVoiceTarget(from: detail)
   }
 
   /// Records local activity on the family root when `action` was an accepted

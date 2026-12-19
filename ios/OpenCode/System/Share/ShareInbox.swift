@@ -234,7 +234,7 @@ extension SessionFeature.State {
       autocomplete.chips.appendUnique(shared.chips)
     }
     clearEditedUndoDraft()
-    if shared.fromShare, session == nil { holdsSharedItems = true }
+    if shared.fromShare, session == nil || composerWasEmpty { holdsSharedItems = true }
     unstartedUploadIDs.append(contentsOf: shared.files.map(\.id))
     if shared.focusesComposer || (shared.send != nil && !composerWasEmpty) { composerFocusRequest += 1 }
     if let send = shared.send, composerWasEmpty { sharedSend = send }

@@ -5,16 +5,14 @@ import Synchronization
 
 /// Settings › Experimental's sections, in order, all open.
 nonisolated enum ExperimentalGroup: String, CaseIterable, Identifiable, Sendable {
-  case composer, calls, drawer, transcript
+  case composer, transcript
 
   var id: String { rawValue }
 
   var title: String {
     switch self {
     case .composer: "Composer"
-    case .calls: "Calls"
     case .transcript: "Transcript"
-    case .drawer: "Drawer"
     }
   }
 
@@ -25,11 +23,16 @@ nonisolated enum ExperimentalGroup: String, CaseIterable, Identifiable, Sendable
 nonisolated extension ExperimentalFeature {
   /// Switches of removed experiments (Session Switcher, Title Is the Switch,
   /// Floating Call, Call Tray, the Model Picker menu and the switches before
-  /// it, Welcome Preview, Share Sheet Dictation) and of ones now always on (Composer Autocomplete,
-  /// Server Flow, New Plus Menu, Project Icons, Image Link Previews, Living
-  /// Orb, New Messages Divider, Open Links from Calls, Audio in Calls, Server
-  /// Details, Server Voice, One Picker), with the call-style migration's
-  /// markers. Nothing reads them; they're cleared at launch.
+  /// it, Welcome Preview, Share Sheet Dictation, Agent Selection, Background
+  /// Action Button Call, Session Delegator, Share Screen with Agents, Call
+  /// Memory, Inbox Sidebar, Session Live Activity, Sound Effects) and of ones
+  /// now always on (Composer Autocomplete, Server Flow, New Plus Menu, Project
+  /// Icons, Image Link Previews, Living Orb, New Messages Divider, Open Links
+  /// from Calls, Audio in Calls, Server Details, Server Voice, One Picker),
+  /// with the call-style and Agent Selection migrations' markers and the
+  /// preferences of removed features (What’s New's drawer row, Sound
+  /// Effects' volume and Send Sound, the default agent, Send Feedback's
+  /// install ID). Nothing reads them; they're cleared at launch.
   static let retiredKeys = [
     "experimental-session-switcher", "experimental-server-title-switch",
     "experimental-composer-autocomplete", "experimental-server-flow",
@@ -37,11 +40,16 @@ nonisolated extension ExperimentalFeature {
     "experimental-floating-call", "experimental-call-tray",
     "call-style-migrated-living-orb", "call-style-migrated-orb-default",
     "experimental-model-picker", "experimental-new-model-picker", "experimental-custom-model-picker",
-    "experimental-welcome-preview",
+    "experimental-welcome-preview", "agent-selection-left-all",
+    "whats-new-button-enabled", "sound-effects-volume", "sound-effects-send", "default-agent",
+    "feedback-install-id",
   ] + [
     "image-link-previews", "living-orb", "new-messages-divider",
     "open-links-from-calls", "audio-in-calls", "server-details", "server-voice",
     "one-picker", "share-sheet-dictation",
+    "agent-selection", "background-call-intent", "voice-session-delegator",
+    "share-screen-with-agents", "voice-call-memory", "inbox-sidebar",
+    "session-live-activity", "sound-effects",
   ].flatMap {
     ["experimental-\($0)", "experimental-all-skip-\($0)", "experimental-all-saved-\($0)"]
   }

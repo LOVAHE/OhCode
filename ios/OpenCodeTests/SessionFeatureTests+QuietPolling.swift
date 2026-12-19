@@ -193,8 +193,8 @@ extension SessionFeatureTests {
     await store.skipInFlightEffects(strict: false)
   }
 
-  /// Home pauses every screen something covers, unless a live call is on
-  /// it or an Ask answers in its browser, and tells each one that changed.
+  /// Home pauses every screen something covers, unless an Ask answers in
+  /// its browser, and tells each one that changed.
   @Test func homePausesTheTimersOfCoveredScreens() {
     let root = testSession(id: "ses_root", title: "Root")
     let child = testSession(id: "ses_child", title: "Child", parentID: root.id)
@@ -213,16 +213,6 @@ extension SessionFeatureTests {
     home.isSettingsShown = true
     _ = home.syncPollingPause()
     #expect(home.subagentStack[id: top]?.isPollingPaused == true, "Settings covers the top screen")
-    // A call on the subagent keeps it current, and the root holding it.
-    var call = VoiceFeature.State(server: testServer, session: child)
-    call.phase = .live
-    home.sessionDetail?.voice = call
-    _ = home.syncPollingPause()
-    #expect(home.subagentStack[id: top]?.isPollingPaused == false)
-    #expect(home.sessionDetail?.isPollingPaused == false)
-    home.sessionDetail?.voice?.phase = .ended
-    _ = home.syncPollingPause()
-    #expect(home.subagentStack[id: top]?.isPollingPaused == true)
 
     // Its browser covers it too, unless an Ask is still under way there:
     // queued, or its turn running. Answered, it covers again.

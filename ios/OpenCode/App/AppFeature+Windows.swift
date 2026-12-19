@@ -26,11 +26,6 @@ extension AppFeature.State {
     home.restoreInitialSession()
     self.home = home
   }
-
-  /// A call is live in this window (the root session owns calls).
-  var hasLiveCall: Bool {
-    home?.sessionDetail?.voice.map { !$0.phase.isTerminal } ?? false
-  }
 }
 
 extension AppFeature.Action {
@@ -50,44 +45,20 @@ extension AppFeature.Action {
 
 /// The root reducer of every window's store. App-wide work runs only in the
 /// window that owns it (`SceneWindows.ownsAppWideWork`), which with one
-/// window is always that window, so it is exactly `base`. On iPad, a call
-/// starts in only one window at a time: an action that
-/// would start a second call while another window has one is undone, with a
-/// warning haptic, before any of its effects run.
+/// window is always that window, so it is exactly `base`.
 struct WindowAppFeature<Base: Reducer>: Reducer where Base.State == AppFeature.State, Base.Action == AppFeature.Action {
   typealias State = AppFeature.State
   typealias Action = AppFeature.Action
   let base: Base
 
   @Dependency(\.sceneWindow) var window
-  @Dependency(\.haptics) var haptics
 
   // Deprecated itself so it may run the base reducer, as a store does:
   // a root wrapper, never called directly.
   @available(*, deprecated, message: "The store runs it; never call it directly")
   func reduce(into state: inout State, action: Action) -> Effect<Action> {
     if action.isAppWide, !SceneWindows.ownsAppWideWork(window) { return .none }
-    guard SceneWindows.isSupported else { return base.reduce(into: &state, action: action) }
-    let hadCall = state.hasLiveCall
-    if !hadCall, SceneWindows.callIsElsewhere(window) {
-      return reduceCheckingCallElsewhere(into: &state, action: action)
-    }
-    let effect = base.reduce(into: &state, action: action)
-    let hasCall = state.hasLiveCall
-    if hasCall != hadCall { SceneWindows.noteCall(window, active: hasCall) }
-    return effect
-  }
-
-  @available(*, deprecated, message: "The store runs it; never call it directly")
-  @inline(never)
-  private func reduceCheckingCallElsewhere(into state: inout State, action: Action) -> Effect<Action> {
-    let before = state
-    let effect = base.reduce(into: &state, action: action)
-    guard state.hasLiveCall else { return effect }
-    state = before
-    haptics.play(.warning)
-    AppLog.voice.notice("Call refused: another window has one")
-    return .none
+    return base.reduce(into: &state, action: action)
   }
 }
 

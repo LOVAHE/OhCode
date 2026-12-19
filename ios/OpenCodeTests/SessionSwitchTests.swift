@@ -225,67 +225,6 @@ struct SessionSwitchTests {
     await store.skipInFlightEffects()
   }
 
-  /// A pick heard for a session whose screen hasn't opened yet (the voice
-  /// delegator's new session, refused its model) is where that screen starts.
-  @Test func aPickHeardBeforeItsSessionOpensIsWhereItsScreenStarts() async {
-    let model = OpenCodeModelRef(id: "picked-model", providerID: "example")
-    var home = state()
-    var voice = VoiceFeature.State(server: server, session: session("root"))
-    voice.phase = .live
-    home.sessionDetail?.voice = voice
-    let store = TestStore(initialState: home) { HomeFeature() } withDependencies: {
-      $0.date.now = Date(timeIntervalSince1970: 100)
-      $0.continuousClock = ImmediateClock()
-      $0.voiceCall.retarget = {}
-      $0.voiceCall.updateInstructions = { _, _ in }
-      $0.voiceWork.recentMessages = { _, _, _ in [] }
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.sessionDetail(.presented(.voice(.presented(.delegate(.pickWaiting(sessionID: "other", model)))))))
-    #expect(store.state.sessionDetail?.pendingModel == nil, "Not this screen's")
-    await store.send(.sessionTapped("other"))
-    #expect(store.state.sessionDetail?.session?.id == "other")
-    #expect(store.state.sessionDetail?.currentModel == model)
-    #expect(store.state.sessionDetail?.pendingModel == model)
-    #expect(store.state.waitingPicks.isEmpty)
-    #expect(store.state.sessionDetail?.voice?.pendingModel == model, "The call follows with it")
-    await store.skipInFlightEffects()
-  }
-
-  /// The voice delegator switching a session visited before (whose pick was
-  /// waiting) replaces the pick in its snapshot and any pick waiting for a
-  /// screen that hasn't opened.
-  @Test func aDelegatorSwitchReachesOffScreenSessions() async {
-    @Shared(.recentModelIDs) var recents
-    defer { $recents.withLock { $0 = [] } }
-    let picked = OpenCodeModel(modelID: "picked-model", providerID: "example", name: "Picked")
-    let switched = OpenCodeModelRef(id: "switched-model", providerID: "example")
-    let waiting = OpenCodeModelRef(id: "waiting-model", providerID: "example")
-    var home = state()
-    var voice = VoiceFeature.State(server: server, session: session("root"))
-    voice.phase = .live
-    home.sessionDetail?.voice = voice
-    let store = TestStore(initialState: home) { HomeFeature() } withDependencies: {
-      $0.date.now = Date(timeIntervalSince1970: 100)
-      $0.continuousClock = ImmediateClock()
-      $0.voiceCall.retarget = {}
-      $0.voiceCall.updateInstructions = { _, _ in }
-      $0.voiceWork.recentMessages = { _, _, _ in [] }
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.sessionDetail(.presented(.modelPicked(picked))))
-    await store.send(.sessionTapped("other"))
-    #expect(store.state.sessionSnapshots["root"]?.pendingModel == picked.ref)
-    await store.send(.sessionDetail(.presented(.voice(.presented(.delegate(.modelSwitched(sessionID: "root", switched)))))))
-    await store.send(.sessionDetail(.presented(.voice(.presented(.delegate(.pickWaiting(sessionID: "new", waiting)))))))
-    await store.send(.sessionDetail(.presented(.voice(.presented(.delegate(.modelSwitched(sessionID: "new", switched)))))))
-    #expect(store.state.waitingPicks.isEmpty)
-    await store.send(.sessionTapped("root"))
-    #expect(store.state.sessionDetail?.currentModel == switched)
-    #expect(store.state.sessionDetail?.pendingModel == nil)
-    await store.skipInFlightEffects()
-  }
-
   /// A model a send applied reaches the list's copy of its session.
   @Test func anAppliedModelReachesTheList() async {
     let model = OpenCodeModelRef(id: "picked-model", providerID: "example")

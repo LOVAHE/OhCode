@@ -410,12 +410,16 @@ struct TuningStoreTests {
     store.setEnabled(true)
     DrawerTunables.register(in: store)
 
-    #expect(DrawerTunables.recedeScale.read(store) == 0.96)
+    #expect(DrawerTunables.cardOpenScale.read(store) == 0.96)
     #expect(DrawerTunables.dimDark.read(store) == 0.7)
     #expect(DrawerTunables.dimLight.read(store) == 0.6)
     #expect(DrawerTunables.dimPower.read(store) == 1.3)
-    #expect(abs(DrawerDepth.scale(progress: 0, reducedMotion: false) - 0.96) < 1e-6)
-    #expect(abs(DrawerDepth.scale(progress: 1, reducedMotion: false) - 1.0) < 1e-6)
+    #expect(abs(DrawerCardScale.scale(progress: 0, reducedMotion: false) - 1.0) < 1e-6)
+    #expect(abs(DrawerCardScale.scale(progress: 0.5, reducedMotion: false) - 0.98) < 1e-6)
+    #expect(abs(DrawerCardScale.scale(progress: 1, reducedMotion: false) - 0.96) < 1e-6)
+    #expect(DrawerCardScale.scale(progress: 1, reducedMotion: true) == 1)
+    #expect(DrawerCardScale.transform(offset: 330, scale: 0.96).tx == 330)
+    #expect(DrawerCardScale.transform(offset: 0, scale: 1) == .identity)
     #expect(abs(DrawerDim.maximum(for: UITraitCollection(userInterfaceStyle: .dark)) - 0.7) < 1e-6)
     #expect(abs(DrawerDim.maximum(for: UITraitCollection(userInterfaceStyle: .light)) - 0.6) < 1e-6)
     #expect(abs(DrawerDim.alpha(progress: 0, maximum: 0.7) - 0.7) < 1e-6)
@@ -1100,7 +1104,7 @@ struct TuningPanelGroupTests {
     #expect(store.valuesSnippet(group: "catchUp").contains("catchUp."))
     store.undoRoll(group: "catchUp")
     #expect(store.overrides.filter { $0.key.hasPrefix("catchUp.") }.isEmpty)
-    #expect(keys.contains("drawer.depth.recedeScale"))
+    #expect(keys.contains("drawer.card.openScale"))
     #expect(keys.contains("drawer.row.height"))
     #expect(keys.contains("drawer.edge.fade"))
     #expect(keys.contains("drawer.edge.bottom.mode"))
@@ -1209,78 +1213,5 @@ struct TuningPanelGroupTests {
     let beforeD52 = TranscriptTunables.layoutSnapshot(in: store)
     #expect(beforeD52.bodyLeading == 4 && beforeD52.bodyTone == 1 && beforeD52.h3Size == 17 && beforeD52.h3Weight == .semibold && beforeD52.codeLeading == 0)
     #expect(beforeD52 != compactLayout)
-  }
-}
-
-struct TuningPlacementTests {
-  /// A 402 × 874 phone: safe area 62 pt top, 34 pt bottom.
-  let layout = TuningPlacementLayout(
-    safeArea: CGRect(x: 0, y: 62, width: 402, height: 778),
-    screen: CGRect(x: 0, y: 0, width: 402, height: 874)
-  )
-  let panel = CGSize(width: 300, height: 200)
-
-  @Test func itRestsAgainstASideInsideTheSafeArea() {
-    let trailing = layout.center(TuningPlacement(side: .trailing, y: 0), size: panel)
-    #expect(abs(trailing.x - 244) < 0.01)
-    #expect(abs(trailing.y - 170) < 0.01)
-    let leading = layout.center(TuningPlacement(side: .leading, y: 1), size: panel)
-    #expect(abs(leading.x - 158) < 0.01)
-    #expect(abs(leading.y - 732) < 0.01)
-  }
-
-  @Test func aThrowCarriesItToTheSideItHeadsFor() {
-    // Let go mid-screen moving left fast: the leading side, lower down.
-    let landing = layout.placement(releasedAt: CGPoint(x: 220, y: 400), velocity: CGVector(dx: -500, dy: 300), size: panel)
-    #expect(landing.side == .leading)
-    #expect(!landing.isTucked)
-    #expect(landing.y > 0.5 && landing.y < 1)
-    // Dropped still, it stays on the side it's over.
-    #expect(layout.placement(releasedAt: CGPoint(x: 260, y: 400), velocity: .zero, size: panel).side == .trailing)
-  }
-
-  @Test func nearTheTopOrBottomItSettlesIntoTheCorner() {
-    #expect(layout.placement(releasedAt: CGPoint(x: 300, y: 190), velocity: .zero, size: panel).y == 0)
-    #expect(layout.placement(releasedAt: CGPoint(x: 300, y: 715), velocity: .zero, size: panel).y == 1)
-    #expect(layout.placement(releasedAt: CGPoint(x: 300, y: 2000), velocity: .zero, size: panel).y == 1)
-  }
-
-  @Test func thrownPastAnEdgeItTucksAway() {
-    // Most of it already past the trailing edge.
-    let pushed = layout.placement(releasedAt: CGPoint(x: 460, y: 400), velocity: .zero, size: panel)
-    #expect(pushed.isTucked && pushed.side == .trailing)
-    // A hard flick from the middle carries it past the leading edge.
-    let flicked = layout.placement(releasedAt: CGPoint(x: 160, y: 400), velocity: CGVector(dx: -2400, dy: 0), size: panel)
-    #expect(flicked.isTucked && flicked.side == .leading)
-    // Its tab hugs that edge at the same height.
-    let tab = layout.center(flicked, size: panel)
-    #expect(abs(tab.x - 24) < 0.01)
-    // Nudged partway off, it doesn't.
-    #expect(!layout.placement(releasedAt: CGPoint(x: 300, y: 400), velocity: .zero, size: panel).isTucked)
-  }
-
-  @Test func theTabPullsBackOutOnATapOrAPullInward() {
-    #expect(TuningPlacementLayout.pullsOut(translation: 0, velocity: 0, side: .trailing))
-    #expect(TuningPlacementLayout.pullsOut(translation: -40, velocity: 0, side: .trailing))
-    #expect(TuningPlacementLayout.pullsOut(translation: -10, velocity: -600, side: .trailing))
-    #expect(!TuningPlacementLayout.pullsOut(translation: 30, velocity: 0, side: .trailing))
-    #expect(TuningPlacementLayout.pullsOut(translation: 40, velocity: 0, side: .leading))
-  }
-
-  @Test func theKeyboardShrinksTheBandAndTheShareHolds() {
-    let up = TuningPlacementLayout(
-      safeArea: CGRect(x: 0, y: 62, width: 402, height: 778),
-      screen: CGRect(x: 0, y: 0, width: 402, height: 874), keyboardTop: 500
-    )
-    #expect(abs(up.bounds.maxY - 492) < 0.01)
-    let bottom = up.center(TuningPlacement(side: .trailing, y: 1), size: panel)
-    #expect(abs(bottom.y + 100 - 492) < 0.01)
-  }
-
-  @Test func placementsAreSavedAsText() {
-    let placement = TuningPlacement(side: .leading, y: 0.25, isTucked: true)
-    #expect(TuningPlacement(text: placement.text) == placement)
-    #expect(TuningPlacement(text: "") == TuningPlacement())
-    #expect(TuningPlacement(text: "nonsense") == TuningPlacement())
   }
 }

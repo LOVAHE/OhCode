@@ -91,7 +91,7 @@ struct SendToSheet: View {
   }
 
   private func row(_ row: SendToFeature.Row, now: Date) -> some View {
-    let age = InboxSidebarRow.age(of: row.updatedAt, now: now)
+    let age = SessionAge.short(of: row.updatedAt, now: now)
     return Button {
       store.send(.sessionTapped(row.id))
     } label: {

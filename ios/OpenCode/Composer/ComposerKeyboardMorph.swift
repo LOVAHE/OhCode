@@ -6,14 +6,6 @@ nonisolated extension ComposerTunables {
   static let keyboardChipBlur = Tunable<CGFloat>("composer.keyboard.chipBlur", "Model reveal blur", default: 3, in: 0...4, step: 0.25)
 }
 
-extension DockedKeyboard {
-  /// Rides the keyboard: UIKit's own measured curve (`animation`), or
-  /// `Motion.reduced` under Reduce Motion, where nothing travels with it.
-  static func ride(reduceMotion: Bool) -> Animation {
-    reduceMotion ? Motion.reduced.animation(reduceMotion: true) : animation
-  }
-}
-
 /// Only this small subtree observes the keyboard's display frames. Focus is an
 /// intent, not a layout clock: it changes before show and after interactive hide.
 struct ComposerKeyboardMorph<Content: View>: View {

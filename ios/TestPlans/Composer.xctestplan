@@ -13,7 +13,6 @@
     {
       "parallelizable": false,
       "selectedTests": [
-        "AgentSelectionLabTests",
         "ApprovalFlowTests",
         "ComposerAutocompleteLabTests",
         "ComposerDoubleTapLabTests",
@@ -30,7 +29,6 @@
         "ModelPickAppliesLabTests",
         "NewSessionLabTests",
         "OnePickerLabTests",
-        "OpticalInsetLabTests/testCallStatusPillGlyphSitsInItsEndCap()",
         "OpticalInsetLabTests/testComposerAndCapsuleGlyphsSitEquallyInsetAtRest()",
         "OpticalInsetLabTests/testPillGlyphsSitEquallyInsetAtRest()",
         "PasteCardLabTests",

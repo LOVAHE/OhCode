@@ -166,17 +166,6 @@ extension PlaygroundFixtureEngine {
       "Line \(index): Checking that a user bubble longer than twelve lines folds cleanly behind Show More and expands on the disclosure spring without jumping."
     }.joined(separator: "\n")
 
-    let voicePrompt = """
-    Voice delegation. Instruction is the user's own spoken words since the previous delegation.
-    {
-      "instruction" : "measure the header blur and the composer capsule spacing",
-      "transcript_delta" : [
-        "user: measure the header blur and the composer capsule spacing"
-      ],
-      "voice" : "Measure the header blur and composer spacing"
-    }
-    """
-
     let richMarkdown = """
     # Transcript & Composer Showcase
 
@@ -415,10 +404,6 @@ extension PlaygroundFixtureEngine {
       .userFiles(
         id: "\(timestampID(date: tenMinutesAgo.addingTimeInterval(20), counter: 6))-files",
         files: [OpenCodeTranscriptFile(id: "voice-log-1", name: "voice-call-playground.json", mime: "application/json", path: "/tmp/voice-call-playground.json")]
-      ),
-      .userText(
-        id: timestampID(date: tenMinutesAgo.addingTimeInterval(20), counter: 6),
-        text: voicePrompt
       ),
       // Cross-session forwarded agent message
       .userText(

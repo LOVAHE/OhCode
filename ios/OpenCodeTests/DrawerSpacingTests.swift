@@ -15,7 +15,7 @@ struct DrawerSpacingTests {
       (DrawerTunables.rowHeight, 44), (DrawerTunables.rowGap, 0), (DrawerTunables.rowEdge, 10),
       (DrawerTunables.textInset, 10), (DrawerTunables.trailingInset, 12), (DrawerTunables.rowCornerRadius, 10),
       (DrawerTunables.sectionAbove, 18), (DrawerTunables.sectionHeight, 34), (DrawerTunables.sectionBelow, 4),
-      (DrawerTunables.shortcutsTop, 4), (DrawerTunables.shortcutsGap, 0), (DrawerTunables.shortcutsBelow, 0),
+      (DrawerTunables.shortcutsTop, 4), (DrawerTunables.shortcutsBelow, 0),
       (DrawerTunables.headerBottom, 4), (DrawerTunables.searchGap, 12),
       (DrawerTunables.footerHeight, 50), (DrawerTunables.footerPadding, 18),
       (DrawerTunables.topGap, 4), (DrawerTunables.bottomGap, 12),

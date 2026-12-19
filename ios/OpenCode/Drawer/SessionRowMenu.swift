@@ -3,9 +3,8 @@ import Foundation
 import SwiftUI
 import UIKit
 
-/// A session row's press-and-hold menu, defined once for both lists: the
-/// drawer's (a `UIMenu` from `DrawerRowInteraction`) and the Inbox
-/// Sidebar's (a SwiftUI `contextMenu`), so they can't drift apart.
+/// A session row's press-and-hold menu: the drawer's (a `UIMenu` from
+/// `DrawerRowInteraction`).
 nonisolated enum SessionRowMenuItem: Equatable, Sendable {
   /// Multiple Windows (iPad): the session in a window of its own.
   case openInNewWindow
@@ -51,19 +50,17 @@ nonisolated enum SessionRowMenuItem: Equatable, Sendable {
     case .rename: .renameSessionTapped(session.id)
     case let .read(isUnread): isUnread ? .markRead(session.id) : .markUnread(session.id)
     case .unhide: .unhideSession(session.id)
-    case .archive: .inboxSidebar(.archiveTapped(sessionID: session.id, title: session.title))
+    case .archive: .archive(.archiveTapped(sessionID: session.id, title: session.title))
     case .delete: .deleteSessionTapped(session.id)
     }
   }
 }
 
 extension HomeFeature.State {
-  /// The menu's sections, in order. `isPinned` is nil where the list has no
-  /// pins (the Inbox Sidebar), which leaves Pin out.
-  func sessionRowMenu(_ session: OpenCodeSession, isPinned: Bool?, opensWindows: Bool) -> [[SessionRowMenuItem]] {
-    var items: [SessionRowMenuItem] = []
-    if let isPinned { items.append(.pin(isPinned: isPinned)) }
-    items += [
+  /// The menu's sections, in order.
+  func sessionRowMenu(_ session: OpenCodeSession, isPinned: Bool, opensWindows: Bool) -> [[SessionRowMenuItem]] {
+    var items: [SessionRowMenuItem] = [
+      .pin(isPinned: isPinned),
       .rename,
       .read(isUnread: isUnread(session)),
     ]
@@ -81,7 +78,7 @@ extension HomeFeature.State {
 struct SessionRowMenu {
   let store: StoreOf<HomeFeature>
   let session: OpenCodeSession
-  let isPinned: Bool?
+  let isPinned: Bool
 
   private var windows: WindowsClient {
     @Dependency(\.windows) var windows
@@ -112,25 +109,6 @@ struct SessionRowMenu {
     }
     let leading: [UIMenuElement] = sections.dropLast().map { UIMenu(options: .displayInline, children: $0.map(action)) }
     return UIMenu(children: leading + (sections.last ?? []).map(action))
-  }
-}
-
-/// The Inbox Sidebar's: the same items as SwiftUI buttons, built only when
-/// the menu is.
-struct SessionRowMenuItems: View {
-  let menu: SessionRowMenu
-
-  var body: some View {
-    let sections = menu.sections
-    ForEach(sections.indices, id: \.self) { index in
-      Section {
-        ForEach(sections[index], id: \.title) { item in
-          Button(item.title, systemImage: item.systemImage, role: item.isDestructive ? .destructive : nil) {
-            menu.perform(item)
-          }
-        }
-      }
-    }
   }
 }
 

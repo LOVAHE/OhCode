@@ -17,10 +17,9 @@ enum DictationLiveActivity {
   /// Only a hands-free recording (locked, or VoiceOver's tap to dictate)
   /// once the mic is live: a held mic goes out with its press and never
   /// needs reminding of. Not while finishing: Stop and Send end the
-  /// activity at once. Not during a call, which has its own; a call card
-  /// left after one ended doesn't count.
+  /// activity at once.
   static func recording(in detail: SessionFeature.State?) -> Recording? {
-    guard let detail, detail.voice.map(\.phase.isTerminal) ?? true, detail.dictationPhase == .recording,
+    guard let detail, detail.dictationPhase == .recording,
           detail.dictationHold?.isLocked ?? true else { return nil }
     let title = detail.session?.title.nonEmpty ?? "New session"
     return Recording(title: title, serverID: detail.server.id)
@@ -138,7 +137,7 @@ final class LiveDictationActivity {
         sampleShown = true
         record("dictation_activity_sample_started", "id=\(id)")
       } catch {
-        record("dictation_activity_sample_failed", LiveVoiceActivity.describe(error))
+        record("dictation_activity_sample_failed", LiveActivities.describe(error))
       }
     case .endSample:
       guard isSample else { return }
@@ -164,7 +163,7 @@ final class LiveDictationActivity {
         // An activity starts only in the foreground: a recording that went
         // hands-free as the app left goes without one.
         isDeclined = true
-        record("dictation_activity_failed", LiveVoiceActivity.describe(error))
+        record("dictation_activity_failed", LiveActivities.describe(error))
       }
     case .refresh:
       guard let content, let id = activityID, await System.updateIfShowing(id: id, content) else {

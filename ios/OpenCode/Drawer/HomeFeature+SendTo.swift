@@ -4,7 +4,11 @@ import Foundation
 extension HomeFeature {
   func presentSendTo(_ state: inout State) -> Effect<Action> {
     guard state.catchUp == nil, let detail = state.sessionDetail, detail.offersSendTo else { return .none }
-    state.sendTo = SendToFeature.State(preview: .init(detail.sessionComposer), sessions: state.sendToRows)
+    let current = detail.session?.id
+    state.sendTo = SendToFeature.State(
+      preview: .init(detail.sessionComposer),
+      sessions: state.sendToRows.filter { $0.id != current }
+    )
     return .none
   }
 
@@ -16,12 +20,13 @@ extension HomeFeature {
 
   func moveSharedDraft(to sessionID: String, _ state: inout State) -> Effect<Action> {
     guard state.catchUp == nil, var detail = state.sessionDetail, detail.offersSendTo,
+          detail.session?.id != sessionID,
           state.sessions.contains(where: { $0.id == sessionID }) else { return .none }
     let moved = SharedComposerDraft(moving: detail.sessionComposer)
     detail.setSessionComposer(.init())
     detail.holdsSharedItems = false
     state.sessionDetail = detail
-    composerPersistence.clearDraft(state.server.persistenceID, nil)
+    composerPersistence.clearDraft(state.server.persistenceID, detail.session?.id)
     state.sharedDrafts[.session(sessionID), default: SharedComposerDraft()].append(moved)
     state.shareNavigationTarget = .session(sessionID)
     return .send(.sessionTapped(sessionID))
@@ -40,12 +45,13 @@ extension SharedComposerDraft {
       return staged
     }
     focusesComposer = true
+    fromShare = true
   }
 }
 
 extension HomeFeature.State {
   var sendToRows: [SendToFeature.Row] {
-    let archiving = inboxSidebarStatus.archivedIDs
+    let archiving = archiveStatus.archivedIDs
     let hidden = hiddenSessionIDs
     var seen = Set<String>()
     let roots = sessions.filter {

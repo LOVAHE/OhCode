@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The model list's rests and glass, which One Picker's detents and the
-/// call's composer expansion still read (`ModelListDetent`, `VoiceView`).
+/// The model list's rests and glass, which One Picker's detents still read
+/// (`ModelListDetent`).
 nonisolated enum ModelPickerTunables {
   static let settle = Tunable<Double>("modelPicker.glass.settle", "Grow/fold settle (s)", default: 0.6, in: 0.1...2, step: 0.05)
   static let dimDark = Tunable<CGFloat>("modelPicker.glass.dimDark", "Dim outside (dark)", default: 0.35, in: 0...0.8, step: 0.01)
@@ -18,8 +18,6 @@ nonisolated enum ModelPickerTunables {
   static let contentFadeStart = Tunable<CGFloat>("modelPicker.reveal.contentFadeStart", "List starts at", default: 34, in: 0...200, step: 1)
   static let contentFadeEnd = Tunable<CGFloat>("modelPicker.reveal.contentFadeEnd", "List whole at", default: 150, in: 10...400, step: 1)
   static let revealBlur = Tunable<CGFloat>("modelPicker.reveal.blur", "Arrival blur", default: 8, in: 0...24, step: 0.5)
-  /// How high the photo sheet first rests with the keyboard down.
-  static let mediumMax = Tunable<CGFloat>("modelPicker.fused.mediumMax", "First height (medium)", default: 470, in: 320...640, step: 5)
 
   /// The glass grows on `Motion.panelOpen` and folds on `Motion.panelClose`.
   static func glass(opening: Bool) -> Animation {
@@ -29,7 +27,7 @@ nonisolated enum ModelPickerTunables {
   static func register(in store: TuningStore = .shared) {
     ComposerMorphTunables.register(in: store)
     store.register(settle)
-    store.register(dimDark, dimLight, mediumMax, mediumFraction, mediumMinimum, headerGap, rubberMax, rubberSoftness, closeBelow, flickCloses)
+    store.register(dimDark, dimLight, mediumFraction, mediumMinimum, headerGap, rubberMax, rubberSoftness, closeBelow, flickCloses)
     store.register(barFadeStart, barFadeEnd, contentFadeStart, contentFadeEnd, revealBlur)
   }
 

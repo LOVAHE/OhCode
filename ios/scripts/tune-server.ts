@@ -1584,7 +1584,7 @@ const PG_DRAWER_PRESETS = [
   ['minimal', 'Minimal (3)'], ['empty', 'Empty'], ['offline', 'Offline']
 ]
 const PG_DRAWER_SHORTCUTS = [
-  ['both', 'Both Shortcuts'], ['catchUp', 'Catch Up Only'], ['whatsNew', 'What’s New Only'], ['none', 'No Shortcuts']
+  ['catchUp', 'Catch Up'], ['none', 'No Shortcuts']
 ]
 const PG_DRAWER_SECTIONS = [
   ['both', 'Pinned + Recents'], ['recentsOnly', 'Recents Only'], ['pinnedOnly', 'Pinned Only']

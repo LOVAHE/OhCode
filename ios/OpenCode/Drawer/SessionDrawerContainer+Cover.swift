@@ -1,7 +1,7 @@
 import UIKit
 
 extension SessionDrawerViewController {
-  /// Settings or What’s New over Home hides the card and drawer from the
+  /// Settings over Home hides the card and drawer from the
   /// reader but not from UIKit: while it covers them completely and at rest
   /// (`SettingsCover`), `ScreenCoveredTrait` tells their running animations
   /// (the transcript's orbs and pulses) to pause.

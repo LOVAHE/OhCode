@@ -58,10 +58,8 @@ extension SessionFeature {
       let arrivedLive = state.requestArrivalsAreLive
       if !arrivedLive { state.requestArrivalsAreLive = true }
       // A call's bar takes the dock's place and has its own cues.
-      if announcesArrivals, !state.callOwnsAudio, !state.isCovered, sceneWindow.isFront, !liveReviewIDs.subtracting(oldIDs).isEmpty {
+      if announcesArrivals, !state.isCovered, sceneWindow.isFront, !liveReviewIDs.subtracting(oldIDs).isEmpty {
         haptics.play(.attention)
-        // Never for what was already waiting when the screen opened or reconnected.
-        if arrivedLive, experimentalFeatures(.soundEffects) { soundEffects.play(.needsInput) }
       }
       return .none
 
@@ -317,11 +315,6 @@ extension SessionFeature {
     let stop = state.hasLiveDictation ? stopDictation(&state) : .none
     state.moveAnswer()
     return stop
-  }
-
-  struct VoiceSessionName: Equatable {
-    var sessionID: String?
-    var title: String?
   }
 
   /// Marks a request as being answered, then reports how the reply settled.

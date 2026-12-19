@@ -37,7 +37,7 @@ import restructure
 from glass_check import check_liquid_glass
 
 ROOT = Path(__file__).resolve().parent.parent
-TARGET_DIRS = ("OpenCode", "OpenCodeShare", "OpenCodeWidgets", "OpenCodeNotifications")
+TARGET_DIRS = ("OpenCode", "OpenCodeShare", "OpenCodeWidgets")
 
 ALLOW_RE = re.compile(
     r"//\s*correct-allow:\s*(?P<rule>[a-z0-9-]+)\s*(?:--|—|-)\s*(?P<reason>\S.*?)\s*"
@@ -81,12 +81,6 @@ LOG_OR_PREDICATE_CALL_RE = re.compile(
 ERROR_COPY_ALLOWLIST = {
     ("OpenCode/Server/OpenCodeClient+Transport.swift", 'catch { throw OpenCodeClientError(message: "The \\(name) could not be encoded.") }'),  # pre-existing client encoding error
     ("OpenCode/Tuning/Playgrounds/PlaygroundFixtureEngine+TranscriptPresets.swift", 'error: "Could not find oldString in file",'),  # pre-existing server tool-error fixture string
-    ("OpenCode/Voice/LiveRTC.swift", 'throw RealtimeClientError.closed("The voice connection couldn\'t be set up.")'),  # pre-existing WebRTC setup error
-    (
-        "OpenCode/Voice/VoiceDelegator.swift",
-        'function("list_sessions", "Recent root sessions, newest first. Each has working, unread, needs_input (a pending permission or question), pinned (with pinned_order), and on_screen; \\"unknown\\" means the app couldn\'t tell.", [',
-    ),  # pre-existing OpenAI Realtime tool schema description
-    ("OpenCode/Voice/VoiceTranscript.swift", '"[COMPLETE] The OpenCode session could not take that request: \\(message)"'),  # pre-existing voice delegation protocol string
 }
 
 SHARED_SINGLETON_RE = re.compile(r"\bstatic\s+(?:let|var)\s+shared\b")
@@ -107,14 +101,12 @@ SHARED_SINGLETON_ALLOWLIST = {
     ("OpenCode/Core/HapticsClient.swift", "static let shared = LiveHaptics()"),  # cross-file UIKit feedback generator owner (docs/architecture.md §2)
     ("OpenCode/Media/LinkPreviews/SiteIcon.swift", "static let shared: SiteIconLoader = {"),  # cross-file favicon loader cache (docs/architecture.md §2)
     ("OpenCode/System/LiveActivity/DictationActivity.swift", "static var shared: LiveActivityCommands<DictationCommand> { sharedDictationCommands }"),  # cross-target ActivityKit command inbox (docs/architecture.md §2)
-    ("OpenCode/System/LiveActivity/VoiceCallActivity.swift", "static var shared: LiveActivityCommands<VoiceCallCommand> { sharedVoiceCallCommands }"),  # cross-target ActivityKit command inbox (docs/architecture.md §2)
     ("OpenCode/Media/MediaPresentation.swift", "static let shared = MediaZoomSources()"),  # cross-file UIKit zoom transition source registry (docs/architecture.md §2)
     ("OpenCode/Media/Mermaid/MermaidRenderer.swift", "static let shared = MermaidRenderer()"),  # cross-file Mermaid SVG/CGImage cache (docs/architecture.md §2)
     ("OpenCode/Server/NetworkPath.swift", "static let shared = ServerContact()"),  # cross-file network reachability timestamp tracker (docs/architecture.md §2)
     ("OpenCode/Server/NetworkPath.swift", "static let shared = NetworkPathMonitor()"),  # cross-file NWPathMonitor wrapper (docs/architecture.md §2)
     ("OpenCode/Server/OpenCodeReadCache.swift", "static let shared = OpenCodeReadCache()"),  # cross-file REST read cache (docs/architecture.md §2)
     ("OpenCode/Transcript/OpenCodeMarkdownBlock+InlineCache.swift", "static let shared = InlineCache()"),  # cross-file inline markdown/highlight cache (docs/architecture.md §2)
-    ("OpenCode/System/Notifications/SessionNotifications.swift", "static let shared = SessionNotifications()"),  # cross-file UNUserNotificationCenter delegate (docs/architecture.md §2)
     ("OpenCode/System/Intents/SystemAction.swift", "static let shared = SystemActionInbox()"),  # cross-target AppIntent/shortcut action inbox (docs/architecture.md §2)
     ("OpenCode/Session/TitleBreathing.swift", "static let shared = TitleLoadingReplay()"),  # cross-file title shimmer phase coordinator (docs/architecture.md §2)
     ("OpenCode/Diagnostics/Traces/MotionWatch.swift", "static let shared = MotionWatch()"),  # cross-file hitch/jump ring-buffer recorder (docs/architecture.md §2)
@@ -124,9 +116,6 @@ SHARED_SINGLETON_ALLOWLIST = {
     ("OpenCode/Tuning/MotionXRay.swift", "static let shared = MotionXRay()"),  # cross-file DEBUG per-frame presentation layer & spring recorder (docs/architecture.md §2)
     ("OpenCode/Tuning/TuningOverlay.swift", "static let shared = TuningOverlay()"),  # cross-file tuning window coordinator (docs/architecture.md §2)
     ("OpenCode/Tuning/TuningStore.swift", "static let shared = TuningStore(defaults: .standard)"),  # cross-file live Tunable store (docs/architecture.md §2)
-    ("OpenCode/Voice/FloatingCall.swift", "static let shared = FloatingCallCenter()"),  # cross-file floating call pill coordinator (docs/architecture.md §2)
-    ("OpenCode/Voice/VoiceAudioClient.swift", "static let shared = VoiceAudioLevels()"),  # cross-file 60 Hz voice audio meter (docs/architecture.md §2)
-    ("OpenCode/Voice/VoiceCallSounds.swift", "static let shared = VoiceCallSounds()"),  # cross-file voice call sound synth (docs/architecture.md §2)
 }
 
 HAPTICS_RE = re.compile(r"\bUI(?:Impact|Selection|Notification)?FeedbackGenerator\b|\.sensoryFeedback\s*\(")
@@ -359,7 +348,7 @@ PRIVATE_SINGLETON_ALLOWLIST = {
     ("OpenCode/Drawer/CatchUpDriftField.swift", 'nonisolated private static let shared = DotScopeMetalShared.make(fragment: "catchUpDriftFragment")'),  # compiled Metal fragment pipeline
     ("OpenCode/Session/AgentActivity/AgentActivityGlyph.swift", "fileprivate static let shared = AgentActivityGlyphModels()"),  # 60 Hz glyph model pool
     ("OpenCode/Settings/ConnectionScope.swift", 'nonisolated private static let shared = DotScopeMetalShared.make(fragment: "connectionScopeFragment")'),  # compiled Metal fragment pipeline
-    ("OpenCode/Voice/DotScopeView.swift", 'nonisolated private static let shared = DotScopeMetalShared.make(fragment: "dotScopeFragment")'),  # compiled Metal fragment pipeline
+    ("OpenCode/Core/DotScope/DotScopeView.swift", 'nonisolated private static let shared = DotScopeMetalShared.make(fragment: "dotScopeFragment")'),  # compiled Metal fragment pipeline
 }
 
 # Pre-existing `.shared` reads inside reducers: `TuningFeature` drives the
@@ -379,14 +368,9 @@ REDUCER_TYPE_DECL_RE = re.compile(
 NON_REDUCER_FEATURE_TYPES = {
     "ExperimentalFeature",
     "ExperimentalFeatures",
-    "WhatsNewFeatureRow",
     "Reducer",
 }
-KNOWN_REDUCER_TYPES = {
-    "VoiceCallLogging",
-    "VoiceTimeline",
-    "WhatsNewAcrossHomes",
-}
+KNOWN_REDUCER_TYPES: set[str] = set()
 REDUCER_SHARED_READ_RE = re.compile(
     r"\b(?!(?:self|state)\b)[A-Za-z_]\w*\.shared\b|(?<![\w.])\.shared\b"
 )
@@ -498,16 +482,6 @@ def check_haptics(rel: str, lines: list[str], errors: list[str]) -> None:
                     f"{rel}:{idx}: [haptics] Direct `UIFeedbackGenerator` or `.sensoryFeedback` (`{code}`). "
                     f"Use `@Dependency(\\.haptics)` (`play` / `prepare`) or `.haptic(_:trigger:condition:)` (`OpenCode/Core/HapticsClient.swift`)."
                 )
-
-
-def registries_script():
-    """`scripts/registries.py`, which lists `Entries/` and `Features/` at build time."""
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("registries", ROOT / "scripts/registries.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 TAP_TARGET_OK_RE = re.compile(r"//\s*tap-target:\s*ok\s+\S")
@@ -805,21 +779,6 @@ def run_self_tests() -> None:
     assert len(errs) == 1 and "[reducer-singleton]" in errs[0] and ":4:" in errs[0], (
         f"self-test failed: expected reducer .shared read to fail, got {errs}"
     )
-
-
-def check_registries(errors: list[str]) -> None:
-    """[registries] What's New entries register from their own files."""
-    module = registries_script()
-    module.whats_new(errors)
-    module.check(errors)
-
-
-def run_registries_self_tests() -> None:
-    module = registries_script()
-    entry = '  static let x: WhatsNewEntry = .smaller(id: "x", day: "2026-10-31", title: "X")'
-    assert not module.stray_errors(module.WHATS_NEW_DIR / "2026-10-31-01-x.swift", entry), "self-test failed: entry file flagged"
-    errs = module.stray_errors(ROOT / "OpenCode/Settings/WhatsNew/WhatsNewMore.swift", entry)
-    assert errs and "[registries]" in errs[0], f"self-test failed: entry outside Entries/ passed: {errs}"
 
 
 def check_hot_effects(rel: str, lines: list[str], errors: list[str]) -> None:
@@ -1829,7 +1788,6 @@ def main() -> int:
     if "--record-ratchets" in sys.argv:
         return record_ratchets()
     run_self_tests()
-    run_registries_self_tests()
     run_tap_target_self_tests()
     run_hot_effect_self_tests()
 
@@ -1894,7 +1852,6 @@ def main() -> int:
     for path in sorted((ROOT / "OpenCodeUITests").glob("*.swift")):
         rel = path.relative_to(ROOT).as_posix()
         check_tap_targets(rel, path.read_text(encoding="utf-8").splitlines(), errors)
-    check_registries(errors)
 
     if errors:
         for err in errors:

@@ -210,7 +210,7 @@ struct CatchUpFinishHomeTests {
       style: DrawerListStyle()
     )
     return DrawerListModel.build(
-      state: state, inputs: inputs, liftedID: nil, catchUpMounted: true, whatsNewMounted: false
+      state: state, inputs: inputs, liftedID: nil, catchUpMounted: true
     ).shortcuts.catchUpFinish
   }
 

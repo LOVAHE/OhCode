@@ -216,7 +216,7 @@ struct NewSessionDraftTests {
     await store.skipInFlightEffects()
   }
 
-  @Test func aDraftTheVoiceAgentOpensInAFolderStartsThere() {
+  @Test func aDraftOpenedInAFolderStartsThere() {
     let project = OpenCodeProject(id: "p1", name: "project-1", directory: "/srv/code/project-1")
     var home = HomeFeature.State(server: server, snapshot: .init(projects: [project], sessions: [], activeSessionIDs: []))
     let known = home.makeDraft(directory: "/srv/code/project-1")
@@ -287,66 +287,6 @@ struct NewSessionDraftTests {
     }
     #expect(store.state.sessionDetail?.taskIdentity == SessionFeature.State.TaskIdentity(serverID: server.persistenceID, visit: 2, sessionID: nil))
     #expect(store.state.sessionDetail?.taskIdentity != initialIdentity)
-    await store.send(.sessionDetail(.presented(.task))) {
-      $0.sessionDetail?.isLoadingModels = true
-    }
-    await store.receive(\.sessionDetail.presented.modelsResponse.success) {
-      $0.sessionDetail?.isLoadingModels = false
-      $0.sessionDetail?.models = [model]
-      $0.sessionDetail?.currentModel = model.ref(variant: "high")
-      $0.sessionDetail?.automaticModel = model.ref(variant: "high")
-    }
-    #expect(store.state.sessionDetail?.currentModelName == "Cirrus 4")
-    #expect(store.state.sessionDetail?.currentLevelScale != nil)
-
-    // 3. What's New "Try It" from a draft gets a new taskIdentity and loads models.
-    await store.send(.whatsNew(.tryTapped(.prompt("Try this"), from: "math-and-diagrams"))) {
-      $0.drawerCloseRequests = 1
-      $0.detailGeneration = 3
-      var draft = SessionFeature.State(
-        server: self.server,
-        draftProject: self.projects[0],
-        projects: [self.projects[0], self.projects[1]],
-        lastSessionModel: model.ref(variant: "high"),
-        navigationID: 3
-      )
-      draft.setTyped("Try this")
-      $0.sessionDetail = draft
-    }
-    #expect(store.state.sessionDetail?.taskIdentity == SessionFeature.State.TaskIdentity(serverID: server.persistenceID, visit: 3, sessionID: nil))
-    await store.send(.sessionDetail(.presented(.task))) {
-      $0.sessionDetail?.isLoadingModels = true
-    }
-    await store.receive(\.sessionDetail.presented.modelsResponse.success) {
-      $0.sessionDetail?.isLoadingModels = false
-      $0.sessionDetail?.models = [model]
-      $0.sessionDetail?.currentModel = model.ref(variant: "high")
-      $0.sessionDetail?.automaticModel = model.ref(variant: "high")
-    }
-    #expect(store.state.sessionDetail?.currentModelName == "Cirrus 4")
-    #expect(store.state.sessionDetail?.currentLevelScale != nil)
-
-    // 4. Notify plugin "Set Up" over a draft keeps what's typed there and adds its prompt below.
-    await store.send(.notifyPluginSetUpTapped) {
-      $0.drawerCloseRequests += 1
-      $0.sessionDetail?.typeBelow(HomeFeature.notifyPluginSetUpPrompt)
-    }
-    #expect(store.state.sessionDetail?.draft.hasPrefix("Try this") == true)
-    #expect(store.state.sessionDetail?.draft.contains(OpenCodeNotifyPluginStatus.packageEntry) == true)
-    #expect(store.state.sessionDetail?.taskIdentity == SessionFeature.State.TaskIdentity(serverID: server.persistenceID, visit: 3, sessionID: nil))
-
-    // 5. Voice/deep-link openDraft from a draft gets a new taskIdentity and loads models.
-    await store.send(.sessionDetail(.presented(.delegate(.openDraft(projects[1].directory))))) {
-      $0.detailGeneration = 4
-      $0.sessionDetail = SessionFeature.State(
-        server: self.server,
-        draftProject: self.projects[1],
-        projects: [self.projects[1], self.projects[0]],
-        lastSessionModel: model.ref(variant: "high"),
-        navigationID: 4
-      )
-    }
-    #expect(store.state.sessionDetail?.taskIdentity == SessionFeature.State.TaskIdentity(serverID: server.persistenceID, visit: 4, sessionID: nil))
     await store.send(.sessionDetail(.presented(.task))) {
       $0.sessionDetail?.isLoadingModels = true
     }
@@ -588,49 +528,6 @@ struct NewSessionDraftTests {
     }
     #expect(createdStore.state.sessionDetail?.currentModelName == "Cirrus 4")
     #expect(createdStore.state.sessionDetail?.currentLevelScale != nil)
-
-    // 3. Live call on a draft-created session -> draft keeps navigationID == 1, advances visit to 3,
-    // stops the old session's work (superseding runWorkGeneration), and loads models for the new draft.
-    var callHome = HomeFeature.State(
-      server: server,
-      snapshot: .init(projects: [projects[0], projects[1]], sessions: [created], activeSessionIDs: [])
-    )
-    callHome.detailGeneration = 2
-    callHome.sessionDetail?.navigationID = 1
-    callHome.sessionDetail?.visit = 2
-    callHome.sessionDetail?.draftBecameSessionID = created.id
-    callHome.sessionDetail?.session = created
-    callHome.sessionDetail?.familySessions = [created]
-    callHome.sessionDetail?.familyRootID = created.id
-    callHome.sessionDetail?.runWorkGeneration = 4
-    var voice = VoiceFeature.State(server: server, session: created)
-    voice.phase = .live
-    callHome.sessionDetail?.voice = voice
-
-    let callStore = TestStore(initialState: callHome) { HomeFeature() } withDependencies: {
-      noSends(&$0)
-      $0.date.now = Date(timeIntervalSince1970: 0)
-      $0.openCodeClient.modelCatalog = { _, _ in catalog }
-      $0.voiceCall.updateInstructions = { _, _ in }
-    }
-    callStore.exhaustivity = .off(showSkippedAssertions: false)
-
-    await callStore.send(.newSessionTapped)
-    #expect(callStore.state.sessionDetail?.id == 1, "The .ifLet identity stays 1 so the live call's effects survive")
-    #expect(callStore.state.sessionDetail?.visit == 3)
-    #expect(callStore.state.sessionDetail?.inheritsLiveWork == true)
-    #expect(callStore.state.sessionDetail?.taskIdentity == SessionFeature.State.TaskIdentity(serverID: server.persistenceID, visit: 3, sessionID: nil))
-    #expect(callStore.state.sessionDetail?.taskIdentity != createdSessionIdentity,
-            "Moving from a draft-created session to a new draft under keepsIdentity still changes taskIdentity")
-
-    await callStore.send(.sessionDetail(.presented(.task)))
-    #expect(callStore.state.sessionDetail?.inheritsLiveWork == false, "stopSessionWork ran for the previous session")
-    #expect(callStore.state.sessionDetail?.runWorkGeneration == 1, "supersedeRunWork advanced the new detail's runWorkGeneration")
-    await callStore.receive(\.sessionDetail.presented.modelsResponse.success)
-    #expect(callStore.state.sessionDetail?.models == [model])
-    #expect(callStore.state.sessionDetail?.currentModelName == "Cirrus 4")
-    #expect(callStore.state.sessionDetail?.currentLevelScale != nil)
-    await callStore.skipInFlightEffects()
   }
 
   @Test func pickingARecentProjectChangesOnlyTheDraftsProject() async {
@@ -845,38 +742,6 @@ struct NewSessionDraftTests {
     await store.receive(\.sessionCreated, timeout: .seconds(2))
     #expect(created.value == ["/srv/code/lantern"], "One session, in the folder")
     #expect(store.state.session?.directory == "/srv/code/lantern")
-    await store.skipInFlightEffects()
-  }
-
-  /// A send made while a call's session is still being created (the call
-  /// ended quickly) creates that same session, never a second one.
-  @Test func aSendWhileTheCallsSessionIsBeingMadeCreatesThatOne() async {
-    let ids = LockIsolated<[String?]>([])
-    var state = draft(text: "Find the flaky test")
-    state.callSessionID = "ses_fromthecall"
-    let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
-      $0.uuid = .incrementing
-      $0.continuousClock = ImmediateClock()
-      $0.undeliveredPrompts = UndeliveredPrompts()
-      $0.promptOutbox = PromptOutbox()
-      $0.openCodeClient.createSession = { _, directory, id in
-        ids.withValue { $0.append(id) }
-        return OpenCodeSession(id: id ?? "ses_new", title: "New session", projectID: "p1", directory: directory, updatedAt: .distantPast)
-      }
-      $0.openCodeClient.getSession = { _, id in
-        OpenCodeSession(id: id, title: "New session", projectID: "p1", directory: "/srv/code/project-1", updatedAt: .distantPast)
-      }
-      $0.openCodeClient.sendPrompt = { _, _, _, _, _, _, _ in }
-      $0.openCodeClient.message = { _, _, _ throws(OpenCodeClientError) in throw OpenCodeClientError(message: "Missing", statusCode: 404) }
-      $0.openCodeClient.pendingInputs = { _, _ in [] }
-      $0.openCodeClient.familyPendingRequests = { _, _, _ in .init(permissions: [], forms: []) }
-      $0.openCodeClient.waitForIdle = OpenCodeClient.neverIdle
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.sendTapped)
-    await store.receive(\.sessionCreated, timeout: .seconds(2))
-    #expect(ids.value == ["ses_fromthecall"])
-    #expect(store.state.session?.id == "ses_fromthecall")
     await store.skipInFlightEffects()
   }
 

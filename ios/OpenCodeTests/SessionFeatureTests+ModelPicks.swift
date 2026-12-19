@@ -111,8 +111,7 @@ extension SessionFeatureTests {
     await store.skipInFlightEffects()
   }
 
-  /// A subagent's screen keeps the root's pick, and the call on the root
-  /// keeps it too.
+  /// A subagent's screen keeps the root's pick.
   @Test
   func aSubagentVisitKeepsTheRootsPick() async {
     let root = testSession(id: "ses_root", title: "Root", updatedAt: .distantPast)
@@ -121,9 +120,6 @@ extension SessionFeatureTests {
     let fast = OpenCodeModel(modelID: "fast-frank", providerID: "opencode", name: "Fast Frank")
     var state = makeState(session: root, hasRenderedFirstContentFrame: false)
     state.familySessions = [root, child]
-    var voice = VoiceFeature.State(server: testServer, session: root)
-    voice.phase = .live
-    state.voice = voice
     let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
       $0.dictation.prepare = {}
       $0.openCodeClient.getSession = { _, id in id == child.id ? child : root }
@@ -137,19 +133,15 @@ extension SessionFeatureTests {
     store.exhaustivity = .off(showSkippedAssertions: false)
 
     await store.send(.modelPicked(fast))
-    #expect(store.state.voice?.pendingModel == fast.ref)
     await store.send(.familyPicked(child.id))
     #expect(store.state.currentModel == childModel)
     #expect(store.state.pendingModel == nil)
-    #expect(store.state.voice?.pendingModel == fast.ref, "The call is still on the root")
     await store.send(.familyPicked(root.id))
     #expect(store.state.currentModel == fast.ref)
     #expect(store.state.pendingModel == fast.ref, "The root's pick came back")
     await store.send(.familyPicked(child.id))
-    // A send to the root settles while the subagent is on screen: the call's
-    // copy goes too, so its next delegation doesn't apply it again.
+    // A send to the root settles while the subagent is on screen.
     await store.send(.modelApplied(sessionID: root.id, fast.ref))
-    #expect(store.state.voice?.pendingModel == nil)
     await store.send(.familyPicked(root.id))
     #expect(store.state.currentModel == fast.ref, "The root's model, now applied")
     #expect(store.state.pendingModel == nil)

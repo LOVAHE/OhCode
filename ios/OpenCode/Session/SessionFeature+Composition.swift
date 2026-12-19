@@ -2,7 +2,7 @@ import ComposableArchitecture
 import Foundation
 
 extension SessionFeature {
-  nonisolated enum CancelID: Hashable, Sendable { case universalLink, models, requests, inbox, inboxFetch, pendingWorkCooldown(State.PendingWorkKind), promptEcho, requestsRetry, requestsChanged, freshness, watchdog, earlierHistory, familyRefresh, shells, jobs, revert, interrupt(Int), interruptSettle(Int), runEndCheck(Int), strandedSteer(Int), viewReceipt, resyncDelay, resyncMinimum, voiceExit, voiceViewing, autocompleteCatalog, autocompleteCommands, autocompleteFiles, autocompleteSessions, autocompleteAutoRun, autocompleteCommand, autocompleteCommandWait, agents, missingFolderMove, windowReset }
+  nonisolated enum CancelID: Hashable, Sendable { case universalLink, models, requests, inbox, inboxFetch, pendingWorkCooldown(State.PendingWorkKind), promptEcho, requestsRetry, requestsChanged, freshness, watchdog, earlierHistory, familyRefresh, shells, jobs, revert, interrupt(Int), interruptSettle(Int), runEndCheck(Int), strandedSteer(Int), viewReceipt, resyncDelay, resyncMinimum, autocompleteCatalog, autocompleteCommands, autocompleteFiles, autocompleteSessions, autocompleteAutoRun, autocompleteCommand, autocompleteCommandWait, missingFolderMove, windowReset }
 
   typealias BodyCache = ReducerBodyCache<State, Action, Void>
 
@@ -11,34 +11,14 @@ extension SessionFeature {
     var composingRetiresStarterPrompts: Bool
     var persistedComposerWatch: PersistedComposerWatch
     var persistedSessionWatch: PersistedSessionWatch
-    var voiceAdmittedPromptIDs: [String]
-    var voiceTargetPendingRequests: Bool?
-    var voiceCompaction: VoiceFeature.State.CompactionMark?
-    var voiceViewing: VoiceViewingPage??
     var sendModel: OpenCodeModelRef?
-    var voiceSessionName: VoiceSessionName
 
     init(_ state: inout State) {
       answerContext = state.answerContext
       composingRetiresStarterPrompts = state.composingRetiresStarterPrompts
       persistedComposerWatch = state.persistedComposerWatch
       persistedSessionWatch = state.persistedSessionWatch
-      voiceAdmittedPromptIDs = state.voice?.admittedPromptIDs ?? []
-      voiceTargetPendingRequests = Self.makeVoiceTargetPendingRequests(&state)
-      voiceCompaction = state.voiceCompaction
-      voiceViewing = Self.makeVoiceViewing(&state)
       sendModel = state.sendModel
-      voiceSessionName = VoiceSessionName(sessionID: state.voice?.target.sessionID, title: state.voice?.sessionTitle)
-    }
-
-    static func makeVoiceTargetPendingRequests(_ state: inout State) -> Bool? {
-      guard let voice = state.voice, voice.target.sessionID == state.session?.id else { return nil }
-      return state.hasPendingRequests
-    }
-
-    static func makeVoiceViewing(_ state: inout State) -> VoiceViewingPage?? {
-      guard let voice = state.voice, voice.target.sessionID == state.session?.id else { return nil }
-      return .some(state.browser.viewing)
     }
   }
 
@@ -46,14 +26,12 @@ extension SessionFeature {
     var runWorkGeneration: Int
     var workingRunSignal: WorkingRun.Signal
     var queuedPickDue: OpenCodeModelRef?
-    var queuedAgentPickDue: String?
     var timedReadCadence: State.TimedReadCadence
 
     init(_ state: inout State) {
       runWorkGeneration = state.runWorkGeneration
       workingRunSignal = state.workingRunSignal
       queuedPickDue = state.queuedPickDue
-      queuedAgentPickDue = state.queuedAgentPickDue
       timedReadCadence = state.timedReadCadence
     }
   }
@@ -103,8 +81,7 @@ extension SessionFeature {
     case .shellOutput where state.shellOutput == nil,
          .sessionSheet where state.sessionSheet == nil,
          .folderBrowser where state.folderBrowser == nil,
-         .sessionMedia where state.sessionMedia == nil,
-         .voice where state.voice == nil:
+         .sessionMedia where state.sessionMedia == nil:
       .drop
     // Composer keystrokes and caret updates never present or dismiss child
     // sheets/calls, so they skip `coreChain`'s five nested `.ifLet` frames.
@@ -157,7 +134,9 @@ extension SessionFeature {
     let old = oldBox.value
     var effects: [Effect<Action>] = []
     applySessionComposerWatches(from: old, into: &state, effects: &effects)
-    applySessionVoiceWatches(from: old, into: &state, effects: &effects)
+    if old.sendModel != state.sendModel {
+      state.sessionSheet?.pendingModel = state.pendingModel
+    }
     return effects.isEmpty ? .none : .merge(effects)
   }
 
@@ -187,72 +166,6 @@ extension SessionFeature {
     }
   }
 
-  private func applySessionVoiceWatches(
-    from old: SessionWatchedValues,
-    into state: inout State,
-    effects: inout [Effect<Action>]
-  ) {
-    // Each admission and answer of a voice prompt re-reads the pinned
-    // session and retunes the watchdog, as a typed send and its reply do.
-    let admittedPromptIDs = state.voice?.admittedPromptIDs ?? []
-    if old.voiceAdmittedPromptIDs != admittedPromptIDs,
-       let session = state.session,
-       state.voice?.target.sessionID == session.id {
-      effects.append(.merge(.send(.refreshRequested(.runState)), watchdog(&state)))
-    }
-
-    // The call mirrors whether the family is blocked on a native approval
-    // the call cannot settle.
-    let targetPendingRequests = SessionWatchedValues.makeVoiceTargetPendingRequests(&state)
-    if old.voiceTargetPendingRequests != targetPendingRequests {
-      let needsInput = state.hasPendingRequests
-      state.voice?.targetNeedsInput = needsInput
-    }
-
-    // A compaction in the call's session drops the delegation header from its
-    // context, so the next delegation explains itself again (D4a).
-    if old.voiceCompaction != state.voiceCompaction, let mark = state.voiceCompaction {
-      effects.append(.send(.voice(.presented(.compactionObserved(mark)))))
-    }
-
-    // The call hears which page is open over the session. Debounced, so a
-    // burst of navigation sends one update; scrolling sends none.
-    let viewing = SessionWatchedValues.makeVoiceViewing(&state)
-    if old.voiceViewing != viewing {
-      if let voice = state.voice {
-        if voice.viewing != state.browser.viewing {
-          let page = state.browser.viewing
-          let clock = clock
-          effects.append(
-            .run { send in
-              try await clock.sleep(for: .milliseconds(600))
-              await send(.voice(.presented(.viewingChanged(page))))
-            }
-            .cancellable(id: CancelID.voiceViewing, cancelInFlight: true)
-          )
-        }
-      } else {
-        effects.append(.cancel(id: CancelID.voiceViewing))
-      }
-    }
-
-    // A call on a draft creates its session with the draft's model; on a
-    // session, its next delegation applies a pick still waiting.
-    if old.sendModel != state.sendModel {
-      state.syncVoiceModel()
-      let model = state.pendingModel
-      state.sessionSheet?.pendingModel = model
-    }
-
-    // When the attached session gets a generated or edited title, tell the voice model.
-    if let voice = state.voice,
-       let sessionID = voice.target.sessionID,
-       old.voiceSessionName.sessionID == sessionID,
-       old.voiceSessionName.title != voice.sessionTitle {
-      effects.append(.send(.voice(.presented(.sessionRenamed(voice.sessionTitle)))))
-    }
-  }
-
   /// One function per run of cases, tried in this order: a single closure of
   /// every case took the type checker about a minute. A helper that doesn't
   /// take the action sets `passes`, and the next runs after it returns. Had
@@ -260,7 +173,7 @@ extension SessionFeature {
   /// all their unoptimized frames at once and overflowed a phone's 1 MB main
   /// thread in Debug (`SessionFeatureStackBudgetTests`).
   static let coreSteps: [(SessionFeature) -> (inout State, Action, inout Bool) -> Effect<Action>] = [
-    reduceCallAndBindings, reduceStream, reducePendingInputs, reduceSending, reduceDictation,
+    reduceBindings, reduceStream, reducePendingInputs, reduceSending, reduceDictation,
     reduceRunLifecycle, reduceModelsAndFamily, reduceBrowserAndBackgroundWork, reduceAttachments,
     reduceRequests, reduceSessionMedia, reduceHistory,
   ]
@@ -328,9 +241,6 @@ extension SessionFeature {
     if old.queuedPickDue != state.queuedPickDue {
       effects.append(applyDueModelPick(&state))
     }
-    if old.queuedAgentPickDue != state.queuedAgentPickDue {
-      effects.append(applyDueAgentPick(&state))
-    }
 
     // A run starting or settling, a request or a queued message, the
     // stream's health: running timers move to the cadence that now fits.
@@ -350,7 +260,6 @@ extension SessionFeature {
     let sessionSheet = SessionSheetFeature()
     let folderBrowser = FolderBrowserFeature()
     let sessionMedia = SessionMediaFeature()
-    let voice = VoiceFeature()
     return stream
     .ifLet(\.$shellOutput, action: \.shellOutput) {
       shellOutput.boxed()
@@ -369,10 +278,6 @@ extension SessionFeature {
     .boxed()
     .ifLet(\.$sessionMedia, action: \.sessionMedia) {
       sessionMedia.boxed()
-    }
-    .boxed()
-    .ifLet(\.$voice, action: \.voice) {
-      voice.boxed()
     }
     .boxed()
   }

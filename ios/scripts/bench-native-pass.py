@@ -75,7 +75,7 @@ def main():
     (output / "summary.json").write_text(json.dumps(summary, indent=2))
     suites = {
         "PerformanceLabTests": ["testRememberedLaunch", "testSwitchSessions", "testHeavySessionOpen"],
-        "PerformanceVoiceLabTests": ["testIdleTranscript", "testQuietVoiceCall", "testBackgroundVoiceCall", "testCoveredVoiceCall"],
+        "PerformanceVoiceLabTests": ["testIdleTranscript"],
     }
     expected = set()
     for selection in args.only or ["PerformanceLabTests"]:

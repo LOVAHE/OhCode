@@ -6,8 +6,8 @@ import Testing
 /// The install's first pairing (t485): its Home opens a new session in the
 /// computer's latest project, never the home folder, with starter prompts;
 /// every pairing that lands plays `.success` and names the computer for
-/// VoiceOver. A fresh install also starts with What’s New read. Both read
-/// `InstallHistory`, which removing computers never resets.
+/// VoiceOver. It reads `InstallHistory`, which removing computers never
+/// resets.
 @MainActor
 struct FirstComputerPairingTests {
   private let link = "http://10.0.10.26:4196/auth/connect/abc"
@@ -270,71 +270,51 @@ struct FirstComputerPairingTests {
     }
   }
 
-  // MARK: What’s New
+  // MARK: Install history
 
   @Test
-  func aFreshInstallStartsWithWhatsNewRead() async {
-    @Shared(.whatsNewSeenIDs) var seenIDs
+  func aFreshInstallIsRecordedFresh() async {
     @Shared(.installHistory) var history
-    $seenIDs.withLock { $0 = [] }
     let store = TestStore(initialState: AppFeature.State()) { AppFeature() } withDependencies: {
       $0.keychainStorage = .inMemory()
     }
     await store.send(.task)
-    #expect(seenIDs == Set(WhatsNewEntry.all.map(\.id)))
     #expect(history == .fresh)
   }
 
   @Test
-  func anUpgradeKeepsWhatItHasntRead() async {
-    @Shared(.whatsNewSeenIDs) var seenIDs
+  func anUpgradeWithASavedServerIsRecordedPaired() async {
     @Shared(.installHistory) var history
-    $seenIDs.withLock { $0 = ["voice-gpt-live"] }
-    let store = TestStore(initialState: AppFeature.State()) { AppFeature() } withDependencies: {
-      $0.keychainStorage = .inMemory()
-    }
-    await store.send(.task)
-    #expect(seenIDs == ["voice-gpt-live"], "Something seen: not a fresh install")
-    #expect(history == .paired)
-
-    $seenIDs.withLock { $0 = [] }
-    $history.withLock { $0 = .unrecorded }
     var saved = AppFeature.State()
     saved.$savedServers.withLock { $0 = [paired] }
     let upgraded = TestStore(initialState: saved) { AppFeature() } withDependencies: {
       $0.keychainStorage = .inMemory()
     }
     await upgraded.send(.task)
-    #expect(seenIDs.isEmpty, "A saved server: not a fresh install")
-    #expect(history == .paired)
+    #expect(history == .paired, "A saved server: not a fresh install")
   }
 
   @Test
-  func anUpgradeWithEveryComputerRemovedKeepsWhatItHasntRead() async {
-    @Shared(.whatsNewSeenIDs) var seenIDs
+  func anUpgradeWithEveryComputerRemovedIsRecordedPaired() async {
     @Shared(.installHistory) var history
     @Dependency(\.defaultAppStorage) var defaults
-    $seenIDs.withLock { $0 = [] }
-    // An earlier build's one-time migration ran; no server or seen entry is left.
+    // An earlier build's one-time migration ran; no server is left.
     defaults.set(true, forKey: "console-sign-in-removed")
     let store = TestStore(initialState: AppFeature.State()) { AppFeature() } withDependencies: {
       $0.keychainStorage = .inMemory()
     }
     await store.send(.task)
-    #expect(seenIDs.isEmpty)
     #expect(history == .paired)
   }
 
   @Test
-  func removingEveryComputerLaterKeepsWhatsNewUnread() async {
-    @Shared(.whatsNewSeenIDs) var seenIDs
+  func removingEveryComputerLaterKeepsThePairedHistory() async {
     @Shared(.installHistory) var history
-    $seenIDs.withLock { $0 = [] }
     $history.withLock { $0 = .paired }
     let store = TestStore(initialState: AppFeature.State()) { AppFeature() } withDependencies: {
       $0.keychainStorage = .inMemory()
     }
     await store.send(.task)
-    #expect(seenIDs.isEmpty, "Recorded once: an empty server list isn't a fresh install")
+    #expect(history == .paired, "Recorded once: an empty server list isn't a fresh install")
   }
 }

@@ -26,7 +26,7 @@ struct PhotoSheetRenderTests {
     let sheet = CGRect(x: 8, y: 500, width: 386, height: 366)
     let view = ComposerMorphSurface(
       morph: morph, source: menu, openedFrom: menu, landsOn: seed,
-      sourceRadius: 28, target: { _, _ in sheet }, contentKey: 0,
+      sourceRadius: 28, target: { _ in sheet }, contentKey: 0,
       foot: AnyView(Color.green.frame(height: 44).photoPillTrace("foot")),
       outgoing: AnyView(Text("Photos")), seed: seed, continuousGlass: true,
       dismissesDown: true, stretchesUpward: true, translatesDownward: true,

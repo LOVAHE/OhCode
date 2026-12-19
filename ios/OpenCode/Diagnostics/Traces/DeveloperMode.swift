@@ -1,8 +1,7 @@
 import Foundation
 import Sharing
 
-/// Developer Mode: finished voice calls and explicit problem reports
-/// (`TraceUploadsFeature`) go to the log server (`packages/voice-logs`) under
+/// Developer Mode: explicit problem reports (`TraceUploadsFeature`) go to the log server (`packages/voice-logs`) under
 /// this iPhone's random owner key. Anyone with `webURL` can view them; they
 /// expire after 30 days. Off by default; while it's on, diagnostics recording
 /// stays on too, so reports have a timeline.
@@ -10,9 +9,6 @@ import Sharing
 /// The App Store build has no Developer Mode: nothing uploads.
 nonisolated enum DeveloperMode {
   static var isEnabled: Bool { false }
-
-  @discardableResult
-  static func upload(_ log: VoiceCallLog) async -> Bool { false }
 }
 #else
 nonisolated enum DeveloperMode {
@@ -38,14 +34,6 @@ nonisolated enum DeveloperMode {
 
   /// One trace's page. Carries the owner key: never log it.
   @MainActor static func traceURL(_ id: UUID) -> URL { webURL.appending(path: "t/\(id.uuidString)") }
-
-  @discardableResult
-  static func upload(_ log: VoiceCallLog) async -> Bool {
-    let encoder = JSONEncoder()
-    encoder.dateEncodingStrategy = .iso8601
-    guard let body = try? encoder.encode(log) else { return false }
-    return await put("v1/logs", id: log.id, body: body, policy: .request)
-  }
 
   @discardableResult
   static func upload(

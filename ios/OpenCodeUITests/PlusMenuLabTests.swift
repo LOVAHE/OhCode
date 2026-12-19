@@ -4,8 +4,8 @@ import Foundation
 import XCTest
 
 /// The New Plus Menu (OC-354, experimental): Photos grows the menu's glass
-/// into a sheet holding Apple's picker in the keyboard's place and Back
-/// folds it onto the menu again; picks attach as they're made and Add puts
+/// into a sheet holding Apple's picker in the keyboard's place (the keys go)
+/// and Back folds it onto the menu again; picks attach as they're made and Add puts
 /// the sheet away. The sheet's camera captures a drawn frame
 /// (`-lab-photo-fixture`). Screenshots land in `.lab-output/plus-menu/`.
 @MainActor
@@ -339,18 +339,21 @@ final class PlusMenuLabTests: SessionLabUITestCase {
         XCTAssertEqual(app.keyboards.firstMatch.exists, keyboardUp, "Dismissal does not change keyboard focus")
         XCTAssertEqual(app.sheets.count, 0, "The title beneath the scrim must not open its sheet")
       }
-      // On the keyboard the sheet stands taller, over (330, 230).
-      for point in [CGPoint(x: header.midX, y: header.midY)] + (keyboardUp ? [] : [CGPoint(x: 330, y: 230)]) {
-        try await openMenu()
-        tap(app.buttons["Photos"])
-        XCTAssertTrue(grid.waitForExistence(timeout: 5))
-        try await waitUntilStill([grid])
-        // tap-target: ok tests the photo sheet's clear outside dismissal region
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
-        try await waitUntil(timeout: 4) { !self.grid.exists }
-        XCTAssertEqual(app.keyboards.firstMatch.exists, keyboardUp, "Outside dismissal leaves typing as it was")
-        XCTAssertEqual(app.sheets.count, 0)
+      // The sheet stands tall in the keyboard's place: the header is outside it.
+      try await openMenu()
+      tap(app.buttons["Photos"])
+      XCTAssertTrue(grid.waitForExistence(timeout: 5))
+      try await waitUntilStill([grid])
+      // tap-target: ok tests the photo sheet's clear outside dismissal region
+      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: header.midX, dy: header.midY)).tap()
+      try await waitUntil(timeout: 4) { !self.grid.exists }
+      if keyboardUp {
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "Outside dismissal gives the keyboard back")
+      } else {
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "Outside dismissal leaves typing as it was")
       }
+      XCTAssertEqual(app.sheets.count, 0)
     }
   }
 
@@ -377,31 +380,26 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     try await markSyncEnd()
   }
 
-  /// Voice-off Send keeps its slot and disabled semantics; Voice-on Call lines up.
+  /// Send keeps its slot and disabled semantics from empty to typed.
   func testCapturePersistentSend() async throws {
     guard ProcessInfo.processInfo.environment["OPENCODE_ATTACHMENT_STUDY"] == "1" else {
       throw XCTSkip("Requested composer screenshots only")
     }
     var baseline = launchEnvironment
     baseline["OPENCODE_LAB_EXPERIMENTS"] = ""
-    try await start(appearance: "dark", arguments: ["-voice-mode-enabled", "<false/>"], environment: baseline)
+    try await start(appearance: "dark", environment: baseline)
     save("main-style-rest-experiment-off")
-    for voiceOn in [false, true] {
-      var environment = launchEnvironment
-      if voiceOn { environment["OPENCODE_LAB_VOICE_DEMO"] = "1" }
-      try await start(appearance: "dark", arguments: ["-voice-mode-enabled", voiceOn ? "<true/>" : "<false/>"], environment: environment)
-      let voice = voiceOn ? "voice-on" : "voice-off"
+    do {
+      try await start(appearance: "dark")
       tap(answerField(named: "Message"))
       try await waitUntilStill([composer])
-      // Voice set up or not, the empty composer's trailing control is the
-      // dimmed Send: calls start from the drawer.
       let control = app.buttons["Send message"]
       XCTAssertTrue(control.exists)
       XCTAssertFalse(control.isEnabled)
       XCTAssertEqual(control.label, "Send")
       let controlFrame = control.frame
       let micFrame = app.buttons["Dictate message"].frame
-      save("send-\(voice)-empty")
+      save("send-empty")
       answerField(named: "Message").typeText("Hello")
       let send = app.buttons["Send message"]
       try await waitUntil(timeout: 3) { send.exists && send.isEnabled }
@@ -410,7 +408,7 @@ final class PlusMenuLabTests: SessionLabUITestCase {
       XCTAssertEqual(send.frame.midY, controlFrame.midY, accuracy: 1)
       XCTAssertEqual(app.buttons["Dictate message"].frame.midX, micFrame.midX, accuracy: 1)
       XCTAssertEqual(app.buttons["Dictate message"].frame.midY, micFrame.midY, accuracy: 1)
-      save("send-\(voice)-typed")
+      save("send-typed")
     }
   }
 

@@ -4,20 +4,6 @@ import Foundation
 extension HomeFeature {
   func reduceSystemAndShares(into state: inout State, action: Action) -> Effect<Action> {
     switch action {
-    case let .voiceCallCommand(command):
-      guard let voice = state.sessionDetail?.voice else {
-        // No call owns the activity the tap came from.
-        state.voiceCallActivity = nil
-        let voiceLiveActivity = voiceLiveActivity
-        return .run { _ in await voiceLiveActivity.update(nil, nil) }
-      }
-      // An ended call can still be in state while its bar sweeps out.
-      guard !voice.phase.isTerminal else { return .none }
-      switch command {
-      case .end: return .send(.sessionDetail(.presented(.voice(.presented(.endTapped)))))
-      case .toggleMute: return .send(.sessionDetail(.presented(.voice(.presented(.muteTapped)))))
-      }
-
     case let .dictationCommand(command):
       if let child = state.subagentStack.last(where: \.hasLiveDictation) {
         switch command {
@@ -57,13 +43,11 @@ extension HomeFeature {
         return .none
       }
 
-    case let .systemActionOpened(destination, startsCall, inBackground, origin):
-      return openSystemDestination(destination, startsCall: startsCall, inBackground: inBackground, trigger: .system(origin), &state)
+    case let .systemActionOpened(destination):
+      return openSystemDestination(destination, &state)
 
-    case let .systemPublishRequested(voiceAvailable):
-      // A change publishes through `systemPublication`'s onChange.
-      if state.systemVoiceAvailable == voiceAvailable { publishToSystem(state) }
-      state.systemVoiceAvailable = voiceAvailable
+    case .systemPublishRequested:
+      publishToSystem(state)
       return .none
 
     default:
@@ -78,14 +62,10 @@ extension HomeFeature {
     systemIntegration.publish(state.systemPublication)
   }
 
-  /// Opens what an intent, quick action, Spotlight tap or link names, and
-  /// starts a call there through the call button's own path when asked.
+  /// Opens what an intent, quick action, Spotlight tap or link names.
   /// AppFeature sends this only once the list has loaded.
   func openSystemDestination(
     _ destination: SystemAction.Destination,
-    startsCall: Bool,
-    inBackground: Bool = false,
-    trigger: CallTrigger,
     _ state: inout State
   ) -> Effect<Action> {
     state.isSettingsShown = false
@@ -110,52 +90,15 @@ extension HomeFeature {
       if state.sessionDetail?.isDraft != true {
         state.sessionDetail = state.makeDraft(directory: project?.directory, reason: "a shortcut started a new session")
       } else if let project, state.sessionDetail?.draftProject != project {
-        // The picker's own path, which also moves a live call's draft.
+        // The picker's own path.
         effects.append(.send(.sessionDetail(.presented(.projectPicked(project)))))
       }
       // A project that's gone is asked for again, never swapped for another.
       if projectID != nil, project == nil { state.sessionDetail?.draftProject = nil }
-      if startsCall { effects.append(startSystemCall(inBackground: inBackground, trigger: trigger, &state)) }
       return .concatenate(effects)
     }
 
-    guard startsCall else { return .send(.sessionTapped(session.id)) }
-    // Opened at once rather than after its transcript loads, so the call
-    // starts on this session; the session loads its own transcript. A
-    // subagent of it on screen gives way to the session itself.
-    state.catchUp = nil
-    state.pendingSubagentPush = nil
-    return .merge(
-      openViewedSession(
-        session,
-        cachedItems: state.cachedTranscriptItems(for: session),
-        reason: "a shortcut started a call",
-        into: &state
-      ),
-      startSystemCall(inBackground: inBackground, trigger: trigger, &state)
-    )
-  }
-
-  /// The call button's path. A call already live has moved here with the
-  /// screen; one that ended is cleared first, as the screen does when it
-  /// changes; without Voice set up, Settings opens where it's set up.
-  /// In the background no call view appears to start the call
-  /// (`startIfNeeded`), so it's started here. `trigger` is logged only
-  /// once the call really starts.
-  func startSystemCall(inBackground: Bool = false, trigger: CallTrigger, _ state: inout State) -> Effect<Action> {
-    guard let detail = state.sessionDetail else { return .none }
-    if detail.voice?.phase.isTerminal == true { state.sessionDetail?.voice = nil }
-    guard state.sessionDetail?.voice == nil else { return .none }
-    guard detail.isVoiceAvailable else {
-      state.showSettings()
-      return .none
-    }
-    trigger.log()
-    guard inBackground else { return .send(.sessionDetail(.presented(.voiceTapped))) }
-    return .concatenate(
-      .send(.sessionDetail(.presented(.voiceTapped))),
-      .send(.sessionDetail(.presented(.voice(.presented(.startIfNeeded)))))
-    )
+    return .send(.sessionTapped(session.id))
   }
 
   func requestsDisconnected(_ state: State) -> Effect<Action> {

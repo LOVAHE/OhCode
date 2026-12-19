@@ -31,6 +31,7 @@ nonisolated struct MediaReferenceClient: Sendable {
   /// Synchronous memory-only display pixel size (EXIF orientation applied),
   /// backed by a lazily warmed disk cache that survives memory eviction.
   var cachedSize: @Sendable (_ hash: String) -> CGSize? = { _ in nil }
+  var diskChanged: @Sendable () -> Void = {}
 
   func isUnavailable(_ server: OpenCodeServer? = nil, hash: String) -> Bool {
     isUnavailable(server, hash)
@@ -54,7 +55,7 @@ nonisolated extension MediaReferenceClient: DependencyKey {
 
   static func live(
     directory: URL? = nil,
-    maxDiskBytes: Int = MediaReferenceLoader.maxDiskBytes,
+    maxDiskBytes: Int? = nil,
     fetch: @escaping MediaReferenceLoader.Fetch = MediaReferenceLoader.liveFetch,
     probe: @escaping MediaReferenceLoader.Probe = MediaReferenceLoader.liveProbe,
     notificationCenter: NotificationCenter = .default
@@ -78,7 +79,8 @@ nonisolated extension MediaReferenceClient: DependencyKey {
       probe: { server, hash in
         await loader.probe(server: server, hash: hash)
       },
-      cachedSize: { loader.cachedSize($0) }
+      cachedSize: { loader.cachedSize($0) },
+      diskChanged: { Task { await loader.recountDisk() } }
     )
   }
 }
@@ -121,20 +123,22 @@ actor MediaReferenceLoader: CoalescedLoaderActor {
   nonisolated static let maxMemoryBytes = 48 * 1024 * 1024
   nonisolated static let maxMemoryEntries = 64
   nonisolated static let maxBlobBytes = 25 * 1024 * 1024
-  /// The disk tier's budget. Past it, least recently used blobs go until a
-  /// quarter of it is free. Every blob here came from a server and can be
-  /// fetched again; unsent composer photos live in the draft store.
-  nonisolated static let maxDiskBytes = 256 * 1024 * 1024
+  nonisolated static let liveDirectory = URL.cachesDirectory.appending(component: "media-references", directoryHint: .isDirectory)
 
   fileprivate static let shared = MediaReferenceLoader(
-    directory: URL.cachesDirectory.appending(component: "media-references", directoryHint: .isDirectory),
+    directory: liveDirectory,
     persistsSizes: !LabTranscriptDiskCache.isDisabled
   )
 
   nonisolated private let directory: URL?
   private let fetch: Fetch
   private let probeFetch: Probe
-  nonisolated let maxDiskBytes: Int
+  /// The disk tier's budget (nil: Settings › Storage's maximum cache size).
+  /// Past it, least recently used blobs go until a quarter of it is free.
+  /// Every blob here came from a server and can be fetched again; unsent
+  /// composer photos live in the draft store.
+  nonisolated let maxDiskBytes: Int?
+  nonisolated private let attribution: @Sendable (_ hash: String) -> StorageSessionKey?
   nonisolated private let memory = Mutex(MemoryState())
   nonisolated private let sizes: AgentImageSizeCache
   nonisolated private let memoryWarning = MemoryWarningObserver()
@@ -144,14 +148,16 @@ actor MediaReferenceLoader: CoalescedLoaderActor {
 
   init(
     directory: URL?,
-    maxDiskBytes: Int = MediaReferenceLoader.maxDiskBytes,
+    maxDiskBytes: Int? = nil,
     persistsSizes: Bool = false,
     fetch: @escaping Fetch = MediaReferenceLoader.liveFetch,
     probe: @escaping Probe = MediaReferenceLoader.liveProbe,
+    attribution: @escaping @Sendable (_ hash: String) -> StorageSessionKey? = { StorageAttribution.current(hash: $0) },
     notificationCenter: NotificationCenter = .default
   ) {
     self.directory = directory
     self.maxDiskBytes = maxDiskBytes
+    self.attribution = attribution
     self.fetch = fetch
     self.probeFetch = probe
     self.sizes = AgentImageSizeCache(url: persistsSizes ? directory?.appending(component: "sizes.json") : nil)
@@ -382,33 +388,13 @@ actor MediaReferenceLoader: CoalescedLoaderActor {
       AppLog.network.error("Media ref \(Self.shortHash(hash)): couldn’t write disk cache (\((error as NSError).code))")
       return
     }
+    StorageAttribution.record(attribution(hash), at: blobURL)
+    let limit = maxDiskBytes ?? StoragePolicy.current().limit.bytes.map { Int(clamping: $0) } ?? .max
     let total = diskBytes.map { $0 + data.count } ?? Self.trim(directory, to: .max, keeping: hash)
-    diskBytes = total > maxDiskBytes ? Self.trim(directory, to: maxDiskBytes / 4 * 3, keeping: hash) : total
+    diskBytes = total > limit ? Self.trim(directory, to: limit / 4 * 3, keeping: hash) : total
   }
 
-  /// Deletes the least recently used blobs, reading only file metadata,
-  /// until at most `limit` bytes remain (never `keeping`, just written).
-  /// Returns the bytes left.
-  nonisolated static func trim(_ directory: URL, to limit: Int, keeping: String) -> Int {
-    let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
-    let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? []
-    let blobs = files.compactMap { url -> (url: URL, bytes: Int, used: Date)? in
-      guard url.pathExtension == "blob", let values = try? url.resourceValues(forKeys: keys) else { return nil }
-      return (url, values.fileSize ?? 0, values.contentModificationDate ?? .distantPast)
-    }
-    var total = blobs.reduce(0) { $0 + $1.bytes }
-    guard total > limit else { return total }
-    for blob in blobs.sorted(by: { $0.used < $1.used }) where total > limit && blob.url.lastPathComponent != "\(keeping).blob" {
-      do {
-        try FileManager.default.removeItem(at: blob.url)
-        total -= blob.bytes
-      } catch {
-        AppLog.network.error("Media refs: couldn’t trim a blob (\((error as NSError).code))")
-      }
-    }
-    AppLog.network.info("Media refs: trimmed disk cache to \(total) bytes")
-    return total
-  }
+  func recountDisk() { diskBytes = nil }
 
   @concurrent
   static func liveFetch(

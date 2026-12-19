@@ -382,11 +382,11 @@ twice (REST replaces; SSE deltas are keyed by message and part IDs).
 
 Each stream connection has two deadlines (`EventStreamWatchdog`), matching the
 V2 server, which sends `server.connected` as soon as the stream opens and a
-`: heartbeat` line every 15 s: 4.5 s to receive its first line, and 45 s of
-silence (three missed heartbeats) after that. A tunnel or NAT binding that went
-away without closing the socket used to leave the read waiting 60–90 s; now the
+`: heartbeat` line every 15 s: 4.5 s to receive its first line, and 130 s of
+silence after that. A tunnel or NAT binding that went
+away without closing the socket leaves the read waiting until the
 stream ends as a timeout, logs `sse_watchdog`, and its owner retries. Silence
-counts from the last line's arrival, so it ends the stream 45 s after it whatever
+counts from the last line's arrival, so it ends the stream 130 s after it whatever
 came before. The deadlines run on `NetworkRetry.clock`, so tests drive them with a
 test clock.
 
@@ -613,7 +613,7 @@ take the request twice without a second effect.
 | Server Details sign-in (experimental) | GET `/api/integration/{id}`, POST `…/connect/oauth`, GET or POST `…/{attempt}[/complete]`, DELETE `…/{attempt}` | reads yes; start, complete, cancel **no** | 15–30 s | — | `.request` for reads and unsent writes; the attempt's 2 s polling runs under `.once` |
 | Upload | GET `/api/info`, POST `/experimental/fs/write` to a fresh path | yes (same path) | 120 s idle | once | `/api/info` and the write on `.send`; same path each attempt; a success counts as hearing from the server and a connection failure's wait ends when it does |
 | Share sheet send (`ShareSender`, the extension's own process) | POST `/api/session` with `id`, GET `/api/info`, POST `/experimental/fs/write`, POST `/prompt` with `id` | yes (client IDs, same upload path) | 20 s (uploads 120 s idle) | none: the extension only saved shares | its own loop (the extension can't link `NetworkRetry`): connection failures and 408/429/502–504/520–530 with 0.5–4 s backoff and `Retry-After`, one 20 s budget for the whole send, the server's other addresses tried once after a connection failure; then Try Again (same IDs) or Send Later, which hands the message to the app's outbox and `.send` under the tried ID |
-| Event stream | GET `/api/event` (SSE) | yes | 4.5 s to open, 45 s silent | forever, 1–15 s, fixed per-server jitter | forever on `.stream` (1–2 s, then to 5 min); races the addresses first; reroute and answers wake it and reset the backoff; restart on reroute, return and Try Again; REST resync |
+| Event stream | GET `/api/event` (SSE) | yes | 4.5 s to open, 130 s silent | forever, 1–15 s, fixed per-server jitter | forever on `.stream` (1–2 s, then to 5 min); races the addresses first; reroute and answers wake it and reset the backoff; restart on reroute, return and Try Again; REST resync |
 | Shell output polling, watchdog refresh | GET | yes | 10–20 s | next tick | `.request` per read, plus the next tick |
 | Voice reply watch (`ReplyWatch`) | via `/wait` | yes | — | 30 attempts, 1–16 s | same, delays from `.sessionWait`; the only retry layer, its reads `.once` |
 | Realtime voice's reply wait | via `/wait` | yes | — | 4 / 30 attempts | same, delays from `.request` / `.sessionWait`; the only retry layer, its reads `.once` |

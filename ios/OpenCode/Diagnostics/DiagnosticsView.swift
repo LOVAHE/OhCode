@@ -34,7 +34,6 @@ struct DiagnosticsView: View {
   @Shared(.developerMode) private var developerMode = false
   @Shared(.motionWatch) private var motionWatch = false
   @Shared(.touchProbe) private var touchProbe = false
-  @Shared(.voiceDemoMode) private var demoMode = false
 
   var body: some View {
     List {
@@ -43,7 +42,7 @@ struct DiagnosticsView: View {
           send(.developerModeChanged(on))
           reload()
         }))
-        .accessibilityHint("Adds Report a Problem to the session menu and uploads voice calls to the OpenCode log server")
+        .accessibilityHint("Adds Report a Problem to the session menu and uploads problem reports to the OpenCode log server")
         Toggle("Record Diagnostics", isOn: Binding(get: { enabled }, set: { value in
           enabled = value
           diagnostics.setEnabled(value)
@@ -68,9 +67,6 @@ struct DiagnosticsView: View {
                            isOn: Binding(get: { motionWatch }, set: { send(.motionWatchChanged($0)); reload() }))
               .accessibilityIdentifier("diagnostics-motion-watch")
           }
-          subtitleToggle("Demo Call Audio", "Play the next voice call as media so a Mac screen recording captures it",
-                         isOn: Binding(get: { demoMode }, set: { send(.voiceDemoModeChanged($0)) }))
-            .accessibilityIdentifier("diagnostics-demo")
         }
         NavigationLink { DiagnosticsTroubleshootingView(diagnostics: diagnostics) } label: {
           SettingsRow("Troubleshooting", symbol: "waveform.path.ecg", color: .teal)
@@ -80,7 +76,7 @@ struct DiagnosticsView: View {
         Text("Recording and Diagnostics")
       } footer: {
         Text(developerMode
-          ? "Adds Report a Problem to the session menu and uploads voice calls (kept 30 days)."
+          ? "Adds Report a Problem to the session menu and uploads problem reports (kept 30 days)."
           : "Records timing and network metadata on this iPhone; nothing is uploaded while Developer Mode is off.")
       }
 

@@ -276,7 +276,7 @@ export function createTuneUI(options: Options) {
       if (key !== actionKey) {
         actionKey = key
         const actions = s.active === 'transcript' ? options.transcriptReplays : s.active === 'composer'
-          ? [['call', 'Play Call'], ['floatingCall', 'Start Floating Call'], ['floatIdle', 'Call: Idle'], ['floatListening', 'Call: You Speaking'], ['floatAgent', 'Call: Agent Speaking'], ['floatBoth', 'Call: Both Speaking'], ['floatTool', 'Call: Tool Running'], ['floatRequest', 'Call: Request Waiting'], ['floatLive', 'Call: Live Audio'], ['floatExpand', 'Call: Expand & Collapse'], ['dictation', 'Play Dictation'], ['picker', 'Open Picker'], ['level', 'Pick Level']] : []
+          ? [['dictation', 'Play Dictation'], ['picker', 'Open Picker'], ['level', 'Pick Level']] : []
         replays.set([
           ...actions.map(([value, label]) => ({
             label: label!, disabled: value === 'title' ? !latest?.schema.some(d => d.key === 'session.title.loadingStyle')

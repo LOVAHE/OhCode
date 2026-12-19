@@ -45,13 +45,11 @@ struct ExperimentalFeatureTests {
   }
 
   @Test func everyExperimentSitsInOneGroupInAStableOrder() {
-    #expect(ExperimentalGroup.allCases == [.composer, .calls, .drawer, .transcript])
+    #expect(ExperimentalGroup.allCases == [.composer, .transcript])
     #expect(Set(ExperimentalGroup.allCases.flatMap(\.features)) == Set(ExperimentalFeature.allCases))
-    #expect(ExperimentalGroup.composer.features == [.agentSelection, .hideModels])
-    #expect(ExperimentalGroup.calls.features == [.backgroundCallIntent, .voiceSessionDelegator, .shareScreenWithAgents, .voiceCallMemory])
-    #expect(ExperimentalGroup.drawer.features == [.inboxSidebar, .sessionLiveActivity, .soundEffects])
+    #expect(ExperimentalGroup.composer.features == [.hideModels])
     #expect(ExperimentalGroup.transcript.features == [.inAppBrowser, .nativeMermaid, .mediaCarousel])
-    #expect(ExperimentalGroup.allCases.map(\.title) == ["Composer", "Calls", "Drawer", "Transcript"])
+    #expect(ExperimentalGroup.allCases.map(\.title) == ["Composer", "Transcript"])
   }
 
   /// Removed experiments and ones now always on (p217) leave no switch
@@ -63,6 +61,8 @@ struct ExperimentalFeatureTests {
       "floating-call", "call-tray", "image-link-previews", "living-orb", "new-messages-divider",
       "open-links-from-calls", "audio-in-calls", "server-details", "server-voice", "one-picker",
       "model-picker", "new-model-picker", "custom-model-picker", "welcome-preview", "share-sheet-dictation",
+      "agent-selection", "background-call-intent", "voice-session-delegator", "share-screen-with-agents",
+      "voice-call-memory", "inbox-sidebar", "session-live-activity", "sound-effects",
     ]
     let defaults = UserDefaults(suiteName: "experimental-retired-\(UUID().uuidString)")!
     for (index, name) in retired.enumerated() {
@@ -77,6 +77,8 @@ struct ExperimentalFeatureTests {
     defaults.set(true, forKey: "experimental-all-saved-server-voice")
     defaults.set(true, forKey: "experimental-all-saved-one-picker")
     defaults.set(true, forKey: "experimental-all-saved-share-sheet-dictation")
+    defaults.set(true, forKey: "experimental-all-skip-inbox-sidebar")
+    defaults.set(true, forKey: "agent-selection-left-all")
     defaults.set(true, forKey: "call-style-migrated-living-orb")
     defaults.set(true, forKey: "call-style-migrated-orb-default")
     ExperimentalFeature.removeRetiredSwitches(in: defaults)
@@ -85,31 +87,10 @@ struct ExperimentalFeatureTests {
     }
     for key in ["experimental-all-saved-living-orb", "experimental-all-skip-image-link-previews", "experimental-all-saved-server-voice",
                 "experimental-all-saved-one-picker", "experimental-all-saved-share-sheet-dictation",
+                "experimental-all-skip-inbox-sidebar", "agent-selection-left-all",
                 "call-style-migrated-living-orb", "call-style-migrated-orb-default"] {
       #expect(defaults.object(forKey: key) == nil, "\(key)")
     }
     #expect(defaults.bool(forKey: "experimental-in-app-browser"), "Live experiments keep their switch")
-  }
-
-  @Test func voiceDemoModeRequiresDeveloperMode() {
-    let defaults = UserDefaults(suiteName: "experimental-dev-\(UUID().uuidString)")!
-    withDependencies {
-      $0.defaultAppStorage = defaults
-    } operation: {
-      @Shared(.developerMode) var developerMode
-      @Shared(.experimental(.inAppBrowser)) var inAppBrowser
-      @Shared(.voiceDemoMode) var demoMode
-
-      $inAppBrowser.withLock { $0 = true }
-      $demoMode.withLock { $0 = true }
-      $developerMode.withLock { $0 = false }
-
-      #expect(ExperimentalFeature.inAppBrowser.isActive(true) == true)
-      #expect(ExperimentalFeatures.liveValue(.inAppBrowser) == true)
-      #expect(VoiceAudioDemoMode.isEnabled == false)
-
-      $developerMode.withLock { $0 = true }
-      #expect(VoiceAudioDemoMode.isEnabled == true)
-    }
   }
 }

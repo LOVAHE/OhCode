@@ -466,8 +466,6 @@ struct ResonanceOnboardingTests {
 
     let store = TestStore(initialState: initial) { AppFeature() } withDependencies: {
       $0.shareInbox.removeTargets = { _ in }
-      $0.appIconBadge.forget = { _ in }
-      $0.sessionNotifications.forget = { _ in }
       $0.systemIntegration.removeServer = { _ in }
     }
 

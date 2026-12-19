@@ -185,7 +185,7 @@ struct ServerDetailsAndPairingFixTests {
       shortcutMotion: DrawerShortcutMotion(),
       serverSwap: ServerSwapMotion(),
       inputs: inputs,
-      actions: DrawerListActions(select: { _ in }, menu: { _, _ in UIMenu(children: []) }, openCatchUp: {}, openWhatsNew: {})
+      actions: DrawerListActions(select: { _ in }, menu: { _, _ in UIMenu(children: []) }, openCatchUp: {})
     )
     controller.loadViewIfNeeded()
     return controller

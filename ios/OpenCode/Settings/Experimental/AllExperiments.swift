@@ -1,8 +1,8 @@
 import Sharing
 
 /// All Experiments (p217): one switch that turns every experiment on,
-/// new ones included, except those that ask for a permission, share data or
-/// add a control to every composer (`joinsAll`). It writes each experiment's own switch, so everything that
+/// new ones included, except those that ask for a permission or share data
+/// (`joinsAll`). It writes each experiment's own switch, so everything that
 /// reads `@Shared(.experimental(…))` sees it without change.
 ///
 /// Switching it on saves each switch (`allExperimentsSaved`) and turns on
@@ -14,27 +14,25 @@ nonisolated extension ExperimentalFeature {
   /// The experiments All Experiments switches, in Settings order.
   static var joiningAll: [Self] { allCases.filter(\.joinsAll) }
 
-  /// Saves each switch, then turns on every experiment not skipped. Returns
-  /// the ones whose switch changed.
-  static func switchAllOn() -> [(feature: Self, on: Bool)] {
-    joiningAll.compactMap { feature in
+  /// Saves each switch, then turns on every experiment not skipped.
+  static func switchAllOn() {
+    for feature in joiningAll {
       @Shared(.experimental(feature)) var enabled
       @Shared(.allExperimentsSaved(feature)) var saved
       @Shared(.allExperimentsSkips(feature)) var skipped
       $saved.withLock { $0 = enabled }
-      return set($enabled, to: !skipped).map { (feature, $0) }
+      set($enabled, to: !skipped)
     }
   }
 
-  /// Puts back each saved switch and forgets it, keeping the skips. Returns
-  /// the ones whose switch changed.
-  static func restoreFromAll() -> [(feature: Self, on: Bool)] {
-    joiningAll.compactMap { feature in
+  /// Puts back each saved switch and forgets it, keeping the skips.
+  static func restoreFromAll() {
+    for feature in joiningAll {
       @Shared(.experimental(feature)) var enabled
       @Shared(.allExperimentsSaved(feature)) var saved
-      guard let previous = saved else { return nil }
+      guard let previous = saved else { continue }
       $saved.withLock { $0 = nil }
-      return set($enabled, to: previous).map { (feature, $0) }
+      set($enabled, to: previous)
     }
   }
 
@@ -55,6 +53,7 @@ nonisolated extension ExperimentalFeature {
     }
   }
 
+  @discardableResult
   private static func set(_ enabled: Shared<Bool>, to next: Bool) -> Bool? {
     guard enabled.wrappedValue != next else { return nil }
     enabled.withLock { $0 = next }

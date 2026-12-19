@@ -92,14 +92,14 @@ struct SystemPublisherChurnTests {
     let builds = LockIsolated<[Bool]>([])
     let publisher = SystemIntegrationPublisher(delay: .milliseconds(50)) { job in jobs.withValue { $0.append(job) } }
     for _ in 0..<10 {
-      publisher.schedule(key: "a", voiceAvailable: false) {
+      publisher.schedule(key: "a") {
         builds.withValue { $0.append(Thread.isMainThread) }
         return entry("a")
       }
     }
     try await settle(jobs, count: 1)
     #expect(builds.value == [false])
-    #expect(jobs.value == [.publish(entry("a"), voiceAvailable: false)])
+    #expect(jobs.value == [.publish(entry("a"))])
   }
 
   @Test
@@ -107,7 +107,7 @@ struct SystemPublisherChurnTests {
     let jobs = LockIsolated<[SystemIntegrationPublisher.Job]>([])
     let publisher = SystemIntegrationPublisher(delay: .milliseconds(20)) { job in jobs.withValue { $0.append(job) } }
     func publish(_ entry: SessionDirectory.Server, count: Int) async throws {
-      publisher.schedule(key: entry.key, voiceAvailable: false) { entry }
+      publisher.schedule(key: entry.key) { entry }
       try await settle(jobs, count: count)
     }
     // A run's activity: the entry comes out the same each time.
@@ -123,11 +123,5 @@ struct SystemPublisherChurnTests {
     // A removed server is published afresh.
     publisher.remove("a")
     try await publish(entry("a", title: "Renamed"), count: 6)
-    #expect(jobs.value.suffix(2) == [.remove("a"), .publish(entry("a", title: "Renamed"), voiceAvailable: false)])
-
-    // Voice turning on changes the quick actions.
-    publisher.schedule(key: "a", voiceAvailable: true) { entry("a", title: "Renamed") }
-    try await settle(jobs, count: 7)
-    #expect(jobs.value.count == 7)
-  }
+    #expect(jobs.value.suffix(2) == [.remove("a"), .publish(entry("a", title: "Renamed"))])  }
 }

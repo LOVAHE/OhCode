@@ -29,8 +29,7 @@
         "ShareComposerUITests",
         "SystemIntegrationTests",
         "TuningDrawerSpacingLabTests",
-        "TuningPanelPiPLabTests",
-        "WhatsNewTests"
+        "TuningPanelPiPLabTests"
       ],
       "target": {
         "containerPath": "container:OpenCode.xcodeproj",

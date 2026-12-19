@@ -13,9 +13,6 @@ nonisolated struct TranscriptUserMessage: Equatable, Sendable {
   var files: [OpenCodeTranscriptFile]
   /// Set while the message waits in the inbox.
   var pending: OpenCodeDelivery?
-  /// The voice agent sent it on the user's behalf: a Voice message, with the
-  /// prompt one long press away.
-  var voiceDelegation: VoiceHandoff.Delegation?
   /// Another session's agent or the parent agent sent it.
   var source: OpenCodePromptSource?
   /// A location shared from the + menu, drawn as a card above the text.
@@ -70,11 +67,6 @@ nonisolated struct TranscriptUserMessage: Equatable, Sendable {
     self.images = images
     self.files = files
     self.pending = pending
-    var parsedDelegation = VoiceHandoff.parse(text)
-    if parsedDelegation != nil, files.contains(where: { $0.name.hasPrefix("voice-call-") }) {
-      parsedDelegation?.callLogAttached = true
-    }
-    voiceDelegation = parsedDelegation
     if let shared = SharedLocation.parse(text) {
       location = shared.location
       displayText = shared.remainder
@@ -84,10 +76,10 @@ nonisolated struct TranscriptUserMessage: Equatable, Sendable {
     }
   }
 
-  /// An agent sent it: Voice and the delegator, another session, or a parent
-  /// spawning a subagent. Only these reveal on arrival
-  /// (`AgentMessageReveal`); what's typed or dictated here never does.
-  var isFromAgent: Bool { voiceDelegation != nil || source != nil }
+  /// An agent sent it: another session, or a parent spawning a subagent.
+  /// Only these reveal on arrival (`AgentMessageReveal`); what's typed or
+  /// dictated here never does.
+  var isFromAgent: Bool { source != nil }
 
   var isCommand: Bool { source == .command }
 
@@ -95,14 +87,12 @@ nonisolated struct TranscriptUserMessage: Equatable, Sendable {
   /// without copying attachment arrays or parsing `SharedLocation`.
   static func isEditableUserEntry(_ entry: TranscriptEntry) -> Bool {
     guard case let .userGroup(_, items, _) = entry, let id = entry.userMessageID else { return false }
-    var text = ""
     var source: OpenCodePromptSource?
     for item in items {
       guard TranscriptEntry.promptID(for: item) == id else { return false }
       switch item {
-      case let .userText(_, value, origin, aside):
+      case let .userText(_, _, origin, aside):
         if aside == true { return false }
-        text = value
         source = origin
       case .userImages, .userFiles:
         break
@@ -110,7 +100,7 @@ nonisolated struct TranscriptUserMessage: Equatable, Sendable {
         return false
       }
     }
-    return source == nil && VoiceHandoff.parse(text) == nil
+    return source == nil
   }
 
   /// Whether every attachment on this message can be restored to the composer
@@ -155,13 +145,8 @@ struct TranscriptUserMessageView: View {
   private var isPending: Bool { message.pending != nil || failedSend != nil }
 
   var body: some View {
-    if let delegation = message.voiceDelegation {
-      TranscriptVoiceMessageView(
-        delegation: delegation, prompt: message.text, pending: message.pending, arrival: revealArrival,
-        pendingActions: pendingActions, onCopy: onCopy, run: run, messageID: message.id
-      )
-    } else if message.isCommand, message.pending == nil, failedSend == nil, deliveryNote == nil,
-              message.images.isEmpty, message.files.isEmpty, !message.displayText.isEmpty {
+    if message.isCommand, message.pending == nil, failedSend == nil, deliveryNote == nil,
+       message.images.isEmpty, message.files.isEmpty, !message.displayText.isEmpty {
       TranscriptCommandLine(text: message.displayText, itemID: message.id, onCopy: onCopy)
     } else {
       AgentMessageRevealClock(arrival: message.isFromAgent ? revealArrival : nil) { reveal in
@@ -660,7 +645,7 @@ private struct TranscriptUserBubble: View {
     }
       .padding(.horizontal, TranscriptMetrics.contentGutter)
       .padding(.vertical, TranscriptMetrics.bubbleVertical)
-      .modifier(VoiceMessageBackground(style: .standard, isPending: isPending, reveal: reveal, corners: corners, isAside: isAside))
+      .modifier(UserBubbleBackground(isPending: isPending, reveal: reveal, corners: corners, isAside: isAside))
       .contentShape(corners.shape(radius: TranscriptMetrics.bubbleCornerRadius))
   }
 

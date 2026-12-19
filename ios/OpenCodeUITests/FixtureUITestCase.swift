@@ -84,9 +84,8 @@ class FixtureUITestCase: XCTestCase {
     }
     openDrawer()
     let session = app.buttons.matching(NSPredicate(
-      // Inbox Sidebar's rows stand in when an earlier run left it on.
-      format: "(identifier BEGINSWITH %@ OR identifier BEGINSWITH %@) AND label BEGINSWITH %@",
-      "drawer-session-row-", "inbox-row-", sessionTitle
+      format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@",
+      "drawer-session-row-", sessionTitle
     )).firstMatch
     // The list may still be loading behind a drawer that's already open; tap
     // again only if the drawer didn't open (its button is still on screen).
@@ -108,19 +107,6 @@ class FixtureUITestCase: XCTestCase {
   func answerField(named label: String) -> XCUIElement {
     let field = app.textFields[label]
     return field.exists ? field : app.textViews[label]
-  }
-
-  /// A live call's orb ("Voice call"). Its panel holds Mute and End.
-  var callOrb: XCUIElement { app.buttons["floating-call-orb"] }
-
-  /// Ends the live call, opening the orb's panel first when End isn't showing.
-  func endVoiceCall(file: StaticString = #filePath, line: UInt = #line) {
-    let end = button("End voice call")
-    if !end.exists {
-      tap(callOrb, file: file, line: line)
-      XCTAssertTrue(end.waitForExistence(timeout: 3), file: file, line: line)
-    }
-    tap(end, file: file, line: line)
   }
 
   /// The drawer's search field, opened from the search button in its header.
@@ -145,32 +131,8 @@ class FixtureUITestCase: XCTestCase {
     try await waitUntil(timeout: timeout) { self.firstDrawerRow.isHittable }
   }
 
-  /// The drawer's Call button, the app's one call button (“Start Call”;
-  /// “Show Call” during a call). The session screen offers none.
-  var drawerCallButton: XCUIElement { app.buttons["drawer-call"] }
-
-  /// Starts a call the way people do: opens the drawer and taps its Call
-  /// button. The drawer stays open under the orb; `closesDrawer` then taps
-  /// the session card beside it (near its top, clear of the orb), so the
-  /// session is in front again.
-  func startCallFromDrawer(closesDrawer: Bool = true, file: StaticString = #filePath, line: UInt = #line) {
-    let open = button("Open sessions")
-    // Just after `start` the drawer is still closing over the session (with
-    // Reduce Motion off), its button not back yet: wait for it to settle
-    // shut or open rather than skip opening it.
-    let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-      open.exists || (self.firstDrawerRow.isHittable && self.drawerCallButton.exists)
-    }, object: nil)
-    _ = XCTWaiter.wait(for: [settled], timeout: 5)
-    if open.exists { tap(open, file: file, line: line) }
-    XCTAssertTrue(drawerCallButton.waitForExistence(timeout: 8), "The drawer offers a call", file: file, line: line)
-    tapDrawerFooter(drawerCallButton, file: file, line: line)
-    guard closesDrawer else { return }
-    closeSessionDrawer(file: file, line: line)
-  }
-
-  /// Taps the session card beside the open drawer, near its top, clear of
-  /// a floating call's orb, and waits for the drawer to close.
+  /// Taps the session card beside the open drawer, near its top, and waits
+  /// for the drawer to close.
   func closeSessionDrawer(file: StaticString = #filePath, line: UInt = #line) {
     let card = app.buttons["Close session list"]
     XCTAssertTrue(card.waitForExistence(timeout: 5), file: file, line: line)
@@ -438,15 +400,6 @@ class FixtureUITestCase: XCTestCase {
       guard parts.count == 2, let number = Double(parts[1]) else { return nil }
       return (parts[0], CGFloat(number))
     }, uniquingKeysWith: { $1 })
-  }
-
-  /// The scripted lab call's launch environment, its audio muted, so no sound
-  /// reaches the room. `environment` is the suite's `super.launchEnvironment`.
-  func voiceDemo(_ environment: [String: String]) -> [String: String] {
-    var environment = environment
-    environment["OPENCODE_LAB_VOICE_DEMO"] = "1"
-    environment["OPENCODE_LAB_VOICE_MUTE_OUTPUT"] = "1"
-    return environment
   }
 
   func beat(_ seconds: Double = 1.2) async throws {

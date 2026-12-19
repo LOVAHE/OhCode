@@ -123,27 +123,11 @@ struct ControlsAndShortcutsTests {
     #expect(log.value.isEmpty)
   }
 
-  @Test func notificationSettingsOpensIOSSettingsQuietly() async {
-    let log = LockIsolated<[String]>([])
-    let haptics = LockIsolated<[Haptic]>([])
-    let opened = LockIsolated(0)
-    let store = makeStore(log: log, haptics: haptics)
-    store.dependencies.notificationPermission.openSettings = {
-      opened.withValue { $0 += 1 }
-      return true
-    }
-
-    await store.send(.notificationSettingsTapped)
-    await store.finish()
-    #expect(opened.value == 1)
-    #expect(haptics.value.isEmpty, "navigation stays quiet")
-  }
-
   /// The page lists the controls the widget bundle ships, from the copy the
   /// controls themselves use.
   @Test func thePageListsEveryControl() {
     #expect(OpenCodeControlInfo.all.map(\.id).sorted() == [
-      OpenCodeControlKind.newSession, OpenCodeControlKind.openSession, OpenCodeControlKind.startCall,
+      OpenCodeControlKind.newSession, OpenCodeControlKind.openSession,
     ].sorted())
   }
 }

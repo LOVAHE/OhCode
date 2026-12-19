@@ -25,7 +25,6 @@ let nonTestableDebug = Settings.set("ENABLE_TESTABILITY", false, in: .debug)
 let appGroup = AppGroup("group.ai.opencode.mobilecode")
 let appKeychain = KeychainGroup("ai.opencode.mobilecode")
 let controlsKeychain = KeychainGroup("ai.opencode.mobilecode.controls")
-let notifyKeychain = KeychainGroup("ai.opencode.mobilecode.notification-keys")
 
 // MARK: - Swift Packages
 
@@ -35,7 +34,6 @@ let tca = PackageRef(
     .exact("1.26.2"),
     traits: ["ComposableArchitecture2Deprecations"]
 )
-let webRTC = PackageRef("WebRTC", url: "https://github.com/stasel/WebRTC", .exact("154.0.0"))
 let swiftMath = PackageRef("SwiftMath", url: "https://github.com/mgriebling/SwiftMath", .exact("1.7.3"))
 let runeKit = PackageRef("RuneKit", path: "Vendor/RuneKit")
 let scrawlKit = PackageRef("ScrawlKit", path: "Vendor/ScrawlKit")
@@ -73,29 +71,6 @@ let openCodeShare = ExtensionTarget(
         <> appStoreConditions
 )
 
-let openCodeNotifications = ExtensionTarget(
-    "OpenCodeNotifications",
-    kind: .notificationService,
-    platform: platform,
-    bundleID: "ai.opencode.mobilecode.notifications",
-    sharedSources: [
-        "OpenCode/Core/AppGroup.swift",
-        "OpenCode/System/Notifications/AppBadgeLedger.swift",
-        "OpenCode/System/Notifications/NotificationCrypto.swift",
-        "OpenCode/System/Notifications/NotificationKeyStore.swift",
-        "OpenCode/System/Notifications/NotificationContent.swift",
-    ],
-    entitlements: .file(
-        "OpenCodeNotifications/OpenCodeNotifications.entitlements",
-        asserting: [
-            appGroup.capability,
-            notifyKeychain.capability,
-            .communicationNotifications,
-        ]
-    ),
-    settings: signing <> versioning <> .swift(.v6) <> nonTestableDebug <> appStoreConditions
-)
-
 let openCodeWidgets = ExtensionTarget(
     "OpenCodeWidgets",
     kind: .widgetKit,
@@ -103,13 +78,12 @@ let openCodeWidgets = ExtensionTarget(
     bundleID: "ai.opencode.mobilecode.widgets",
     sharedSources: [
         "OpenCode/Core/KeychainStorage.swift",
-        "OpenCode/System/LiveActivity/VoiceCallActivity.swift",
+        "OpenCode/System/LiveActivity/LiveActivityCommands.swift",
         "OpenCode/System/Intents/SystemAction.swift",
         "OpenCode/System/Intents/ControlIntents.swift",
         "OpenCode/System/Intents/SystemEntities.swift",
         "OpenCode/System/Intents/SessionDirectory.swift",
         "OpenCode/System/LiveActivity/DictationActivity.swift",
-        "OpenCode/System/LiveActivity/SessionActivity.swift",
     ],
     entitlements: .file(
         "OpenCodeWidgets/OpenCodeWidgets.entitlements",
@@ -132,57 +106,40 @@ var openCode = AppTarget(
     sources: [
         .folder(
             "OpenCode",
-            excludes: ["**/AGENTS.md", "**/*.generated.swift"] + (appStore ? ["Settings/WhatsNew/Entries", "Settings/Onboarding/SignalFieldShaders.metal"] : [])
+            excludes: ["**/AGENTS.md", "**/*.generated.swift"] + (appStore ? ["Settings/Onboarding/SignalFieldShaders.metal"] : [])
         ),
-        .generated("OpenCode/Settings/WhatsNew/WhatsNewList.generated.swift"),
         .resources("AppIcon.icon"),
         .resources("Vendor/Mermaid"),
     ],
     packages: [
         tca.product(),
-        webRTC.product(),
         swiftMath.product(),
         runeKit.product("RuneMermaidKit"),
         runeKit.product("RuneSVGKit"),
     ] + (appStore ? [] : [scrawlKit.product()]),
-    embed: [openCodeShare, openCodeWidgets, openCodeNotifications],
+    embed: [openCodeShare, openCodeWidgets],
     entitlements: .file(
         "OpenCode/OpenCode.entitlements",
         asserting: [
             appGroup.capability,
             appKeychain.capability,
             controlsKeychain.capability,
-            notifyKeychain.capability,
             .associatedDomains(["applinks:opencode.ai"]),
-            .pushNotifications,
-            .communicationNotifications,
         ]
     ),
     settings: signing
         <> versioning
         <> .swift(.v6, defaultIsolation: .mainActor, approachableConcurrency: true, opaqueTypeErasure: true)
         <> .appIcon("AppIcon")
-        <> .bridgingHeader("OpenCode/OpenCode-Bridging-Header.h")
         <> appStoreConditions
         <> .set("ENABLE_DEBUG_DYLIB", false)
         <> .set("ENABLE_USER_SCRIPT_SANDBOXING", false)
-        <> .set("NOTIFY_RELAY_URL", "https://opencode-notify-relay.anomalyco.workers.dev")
-        // Send Feedback's publishable report key (docs/drawer-and-settings.md#send-feedback): it
-        // can only send feedback to this app. Rotate it here; without it the app offers no form.
-        <> .set("BELLHOP_REPORT_KEY", "bh_pub_3f743ccc1a4dbf282314bf82ef0f3a96e72eb76d032f27e59916d1b4e69a8030")
         <> .set("INFOPLIST_FILE", "$(DERIVED_FILE_DIR)/Staged-Info.plist", in: .debug)
         <> .swiftFlags([
             "-Xfrontend", "-warn-long-function-bodies=500",
             "-Xfrontend", "-warn-long-expression-type-checking=500",
         ], in: .debug),
     preBuildScripts: [
-        BuildScript(
-            "Register items",
-            outputs: [
-                "$(SRCROOT)/OpenCode/Settings/WhatsNew/WhatsNewList.generated.swift",
-            ],
-            script: "cd \"$SRCROOT\" && /usr/bin/python3 scripts/registries.py\n"
-        ),
         BuildScript(
             "Stage Debug Info.plist",
             outputs: [
@@ -323,8 +280,7 @@ let appStoreExcludedTests = [
     "ScrawlMicrophoneTests.swift", "TraceTests.swift", "DiagnosticsViewTests.swift", "TuningTests.swift",
     "PlaygroundFixtureTests.swift", "SlowMotionTests.swift", "TuningMotionGroupTests.swift",
     "OnboardingPlaygroundFeatureTests.swift", "SignalFieldTests.swift", "SessionViewInvalidationTests.swift",
-    "ClientToolsTests.swift", "VoiceOpenLinkTests.swift", "VoiceScreenRequestTests.swift", "VoiceCallRowsTests.swift",
-]
+    ]
 
 let openCodeTests = UnitTestTarget(
     "OpenCodeTests",
@@ -341,11 +297,8 @@ let openCodeUITests = UITestTarget(
     bundleID: "ai.opencode.mobilecode.uitests",
     sources: [
         .folder("OpenCodeUITests"),
-        .generated("OpenCode/Settings/WhatsNew/WhatsNewList.generated.swift"),
     ],
     sharedSources: [
-        "OpenCode/Settings/WhatsNew/WhatsNewEntries.swift",
-        "OpenCode/Settings/WhatsNew/Entries",
         "OpenCode/Transcript/MotionAudit.swift",
     ],
     settings: .swift(.v6) <> nonTestableDebug
@@ -370,7 +323,6 @@ let openCodeApprovalsScheme = Scheme(
         .init("TestPlans/Transcript.xctestplan"),
         .init("TestPlans/Composer.xctestplan"),
         .init("TestPlans/Drawer.xctestplan"),
-        .init("TestPlans/Voice.xctestplan"),
         .init("TestPlans/Media.xctestplan"),
         .init("TestPlans/Settings.xctestplan"),
         .init("TestPlans/Full.xctestplan"),
@@ -398,7 +350,6 @@ keelExport(
         targets: [
             openCode,
             openCodeShare,
-            openCodeNotifications,
             openCodeWidgets,
             openCodeTests,
             openCodeUITests,

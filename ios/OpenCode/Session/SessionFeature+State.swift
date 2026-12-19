@@ -103,10 +103,6 @@ extension SessionFeature.State {
       get { dictation.sending }
       set { dictation.sending = newValue }
     }
-    var dictationEndedAt: Date? {
-      get { dictation.endedAt }
-      set { dictation.endedAt = newValue }
-    }
     var dictationHold: DictationHold? {
       get { dictation.hold }
       set { dictation.hold = newValue }
@@ -210,30 +206,6 @@ extension SessionFeature.State {
       return result
     }
 
-    /// Voice is an opt-in feature (Settings → Voice): calls go through a
-    /// server that brokers them, or the user's own key for the chosen engine;
-    /// without either, the call button stays hidden.
-    var voiceRoute: VoiceRoute {
-      let hasOpenAIKey = !(openAIAPIKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      let broker = VoiceBroker(
-        choice: voiceServer, provider: serverVoiceProvider, connected: server, saved: VoiceFeature.savedServers,
-        readiness: VoiceReadiness(
-          answers: voiceModelsByServer, support: serverVoiceSupportByServer, hasPhoneKey: hasOpenAIKey, engine: voiceEngine
-        )
-      )
-      return broker.route(
-        engine: voiceEngine, support: broker.support(in: serverVoiceSupportByServer), hasOpenAIKey: hasOpenAIKey,
-        hasXAIKey: !(xaiAPIKey ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      )
-    }
-
-    var isVoiceAvailable: Bool {
-#if DEBUG
-      if VoiceLabDemo.isEnabled || VoiceLabDemo.hasStandInServer || VoiceLabDemo.labAPIKey != nil { return true }
-#endif
-      return voiceModeEnabled && voiceRoute.isAvailable
-    }
-
     enum ActivePicker: String, Identifiable, Equatable {
       case model, project, requests, session, media
       var id: String { rawValue }
@@ -283,14 +255,6 @@ extension SessionFeature.State {
     /// creates, or a pick still waiting in a session.
     var sendModel: OpenCodeModelRef? { session == nil ? currentModel : pendingModel }
 
-    /// Hands the call the model its next delegation applies, while it's on
-    /// this screen's session or draft (a subagent's screen keeps the root's call).
-    mutating func syncVoiceModel() {
-      let model = sendModel
-      guard let voice, voice.target.sessionID == session?.id, voice.pendingModel != model else { return }
-      self.voice?.pendingModel = model
-    }
-
     /// The server has `model` for `sessionID`: a pick it matches no longer waits.
     /// It may be a family member another screen of this family is showing.
     mutating func modelApplied(_ model: OpenCodeModelRef, sessionID: String) {
@@ -305,8 +269,6 @@ extension SessionFeature.State {
       } else if familyPendingModels[sessionID] == model {
         familyPendingModels[sessionID] = nil
       }
-      // A call on a family member off screen holds its own copy.
-      if voice?.target.sessionID == sessionID, voice?.pendingModel == model { voice?.pendingModel = nil }
     }
 
     /// The Project sheet, from the top: search cleared, no folder pushed.
@@ -316,9 +278,8 @@ extension SessionFeature.State {
       folderBrowser = FolderBrowserFeature.State(server: server)
     }
 
-    /// Typed admission and queued prompts bridge gaps in server execution;
-    /// a voice call also owns work until its delegated replies arrive.
-    var isRunning: Bool { isAwaitingReply || isExternallyActive || isRunningVoiceWork }
+    /// Typed admission and queued prompts bridge gaps in server execution.
+    var isRunning: Bool { isAwaitingReply || isExternallyActive }
 
     /// The Working line's cached orb: per detail, and per draft run.
     var workingOrbKey: String { "\(navigationID)|" + (workingRun.key ?? session?.id ?? "draft") }
@@ -330,7 +291,7 @@ extension SessionFeature.State {
     /// Busy descendants are visible even after this session's own run ends,
     /// and so is an idle one whose tree still runs a job (an image, a video,
     /// a script), as on the desktop.
-    /// Keep `isRunning` local: sending, interruption and voice target one run.
+    /// Keep `isRunning` local: sending and interruption target one run.
     var activeSubagents: [OpenCodeSession] {
       guard let selectedID = session?.id else { return [] }
       let parents = familyParents
@@ -408,13 +369,6 @@ extension SessionFeature.State {
       return result
     }
 
-    /// A voice call vouches for its pinned session from admission until the
-    /// last delegated prompt answers or the call ends.
-    private var isRunningVoiceWork: Bool {
-      guard let voice, voice.target.sessionID == session?.id else { return false }
-      return voice.hasAdmittedWork
-    }
-
     /// The request the dock shows: the selected one while it's pending,
     /// else the first.
     var dockRequestID: String? { requestDock.dockRequestID }
@@ -478,7 +432,6 @@ extension SessionFeature.State {
       if let index = familySessions.firstIndex(where: { $0.id == observed.id }), familySessions[index] != observed {
         familySessions[index] = observed
       }
-      renameVoiceTarget(sessionID: observed.id, title: observed.title)
     }
 
     mutating func clearUntouchedUndoDraft() {
@@ -498,15 +451,6 @@ extension SessionFeature.State {
         }
       }
       undoSnapshot = nil
-    }
-
-    /// The call's bar and Live Activity name its session.
-    mutating func renameVoiceTarget(sessionID: String, title: String) {
-      guard let resolved = VoiceFeature.State.usableTitle(title),
-            voice?.target.sessionID == sessionID,
-            voice?.sessionTitle != resolved
-      else { return }
-      voice?.sessionTitle = resolved
     }
 
     /// The session moved on: Stop and every run-state read in flight are
@@ -577,7 +521,7 @@ extension SessionFeature.State {
     }
 
     var offersSendTo: Bool {
-      isDraft && holdsSharedItems && hasPromptContent && parkedComposer == nil && !hasLiveDictation
+      holdsSharedItems && hasPromptContent && parkedComposer == nil && !hasLiveDictation
     }
 
     /// The composer's text, inline media, and files, saved while elsewhere.
@@ -647,43 +591,17 @@ extension SessionFeature.State {
       return models.model(for: currentModel)?.inputs.contains(input) == true
     }
 
-    /// A call is connecting, live, or leaving: its audio holds the session.
-    /// A failed or dropped call's card leaves it free.
-    var callOwnsAudio: Bool { voice.map { !$0.phase.showsCard } ?? false }
-
     var isLoadingEarlier: Bool {
       if case .loading = earlierHistory { true } else { false }
-    }
-
-    /// The newest finished compaction in the session a call is on, while the
-    /// screen shows it. Nil without a call, so the scan only runs during one.
-    var voiceCompaction: VoiceFeature.State.CompactionMark? {
-      guard let session, voice?.target.sessionID == session.id else { return nil }
-      return completedCompactionMark
-    }
-
-    /// Projects this screen's (or `targetScreen`'s) model pick, pending
-    /// request state, and finished compaction onto the active call when the
-    /// call targets that screen.
-    mutating func syncVoiceTarget(from targetScreen: Self? = nil) {
-      let target = targetScreen ?? self
-      guard var voice, voice.target.sessionID == target.session?.id else { return }
-      voice.pendingModel = target.sendModel
-      voice.targetNeedsInput = target.hasPendingRequests
-      if let mark = target.completedCompactionMark {
-        voice.compactions[mark.sessionID] = mark.compactionID
-      }
-      self.voice = voice
     }
 
     /// Enforces cross-field invariants on `SessionFeature.State` after a
     /// parent (`HomeFeature`) constructs, restores, or retargets a screen
     /// outside `SessionFeature.body`'s `.onChange` hooks.
-    mutating func reconcileInvariants(targetScreen: Self? = nil) {
+    mutating func reconcileInvariants() {
       if !wantsRequestDock, isAnsweringRequest {
         endAnswering()
       }
-      syncVoiceTarget(from: targetScreen)
     }
 
     /// Some request dock is (or should be) replacing the composer.

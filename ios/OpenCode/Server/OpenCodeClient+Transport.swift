@@ -123,15 +123,18 @@ nonisolated extension OpenCodeClient {
     let delegate: LabNetworkMetricsRecorder?
     let diagnosticURL: URL
     let recordsAttempt: Bool
+    let requestBytes: Int
     let perfStart = PerfRecording.begin()
 
     init(
       request: URLRequest, diagnosticPath: String, sendsCorrelation: Bool = true,
-      correlation: NetworkRetry.Correlation = NetworkRetry.correlation ?? .init(), recordsAttempt: Bool = true
+      correlation: NetworkRetry.Correlation = NetworkRetry.correlation ?? .init(), recordsAttempt: Bool = true,
+      uploadBytes: Int? = nil
     ) {
       id = UUID().uuidString
       self.correlation = correlation
       self.recordsAttempt = recordsAttempt
+      requestBytes = uploadBytes ?? request.httpBody?.count ?? 0
       var request = request
       if sendsCorrelation {
         correlation.identify(&request, requestID: id)
@@ -183,7 +186,7 @@ nonisolated extension OpenCodeClient {
       guard let perfStart, diagnosticURL.path != "/api/event" else { return }
       PerfRecording.request(
         start: perfStart, method: request.httpMethod ?? "GET", path: diagnosticURL.path, url: nil, status: status,
-        requestBytes: request.httpBody?.count ?? 0, responseBytes: responseBytes, attempt: correlation.attempt, error: error
+        requestBytes: requestBytes, responseBytes: responseBytes, attempt: correlation.attempt, error: error
       )
     }
   }
@@ -225,14 +228,6 @@ nonisolated extension OpenCodeClient {
 
   static func decodeContextUsage(_ response: MeasuredResponse) throws(OpenCodeClientError) -> OpenCodeContextReading {
     try response.decoding(decodeContextUsage)
-  }
-
-  static func assistantReply(
-    messagesJSON response: MeasuredResponse, afterMessageID: String, acrossSteers: Bool = false
-  ) throws(OpenCodeClientError) -> String? {
-    try response.decoding { data throws(OpenCodeClientError) in
-      try assistantReply(messagesJSON: data, afterMessageID: afterMessageID, acrossSteers: acrossSteers)
-    }
   }
 
   static func decoded<Value: Decodable>(
@@ -297,11 +292,60 @@ nonisolated extension OpenCodeClient {
     isConnectionProbe: Bool = false,
     server: OpenCodeServer
   ) async throws(OpenCodeClientError) -> MeasuredResponse {
+    @Dependency(\.readCoalescer) var coalescer
+    let contact = server.persistenceID
+    let idempotency = idempotency ?? RequestIdempotency(method: method)
+    if method != "GET", !longPoll {
+      coalescer.invalidate(serverID: contact)
+      defer { coalescer.invalidate(serverID: contact) }
+      return try await performUncoalesced(
+        path: path, query: query, method: method, body: body, timeout: timeout,
+        idempotency: idempotency, retry: retry, followsRedirects: followsRedirects,
+        longPoll: longPoll, isConnectionProbe: isConnectionProbe, server: server
+      )
+    }
+    guard coalescer.isEnabled, !longPoll, !isConnectionProbe, idempotency == .idempotent, body == nil else {
+      return try await performUncoalesced(
+        path: path, query: query, method: method, body: body, timeout: timeout,
+        idempotency: idempotency, retry: retry, followsRedirects: followsRedirects,
+        longPoll: longPoll, isConnectionProbe: isConnectionProbe, server: server
+      )
+    }
+    @Dependency(\.serverLink) var link
+    let streamIsLive = link.streamIsOpen(contact)
+      && (link.streamSilence(contact).map { $0 < HomeConnectionFeature.foregroundSilence } ?? false)
+    let target = path + "?" + query.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
+    return try await coalescer.read(.init(serverID: contact, target: target), reusesAnswers: streamIsLive) {
+      do throws(OpenCodeClientError) {
+        return .success(try await performUncoalesced(
+          path: path, query: query, method: method, body: body, timeout: timeout,
+          idempotency: idempotency, retry: retry, followsRedirects: followsRedirects,
+          longPoll: longPoll, isConnectionProbe: isConnectionProbe, server: server
+        ))
+      } catch {
+        return .failure(error)
+      }
+    }.get()
+  }
+
+  @concurrent
+  private static func performUncoalesced(
+    path: String,
+    query: [URLQueryItem],
+    method: String,
+    body: Data?,
+    timeout: TimeInterval,
+    idempotency: RequestIdempotency,
+    retry: RetryPolicy?,
+    followsRedirects: Bool,
+    longPoll: Bool,
+    isConnectionProbe: Bool,
+    server: OpenCodeServer
+  ) async throws(OpenCodeClientError) -> MeasuredResponse {
     guard let url = server.endpoint(path: path, query: query) else {
       throw OpenCodeClientError(message: "Enter a valid HTTP or HTTPS server URL.")
     }
     let contact = server.persistenceID
-    let idempotency = idempotency ?? RequestIdempotency(method: method)
     // Only a read that can be sent again is cut off when the link changes:
     // not a send or a reply (whether it acted would be unknown), not a GET
     // that spends something (a pairing code), not a long poll, and not a

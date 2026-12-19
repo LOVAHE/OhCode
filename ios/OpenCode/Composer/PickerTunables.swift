@@ -10,8 +10,12 @@ nonisolated enum PickerTunables {
     "pickers.model.catalogProviders", "Playground providers (18 models each)", default: 14, in: 0...30, step: 1
   )
 
-  /// The photo sheet's least height, as a share of the screen (0: as
-  /// shipped, the keyboard's place or `leastLift`).
+  static let photoRows = Tunable<CGFloat>(
+    "pickers.photos.rows", "Photo sheet rows", default: 4.2, in: 2...8, step: 0.05
+  )
+
+  /// The photo sheet's least height, as a share of the screen (0: just
+  /// its rows, `photoRows`).
   static let photoHeight = Tunable<CGFloat>(
     "pickers.photos.height", "Photo sheet least height (× screen)", default: 0, in: 0...0.85, step: 0.01
   )
@@ -28,7 +32,7 @@ nonisolated enum PickerTunables {
 
   static func register(in store: TuningStore = .shared) {
     store.register(catalogProviders)
-    store.register(photoHeight)
+    store.register(photoRows, photoHeight)
     store.register(presets)
   }
 }

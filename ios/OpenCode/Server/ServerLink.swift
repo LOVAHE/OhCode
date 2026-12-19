@@ -69,6 +69,7 @@ nonisolated struct ServerLinkClient: Sendable {
   var noteStreamEnded: @Sendable (_ server: OpenCodeServer) -> Void = { _ in }
   /// How long since that stream last delivered anything; nil if it never has.
   var streamSilence: @Sendable (_ server: String) -> Duration?
+  var streamIsOpen: @Sendable (_ server: String) -> Bool = { _ in false }
   /// Starts every connection over: fresh pools (`OpenCodeTransport.reset`),
   /// addresses raced again, reads in flight interrupted to retry on them.
   var resetConnections: @Sendable (_ reason: ServerLinkReset) -> Void = { _ in }
@@ -95,6 +96,7 @@ nonisolated extension ServerLinkClient {
       noteStreamActivity: { store.noteStreamActivity($0) },
       noteStreamEnded: { store.noteStreamEnded($0) },
       streamSilence: { store.streamSilence($0) },
+      streamIsOpen: { store.streamIsOpen($0) },
       resetConnections: { store.reset($0) },
       noteTimeout: { store.noteTimeout() },
       noteAnswer: { store.noteAnswer($0) },
@@ -393,6 +395,10 @@ nonisolated final class ServerLinkStore: Sendable {
       state.streams[key] = nil
       state.failures[key] = nil
     }
+  }
+
+  func streamIsOpen(_ server: String) -> Bool {
+    state.withLock { $0.streams[server] != nil }
   }
 
   func streamSilence(_ server: String) -> Duration? {

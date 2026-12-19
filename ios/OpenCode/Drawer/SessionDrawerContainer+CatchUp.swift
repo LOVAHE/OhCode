@@ -179,7 +179,7 @@ extension SessionDrawerViewController {
         chromeHost.view.layoutIfNeeded()
         outgoing?.frame = cardView.bounds
         cardView.layer.cornerRadius = startRadius > 0 ? startRadius : radius
-        cardView.transform = CGAffineTransform(translationX: startOffset, y: 0)
+        cardView.transform = cardTransform(at: startOffset)
       }
     } else if opensIntoSession {
       // Lay out the opened session at full screen once and animate `cardView.layer`
@@ -263,7 +263,7 @@ extension SessionDrawerViewController {
         cardView.layoutIfNeeded()
         contentHost.view.layoutIfNeeded()
         Self.restoreTopRestingTranscriptIfNeeded(topPinnedScroll)
-        let scale = DrawerDepth.scale(progress: 0, reducedMotion: false)
+        let scale = DrawerTunables.cardOpenScale.value
         cardView.layer.cornerRadius = max(display, radius)
         cardView.transform = CGAffineTransform(translationX: 0, y: 18).scaledBy(x: scale, y: scale)
         cardView.alpha = CatchUpMotionStart.prerenderAlpha
@@ -281,8 +281,6 @@ extension SessionDrawerViewController {
       if catchingUp {
         self.chromeHost.view.alpha = 1
         self.chromeHost.view.transform = .identity
-        let closedScale = DrawerDepth.scale(progress: 0, reducedMotion: self.reducedMotion || !self.recedes)
-        self.drawerHost.view.transform = CGAffineTransform(scaleX: closedScale, y: closedScale)
         self.drawerHost.view.alpha = 0
         self.drawerDimView.alpha = self.sidebarShown != nil
           ? 0
@@ -510,9 +508,6 @@ extension SessionDrawerViewController {
       contentHost.view.layoutIfNeeded()
       Self.restoreTopRestingTranscriptIfNeeded(prePinnedScroll)
       guard animated else { return }
-      // The list starts where entering left it: receded and faded out.
-      let closedScale = DrawerDepth.scale(progress: 0, reducedMotion: reducedMotion || !recedes)
-      drawerHost.view.transform = CGAffineTransform(scaleX: closedScale, y: closedScale)
       // The open drawer's own dim is none; a black one fading out under the
       // stage would flash dark in light mode.
       drawerDimView.alpha = 0
@@ -538,17 +533,18 @@ extension SessionDrawerViewController {
     }
     isCardMoving = true
     let target = drawerWidth
+    let openRadius = display / cardScale(at: target)
     dimmingView.isHidden = false
     let animator = Motion.surface.propertyAnimator(reduceMotion: false)
     animator.addAnimations { [weak self] in
       guard let self else { return }
-      self.drawerHost.view.transform = .identity
       mask?.frame = self.cardView.bounds
-      mask?.layer.cornerRadius = display
+      mask?.layer.cornerRadius = openRadius
       border?.frame = self.cardView.bounds
-      border?.layer.cornerRadius = display
+      border?.layer.cornerRadius = openRadius
       border?.alpha = 0
-      self.cardView.transform = CGAffineTransform(translationX: target, y: 0)
+      self.cardView.layer.cornerRadius = openRadius
+      self.cardView.transform = self.cardTransform(at: target)
       self.cardView.alpha = 1
       self.dimmingView.alpha = 1
     }

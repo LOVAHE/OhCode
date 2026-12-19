@@ -411,7 +411,7 @@ struct TuningFeature {
             playgroundCommands.enqueue(command)
           case "replay", "loop":
             if let action = command.value,
-               (["call", "dictation", "plusMenu", "plusPhotos", "picker", "level"].contains(action) || action.hasPrefix("float")) {
+               ["dictation", "plusMenu", "plusPhotos", "picker", "level"].contains(action) {
               if state.activePlayground != .composer { state.activePlayground = .composer }
             } else if state.activePlayground == nil {
               state.activePlayground = .transcript

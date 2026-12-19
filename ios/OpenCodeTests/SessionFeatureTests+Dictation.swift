@@ -379,27 +379,6 @@ extension SessionFeatureTests {
     #expect(!mic.micIsOn)
   }
 
-  /// A call owns the audio session while it lasts: the mic takes no press.
-  @Test
-  func aPressDuringACallNeverTakesTheMic() async {
-    let mic = PressMic()
-    var state = makeState()
-    var call = VoiceFeature.State(server: state.server, session: state.session!)
-    call.phase = .live
-    state.voice = call
-    let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
-      $0.dictation = mic.client
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-
-    await store.send(.micPressBegan)
-    await store.send(.micTapped)
-    try? await Task.sleep(for: .milliseconds(50))
-    #expect(store.state.dictationPhase == .idle)
-    #expect(store.state.dictationHold == nil)
-    #expect(mic.claims.value == 0)
-  }
-
   /// The microphone permission prompt takes the touch, so the finger lifts
   /// while setup is still waiting on Allow. Recording must carry on locked.
   @Test
@@ -715,34 +694,5 @@ extension SessionFeatureTests {
     #expect(store.state.activeFamilySessionIDs.isEmpty)
     // Nothing of the previous session's is left running.
     await store.finish()
-  }
-
-  /// Try Again on a failed call takes the mic: the words heard so far wait
-  /// in the draft instead of being discarded.
-  @Test
-  func tryAgainOnACallCardKeepsTheWords() async {
-    @Shared(.voiceServerChoice) var voiceServer
-    $voiceServer.withLock { $0 = .phone }
-    defer { $voiceServer.withLock { $0 = .automatic } }
-    var state = makeState(draft: "Check")
-    var voice = VoiceFeature.State(server: testServer, session: testSession())
-    voice.phase = .failed("Couldn’t connect")
-    state.voice = voice
-    let (transcripts, feed) = AsyncThrowingStream<String, Error>.makeStream()
-    let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
-      $0.dictation.start = { _ in transcripts }
-      $0.openCodeClient.sendPrompt = { _, _, _, _, _, _, _ in
-        Issue.record("Starting a call must not send a recording")
-      }
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.micPressBegan)
-    await store.receive(.dictationReady)
-    feed.yield("the failing test")
-    await store.receive(.dictationUpdated("the failing test"))
-    await store.send(.voice(.presented(.start)))
-    #expect(store.state.dictationPhase == .idle)
-    #expect(store.state.draft == "Check the failing test")
-    await store.skipInFlightEffects()
   }
 }

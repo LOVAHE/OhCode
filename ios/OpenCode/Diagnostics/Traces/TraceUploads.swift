@@ -467,10 +467,7 @@ nonisolated enum ProblemReportsBuild {
     screenshot: Data?,
     diagnostics: DiagnosticsClient
   ) async -> ProblemReportBundle {
-    var resolvedDevice = device ?? ProblemReportDevice.current
-    if device == nil {
-      resolvedDevice.liveActivities = diagnostics.liveActivities()
-    }
+    let resolvedDevice = device ?? ProblemReportDevice.current
     return ProblemReportBuilder.make(
       id: id,
       note: note,

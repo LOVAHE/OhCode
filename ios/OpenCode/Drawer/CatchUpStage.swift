@@ -13,8 +13,15 @@ final class CatchUpCardSurfaceView: UIView {
     }
   }
 
+  var onSafeAreaInsetsChange: (() -> Void)?
+
   override var safeAreaInsets: UIEdgeInsets {
     locksSafeAreaInsets ? .zero : super.safeAreaInsets
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    onSafeAreaInsetsChange?()
   }
 }
 

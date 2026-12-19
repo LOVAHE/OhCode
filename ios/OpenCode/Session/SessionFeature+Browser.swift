@@ -221,6 +221,7 @@ extension SessionFeature {
 
     case let .familyResponse(.success(family)):
       let queued = state.familyRead.finish()
+      state.owedReads.settle(.family)
       // A previous session's response, still in flight when a live call
       // or recording carried this screen to another session.
       if let rootID = state.familyRootID, !family.sessions.contains(where: { $0.id == rootID }) {
@@ -253,7 +254,6 @@ extension SessionFeature {
       return .send(.externalRunStateChanged(isRunning: isRunning))
 
     case let .familySessionRenamed(sessionID, title):
-      state.renameVoiceTarget(sessionID: sessionID, title: title)
       guard let index = state.familySessions.firstIndex(where: { $0.id == sessionID }) else { return .none }
       state.familySessions[index].title = title
       if state.session?.id == sessionID { state.session?.title = title }
@@ -283,10 +283,12 @@ extension SessionFeature {
   /// and (when visible with active or background work) watchdog reconciliation,
   /// bounded to the open session, so subagents, shells, or external active runs
   /// that finished while away or without a live event clear promptly without
-  /// polling idle locations.
+  /// polling idle locations. A stream Home starts over on the return lists
+  /// shells and jobs itself (`eventStreamConnected`).
   func refreshBackgroundWork(_ state: inout State, for reason: RefreshReason) -> Effect<Action> {
     switch reason {
     case .resume:
+      guard !(state.streamIsHealthy && streamRestartsOnReturn(state)) else { return refreshFamily(&state) }
       return .merge(refreshFamily(&state), refreshShells(&state), refreshJobs(&state))
     case .watchdog where state.isVisible
            && (state.hasBackgroundWork || state.isExternallyActive || !state.activeFamilySessionIDs.isEmpty || !state.shells.isEmpty):
@@ -391,6 +393,7 @@ extension SessionFeature {
     if !state.shells.isEmpty {
       state.restoredShellIDs = Set(state.shells.map(\.id))
     }
+    state.owedReads.owe(.shells)
     let server = state.server
     return .run { send in
       do throws(OpenCodeClientError) {
@@ -410,6 +413,7 @@ extension SessionFeature {
     guard let session = state.session else { return .none }
     // The new read postdates every update seen so far.
     if !state.jobChangesDuringRefresh.isEmpty { state.jobChangesDuringRefresh = [:] }
+    state.owedReads.owe(.jobs)
     let server = state.server
     return .run { send in
       do throws(OpenCodeClientError) {
@@ -476,6 +480,20 @@ nonisolated struct CoalescedRead: Equatable, Sendable {
     isInFlight = false
     isQueued = false
   }
+
+  static func == (lhs: Self, rhs: Self) -> Bool { true }
+}
+
+nonisolated struct OwedReads: Equatable, Sendable {
+  nonisolated enum Kind: Hashable, Sendable {
+    case transcript, family, shells, jobs
+  }
+
+  private(set) var kinds: Set<Kind> = []
+
+  mutating func owe(_ kind: Kind) { kinds.insert(kind) }
+  mutating func settle(_ kind: Kind) { kinds.remove(kind) }
+  func owes(_ kind: Kind) -> Bool { kinds.contains(kind) }
 
   static func == (lhs: Self, rhs: Self) -> Bool { true }
 }

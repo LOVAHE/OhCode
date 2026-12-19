@@ -38,7 +38,7 @@ struct DrawerProjectGroupTests {
       style: DrawerListStyle()
     )
     return DrawerListModel.build(
-      state: state, inputs: inputs, liftedID: nil, catchUpMounted: false, whatsNewMounted: false,
+      state: state, inputs: inputs, liftedID: nil, catchUpMounted: false,
       collapsedProjects: collapsed
     )
   }

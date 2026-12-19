@@ -4,7 +4,7 @@ import MediaAccessibility
 import UIKit
 
 /// What the person sees and hears when the app captures its own screen
-/// (Voice Screenshots, the agent's screen tools): a camera-style flash that
+/// (Developer Mode traces, problem reports): a camera-style flash that
 /// decays, and the shutter. Every self-capture goes through
 /// `ScreenCaptureFeedback.capture(in:_:)`, which captures first and flashes
 /// after, so the flash is never in the picture.
@@ -84,9 +84,8 @@ nonisolated struct ScreenFlashStyle: Equatable, Sendable {
 
 /// The live flash and shutter. The shutter is the app's own
 /// (`ShutterSystemSound`), a UI sound that follows the Ring/Silent switch and
-/// needs no audio session; during a call it plays on the call's own engine
-/// instead (`VoiceCallCueClient`), and while dictation or media holds the
-/// session it stays quiet.
+/// needs no audio session; while dictation or media holds the session it
+/// stays quiet.
 @MainActor
 final class LiveScreenCaptureFeedback {
   fileprivate static let shared = LiveScreenCaptureFeedback()
@@ -106,12 +105,10 @@ final class LiveScreenCaptureFeedback {
   }
 
   private func playShutterSound() {
-    @Dependency(\.voiceCallCues) var callCues
-    if callCues.shutter() { return }
     @Dependency(\.audioSessionOwner) var audioSession
     guard audioSession.withIdleState({ $0 }) else { return }
 #if targetEnvironment(simulator)
-    // Simulators play through the Mac's speakers (as `SoundEffectsPlayback.live()`).
+    // Simulators play through the Mac's speakers.
     guard ProcessInfo.processInfo.environment["OPENCODE_SIMULATOR_SOUNDS"] == "1" else { return }
 #endif
     sound.play()
@@ -122,21 +119,18 @@ final class LiveScreenCaptureFeedback {
     return scene
   }
 
-  /// When the capture didn't say: the one floating the call, else the one
-  /// last touched, else the only foreground one.
+  /// When the capture didn't say: the one last touched, else the only
+  /// foreground one.
   private static func flashScene() -> UIWindowScene? {
     let scenes = UIApplication.shared.connectedScenes
       .compactMap { $0 as? UIWindowScene }
       .filter { $0.activationState == .foregroundActive }
-    if let calling = scenes.first(where: { $0.windows.contains { !$0.isHidden && ($0 as? FloatingCallWindow)?.content.call != nil } }) {
-      return calling
-    }
     if let touched = ActiveScene.current, scenes.contains(where: { $0 === touched }) { return touched }
     return scenes.count == 1 ? scenes[0] : nil
   }
 }
 
-/// A window over everything (sheets, the floating call, the keyboard) that
+/// A window over everything (sheets, the keyboard) that
 /// shows the flash. It never takes touches, focus or the status bar, and its
 /// own alpha carries the flash, so from the first frame of the decay its
 /// model value is 0 and window-walking captures skip it.
@@ -191,16 +185,19 @@ private final class PassthroughFlashWindow: UIWindow {
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
 }
 
-/// The app's own shutter outside a call: `VoiceShutterSound`'s two clicks,
-/// louder, registered once as a UI system sound
+/// The app's own shutter: two soft clicks, the blades opening and closing,
+/// synthesized and registered once as a UI system sound
 /// (`AudioServicesCreateSystemSoundID`, `kAudioServicesPropertyIsUISound`).
 /// A registered sound follows the Ring/Silent switch on every device,
 /// unlike the system camera shutter, which some regions force on.
 @MainActor
 final class ShutterSystemSound {
-  /// Louder than the call's cue (0.05), which sits under speech; this plays
-  /// alone at the system volume.
+  /// Plays alone at the system volume.
   static let peak: Float = 0.4
+  static let sampleRate: Double = 24_000
+  static let length = 0.14
+  /// Each click's start (s) and relative strength.
+  static let clicks: [(at: Double, gain: Float)] = [(0.004, 1), (0.068, 0.7)]
 
   private var soundID: SystemSoundID?
 
@@ -210,10 +207,9 @@ final class ShutterSystemSound {
   }
 
   private func register() -> SystemSoundID? {
-    let samples = VoiceShutterSound.raw.map { $0 * (Self.peak / VoiceShutterSound.peak) }
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("opencode-shutter.wav")
     do {
-      try VoiceCallSoundBank.wavData(from: samples).write(to: url, options: .atomic)
+      try Self.wavData(from: Self.samples()).write(to: url, options: .atomic)
     } catch {
       AppLog.app.error("Couldn’t write the shutter sound: \((error as NSError).domain) \((error as NSError).code)")
       return nil
@@ -228,5 +224,60 @@ final class ShutterSystemSound {
     AudioServicesSetProperty(kAudioServicesPropertyIsUISound, UInt32(MemoryLayout<SystemSoundID>.size), &id, UInt32(MemoryLayout<UInt32>.size), &isUISound)
     soundID = id
     return id
+  }
+
+  nonisolated static func samples() -> [Float] {
+    let rate = sampleRate
+    var out = [Float](repeating: 0, count: Int(length * rate))
+    var seed: UInt32 = 0x5EED_1108
+    func noise() -> Float {
+      seed = seed &* 1_664_525 &+ 1_013_904_223
+      return Float(seed >> 8) / Float(1 << 23) - 1
+    }
+    for click in clicks {
+      let start = Int(click.at * rate)
+      var previousIn: Float = 0, previousOut: Float = 0
+      for n in 0..<min(Int(0.03 * rate), out.count - start) {
+        let t = Double(n) / rate
+        // A 0.4 ms rise so it doesn't pop, then a 4 ms decay.
+        let envelope = Float((1 - exp(-t / 0.0004)) * exp(-t / 0.004))
+        let x = noise()
+        // One-pole high-pass: the click's air, without a thump.
+        let high = x - previousIn + 0.92 * previousOut
+        previousIn = x
+        previousOut = high
+        let body = Float(sin(2 * .pi * 1_900 * t) * exp(-t / 0.006))
+        out[start + n] += click.gain * envelope * (0.7 * high + 0.5 * body)
+      }
+    }
+    let loudest = out.map(abs).max() ?? 1
+    return out.map { $0 / loudest * peak }
+  }
+
+  nonisolated static func wavData(from raw: [Float]) -> Data {
+    let dataSize = raw.count * 2
+    let rate = UInt32(sampleRate)
+    var data = Data(capacity: 44 + dataSize)
+    func appendASCII(_ s: String) { data.append(contentsOf: s.utf8) }
+    func appendU32(_ v: UInt32) { var le = v.littleEndian; withUnsafeBytes(of: &le) { data.append(contentsOf: $0) } }
+    func appendU16(_ v: UInt16) { var le = v.littleEndian; withUnsafeBytes(of: &le) { data.append(contentsOf: $0) } }
+    appendASCII("RIFF")
+    appendU32(UInt32(36 + dataSize))
+    appendASCII("WAVE")
+    appendASCII("fmt ")
+    appendU32(16)
+    appendU16(1) // PCM
+    appendU16(1) // mono
+    appendU32(rate)
+    appendU32(rate * 2)
+    appendU16(2)
+    appendU16(16)
+    appendASCII("data")
+    appendU32(UInt32(dataSize))
+    for s in raw {
+      var pcm = Int16(max(-1, min(1, s)) * Float(Int16.max)).littleEndian
+      withUnsafeBytes(of: &pcm) { data.append(contentsOf: $0) }
+    }
+    return data
   }
 }

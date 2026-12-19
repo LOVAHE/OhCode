@@ -223,9 +223,6 @@ extension CatchUpFeature {
       // Ended early (a tap or new work) means no `.success`.
       guard state.justFinished else { return .none }
       haptics.play(.success)
-      @Dependency(\.experimentalFeatures) var experimentalFeatures
-      @Dependency(\.soundEffects) var soundEffects
-      if experimentalFeatures(.soundEffects) { soundEffects.play(.catchUpDone) }
       return .none
 
     case .finishRested:

@@ -1067,21 +1067,6 @@ window and every path below is off there (`SceneWindows.isSupported`,
   New's Try It path: the new-session draft, keeping anything typed, gets
   `HomeFeature.notifyPluginSetUpPrompt` (`opencode plugin add opencode-mobile-notifications`,
   dropping the old private-repo entry) for the user to review and send.
-- **Voice** page (`VoiceSettingsView`, `VoiceSettingsFeature`): the dot scope plays a
-  simulated exchange while Voice is on, above the **Voice** switch. For GPT-Live and
-  Realtime, one **Voice Provider** row (`VoiceProviderPage.swift`) comes first: who runs
-  calls, where, and Ready, No key, Update OpenCode or Offline. It opens the provider page
-  (Choose Automatically, Other Providers, and Your OpenAI Account, the only place the
-  phone's OpenAI key appears)
-  ([voice.md](voice.md#voice-provider-server-voice-and-gemini-live-oc-440)). Then
-  **Model** (provider-grouped `VoiceEngine` menu); Grok has no provider row and keeps its
-  **xAI Key** row (`Verified` / `Saved` / `Missing` status and inline editor) under Model.
-  Then **Voice** (`CallVoicePicker` with disk-cached TTS previews per provider and voice);
-  and **Raise to Talk**, **Call Sounds** (voice.md, Sounds) and **Call History**
-  (`VoiceCallLogList`). The rows follow `VoiceRoute.resolve`: Grok always shows its xAI
-  phone-key row and no unrelated server error. Home’s Start Call and What’s New’s call
-  action use the same route availability. The full precedence table is in
-  [voice.md](voice.md#engines-and-settings).
 - **Server Details** page (OC-513, D-125 Overview Tiles;
   `ServerDetails.swift` reducer, `ServerDetailsView.swift`, `ServerDetailsTrays.swift`,
   `ServerBrand.swift`): the last row of Settings › Developer (p217), keyed by the server's
@@ -1255,15 +1240,6 @@ the contract is <https://blhp.app/docs/feedback.md>, which rejects unknown field
   wrote after verifying, decrypting only when it isn't there.
   Empty `NOTIFY_RELAY_URL` hides notifications. Older plugins do not understand v2 URLs;
   deploy the relay first, then update the plugin and app. See the relay's README for its protocol.
-- The app badge (`AppIconBadge.swift`) is Catch Up's count for the server in use.
-  Publish `appBadgeLedger` only once list and attention reads have settled on a live
-  connection, so outages hold the last count. Permission requests include `.badge`, and
-  the notification center's answer is remembered for the run (looked at again when a
-  scene comes back active, a prompt is answered, or the notification settings page
-  opens), so a badge update never waits on it. `AppIconBadge` writes the ledger and calls
-  `setBadgeCount` only when they change, so a session switch that keeps the count costs
-  no badge call; the scene going inactive or coming back active makes the next publish
-  write both, since the extension may have changed them meanwhile.
 - The ledger (session IDs, hashed server key `ShareConversation.serverKey(for:)`, and
   notification ref) goes to the App Group; the notification service extension adds a
   finished run's session while the app isn't live (not for another server, a muted

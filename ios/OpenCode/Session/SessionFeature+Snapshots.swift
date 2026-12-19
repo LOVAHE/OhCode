@@ -158,7 +158,6 @@ extension SessionFeature {
       state.currentModel = currentModel
       state.pendingModel = pendingModel
       state.queuedPicks.merge(queuedPicks) { current, _ in current }
-      state.syncVoiceModel()
       state.sessionSheet?.pendingModel = pendingModel
       state.contextUsage = context
       state.movedWorkKeys = movedWorkKeys

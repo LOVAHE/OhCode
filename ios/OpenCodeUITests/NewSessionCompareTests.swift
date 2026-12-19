@@ -4,13 +4,11 @@ import XCTest
 /// A new session for `scripts/lab-compare.sh` (OC-209), unchanged on both
 /// builds: before, the project is a capsule in the header and the Project
 /// sheet; after, recent projects sit above the composer and fold down to the
-/// chosen one while composing, the sheet browses the server's folders, and a
-/// call creates the session at once. Each touch is marked; where a build
+/// chosen one while composing, and the sheet browses the server's folders.
+/// Each touch is marked; where a build
 /// lacks the control, the same touch lands somewhere harmless.
 @MainActor
 final class NewSessionCompareTests: SessionLabUITestCase {
-  override var launchEnvironment: [String: String] { voiceDemo(super.launchEnvironment) }
-
   override func setUp() async throws {
     guard LabCompare.isRecording else { throw XCTSkip("Recorded by scripts/lab-compare.sh") }
     try await super.setUp()
@@ -104,29 +102,6 @@ final class NewSessionCompareTests: SessionLabUITestCase {
     try await Task.sleep(for: .seconds(1))
     try await send()
     try await Task.sleep(for: .seconds(4))
-    try await markSyncEnd()
-  }
-
-  /// Choose a recent project and start a call: after, the call's session is
-  /// created at once; before, it waits for the call's first request.
-  func testNewSessionCall() async throws {
-    try await openNewSession()
-    let project = app.buttons.matching(identifier: "draft-project-row").matching(NSPredicate(format: "label == 'field-notes'")).firstMatch
-    // After: the row, twice. Before: the header's capsule, then the sheet's row.
-    try await tapMarked(project.exists ? project : app.buttons["Project"])
-    try await Task.sleep(for: .seconds(1.8))
-    try await tapMarked(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'field-notes'")).firstMatch)
-    try await Task.sleep(for: .seconds(1.8))
-    tap(button("Open sessions"))
-    _ = drawerCallButton.waitForExistence(timeout: 5)
-    try await tapMarked(drawerCallButton)
-    closeSessionDrawer()
-    try await Task.sleep(for: .seconds(6))
-    // Before, End rests on the call bar; after, it's in the orb's panel.
-    let end = button("End voice call")
-    if !end.exists { tap(callOrb) }
-    try await tapMarked(end)
-    try await Task.sleep(for: .seconds(2.5))
     try await markSyncEnd()
   }
 

@@ -6,9 +6,9 @@ import SwiftUI
 /// `nonisolated enum` named for its feature, and read `.value`:
 ///
 ///     nonisolated enum DrawerTunables {
-///       static let recedeScale = Tunable<CGFloat>("drawer.depth.recedeScale", "List recede scale", default: 0.96, in: 0.85...1)
+///       static let cardOpenScale = Tunable<CGFloat>("drawer.card.openScale", "Card scale when open", default: 0.96, in: 0.85...1)
 ///     }
-///     let scale = DrawerTunables.recedeScale.value
+///     let scale = DrawerTunables.cardOpenScale.value
 ///
 /// While tuning is off, `value` is the default after one atomic load. On, it's
 /// the phone's override (from the panel, the Mac's tune page, or
@@ -110,14 +110,14 @@ nonisolated struct TuningContext: Hashable, Codable, Sendable {
   }
 #endif
 
-  static let session = TuningContext("session", groups: ["session", "motion", "composer", "modelPicker", "projectPicker", "call", "transcript", "numbers", "launch", "mark"])
+  static let session = TuningContext("session", groups: ["session", "motion", "composer", "modelPicker", "projectPicker", "transcript", "numbers", "launch", "mark"])
   static let drawer = TuningContext("drawer")
   static let catchUp = TuningContext("catchUp")
   static let settings = TuningContext("settings")
   static let transcriptPlayground = TuningContext("transcriptPlayground", label: "Transcript", groups: ["transcript", "session", "composer", "launch"])
   static let sessionListPlayground = TuningContext("sessionListPlayground", label: "Session List", groups: ["drawer", "catchUp", "launch"])
   static let catchUpPlayground = TuningContext("catchUpPlayground", label: "Catch Up", groups: ["catchUp", "drawer"])
-  static let composerPlayground = TuningContext("composerPlayground", label: "Composer", groups: ["launch", "composer", "modelPicker", "projectPicker", "drawer", "transcript", "call"])
+  static let composerPlayground = TuningContext("composerPlayground", label: "Composer", groups: ["launch", "composer", "modelPicker", "projectPicker", "drawer", "transcript"])
   static let motionPlayground = TuningContext("motionPlayground", label: "Motion", groups: ["motion"])
 }
 

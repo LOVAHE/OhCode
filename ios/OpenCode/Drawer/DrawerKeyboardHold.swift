@@ -317,7 +317,7 @@ final class DrawerKeyboardHold {
       return
     }
     lastFollow = (card, dim, color)
-    let offset = card.frame.minX
+    let offset = card.transform.tx
     if PrivateAPI.isDisabled, let keys {
       Self.slide(keys, by: 0)
       unveil(keys)
@@ -335,7 +335,7 @@ final class DrawerKeyboardHold {
       Self.slide(keys, by: 0)
       return unveil(keys)
     }
-    Self.slide(keys, by: offset)
+    Self.slide(keys, by: offset, scale: card.transform.a)
     veil(keys, card: card, dim: dim, color: color)
   }
 
@@ -545,18 +545,23 @@ final class DrawerKeyboardHold {
   }
 
   /// Slides the keys' window `x` points from where the system keeps it,
-  /// filling its screen. UIKit sets that window's frame on its own (coming
-  /// back from the background, for one), and a frame set under a slide
-  /// moves the window's center by the slide: once the slide ended, the keys
-  /// stayed that far aside, the keyboard still up with little or none of it
-  /// on screen and the composer floating above nothing. So each slide starts
-  /// from the window's own place.
-  private static func slide(_ keys: UIView, by x: CGFloat) {
-    if let screen = (keys as? UIWindow)?.screen, keys.bounds.width == screen.bounds.width,
-       keys.center.x != screen.bounds.midX {
-      keys.center.x = screen.bounds.midX
+  /// filling its screen, scaled about its center by `scale` as the card is.
+  /// UIKit sets that window's frame on its own (coming back from the
+  /// background, for one), and a frame set under a slide moves the window's
+  /// center by the slide (and, under a scale, sizes its bounds by it): once
+  /// the slide ended, the keys stayed that far aside, the keyboard still up
+  /// with little or none of it on screen and the composer floating above
+  /// nothing. So each slide starts from the window's own place and size.
+  private static func slide(_ keys: UIView, by x: CGFloat, scale: CGFloat = 1) {
+    if let screen = (keys as? UIWindow)?.screen {
+      let drawnScale = keys.transform.a
+      let resized = drawnScale != 1 && abs(keys.bounds.width * drawnScale - screen.bounds.width) < 0.5
+      if resized { keys.bounds.size = screen.bounds.size }
+      if keys.bounds.width == screen.bounds.width, keys.center.x != screen.bounds.midX {
+        keys.center.x = screen.bounds.midX
+      }
     }
-    let transform = x == 0 ? CGAffineTransform.identity : CGAffineTransform(translationX: x, y: 0)
+    let transform = x == 0 && scale == 1 ? CGAffineTransform.identity : DrawerCardScale.transform(offset: x, scale: scale)
     if keys.transform != transform { keys.transform = transform }
   }
 
@@ -683,9 +688,9 @@ enum DrawerKeyboardTrace {
     settling = true
     settleFrames = 0
     settleStep = 0
-    lastCardMinX = offset
+    lastCardOffset = offset
   }
-  private static var lastCardMinX: CGFloat = 0
+  private static var lastCardOffset: CGFloat = 0
 
   /// A drag on the drawer began with the card drawn at `offset`.
   static func dragBegan(at offset: CGFloat) {
@@ -695,7 +700,7 @@ enum DrawerKeyboardTrace {
     dragJump = 0
     dragStep = 0
     dragFrames = 0
-    lastCardMinX = offset
+    lastCardOffset = offset
   }
   private static var wasShut = true
   private static weak var openComposer: UIView?
@@ -838,22 +843,22 @@ enum DrawerKeyboardTrace {
   /// From the frame the card leaves shut: the transcript's last row against
   /// the composer, as drawn.
   private static func sampleOpening(card: UIView, content: UIView, window: UIWindow, isRestingOpen: Bool) {
-    let cardMinX = card.frame.minX
-    let shut = cardMinX <= 0.5
+    let cardOffset = card.transform.tx
+    let shut = cardOffset <= 0.5
     defer {
       wasShut = shut
-      lastCardMinX = cardMinX
+      lastCardOffset = cardOffset
     }
     if settling {
-      let step = abs(cardMinX - lastCardMinX)
+      let step = abs(cardOffset - lastCardOffset)
       settleStep = max(settleStep, step)
       if step > 0.01 { settleFrames += 1 }
       if settleFrames > 0, isRestingOpen || shut { settling = false }
     }
     if let start = dragStart {
-      if dragFrames == 0 { dragJump = abs(cardMinX - start) }
-      dragStep = max(dragStep, abs(cardMinX - lastCardMinX))
-      if abs(cardMinX - lastCardMinX) > 0.01 { dragFrames += 1 }
+      if dragFrames == 0 { dragJump = abs(cardOffset - start) }
+      dragStep = max(dragStep, abs(cardOffset - lastCardOffset))
+      if abs(cardOffset - lastCardOffset) > 0.01 { dragFrames += 1 }
       if isRestingOpen || (shut && dragFrames > 0) { dragStart = nil }
     }
     if shut {

@@ -94,7 +94,6 @@ struct ComposerPillRowsFitTests {
         hasQueued: true,
         activity: { BackgroundWorkCapsuleSpace(agents: 0, shells: 1).modifier(record("activity")) },
         activityProbe: { BackgroundWorkCapsuleSpace(agents: 0, shells: 1) },
-        call: { EmptyView() },
         queued: { queuedLabel().modifier(record("queued")) },
         queuedProbe: { queuedLabel().environment(\.isRollingNumberSizingOnly, true) },
         rowJump: { JumpToLatestPill(isShown: jump.shown, collapsesSlot: $0) {}.modifier(record("rowJump")) },
@@ -151,59 +150,6 @@ struct ComposerPillRowsFitTests {
     if let stacks {
       #expect((activity.maxY <= queued.minY) == stacks, "Stacked: \(stacks): \(label)")
     }
-  }
-}
-
-/// A call's status pill keeps the trailing side (Kit, Nov 26): its edge is
-/// the rows' (the composer glass's), beside background work when both fit
-/// and under it when they don't, and Jump to latest's closed slot leaves no
-/// gap after it.
-@MainActor
-@Suite(.serialized)
-struct ComposerCallPillRowTests {
-  @Test(arguments: [
-    (402, DynamicTypeSize.large, false),
-    (320, DynamicTypeSize.accessibility3, true),
-  ] as [(CGFloat, DynamicTypeSize, Bool)])
-  func theCallPillKeepsTheTrailingEdge(screen: CGFloat, size: DynamicTypeSize, stacks: Bool) async throws {
-    let frames = LockIsolated<[String: CGRect]>([:])
-    func record(_ key: String) -> some ViewModifier { GeometryRecord(key: key, frames: frames) }
-    let root = VStack(spacing: 0) {
-      Spacer(minLength: 0)
-      ComposerPillRows(
-        hasActivity: true,
-        hasCall: true,
-        hasQueued: false,
-        activity: { BackgroundWorkCapsuleSpace(agents: 1, shells: 2).modifier(record("activity")) },
-        activityProbe: { BackgroundWorkCapsuleSpace(agents: 1, shells: 2) },
-        call: { VoiceCallStatusCapsule(status: .failed) { _ in }.modifier(record("call")) },
-        queued: { EmptyView() },
-        queuedProbe: { EmptyView() },
-        rowJump: { JumpToLatestPill(isShown: false, collapsesSlot: $0) {} },
-        floatingJump: { JumpToLatestPill(isShown: false) {} }
-      )
-      .modifier(record("rows"))
-      .padding(.horizontal, ComposerTunables.horizontalMargin.value)
-    }
-    .environment(\.dynamicTypeSize, size)
-
-    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    let window = UIWindow(windowScene: scene)
-    window.frame = CGRect(x: 0, y: 0, width: screen, height: 500)
-    let host = UIHostingController(rootView: root)
-    window.rootViewController = host
-    window.makeKeyAndVisible()
-    defer { window.isHidden = true }
-    for _ in 0..<12 {
-      host.view.layoutIfNeeded()
-      try await Task.sleep(for: .milliseconds(60))
-    }
-    let shown = frames.value
-    let label = "\(screen) pt, \(size): \(shown)"
-    let rows = try #require(shown["rows"]), call = try #require(shown["call"]), activity = try #require(shown["activity"])
-    #expect(abs(call.maxX - rows.maxX) < 0.5, "The call pill ends where the rows do: \(label)")
-    #expect(abs(activity.minX - rows.minX) < 0.5, "Background work keeps the leading edge: \(label)")
-    #expect((activity.maxY <= call.minY) == stacks, "Stacked: \(stacks): \(label)")
   }
 }
 

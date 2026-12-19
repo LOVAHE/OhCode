@@ -176,7 +176,6 @@ final class PlaygroundFixtureEngine {
     panelTask?.cancel()
     panelTask = nil
     if hadAudio {
-      VoiceAudioLevels.shared.reset()
       DictationLevels.shared.set(0)
     }
   }

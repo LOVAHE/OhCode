@@ -563,8 +563,6 @@ extension SessionView {
   }
 
   func focusComposer() {
-    // Under the Living Orb's card the field is hidden: it waits for the orb.
-    guard !floatingCallCovers else { return }
     if !messageFieldFocused {
       withAnimation(composerFocusAnimation) {
         messageFieldFocused = true
@@ -596,8 +594,6 @@ extension SessionView {
       anchors: attachmentMenuAnchors,
       items: attachmentMenuItems
     )
-    // Paste shows in the menu while the pasteboard holds an image.
-    .task { await attachmentMenuPress.watchPasteboard() }
     .onChange(of: attachmentMenu) { _, phase in
       // Closed some other way (a request, dictation, typing): the sheet goes too.
       if phase == .closed {
@@ -658,19 +654,17 @@ extension SessionView {
     Set(store.pendingAttachments.map(\.id)).union(store.pendingFiles.map(\.id))
   }
 
-  /// Camera, Photos, Files (when the server takes uploads), Location (one at a time), and Paste (when
-  /// the pasteboard has an image).
+  /// Camera, Photos, Files (when the server takes uploads), and Location (one at a time).
   var attachmentMenuItems: [AttachmentMenuItem] {
     var items: [AttachmentMenuItem] = []
     if AttachmentMenuItem.cameraAvailable { items.append(.camera) }
     items.append(.photos)
     if store.supportsFileUploads { items.append(.files) }
     if !wantsLocationAttachment || keepingLocationRowWhileMenuCloses { items.append(.location) }
-    if attachmentMenuPress.pasteboardHasImages { items.append(.paste) }
     return items
   }
 
-  /// However the menu opened: its haptic and Paste row.
+  /// However the menu opened: its haptic.
   func attachmentMenuOpened() {
     attachmentMenuPress.menuOpened()
   }
@@ -740,8 +734,6 @@ extension SessionView {
         store.send(.locationTapped)
       }
       closeAttachmentMenu()
-    case .paste:
-      break
     }
   }
 }

@@ -19,6 +19,7 @@ nonisolated final class PerfMainMeter: @unchecked Sendable {
   private struct State {
     var second = 0
     var wakeups = 0
+    var wokeInForeground = false
     var busyNs: UInt64 = 0
     var iterationStart: UInt64 = 0
     var actions = 0
@@ -97,9 +98,11 @@ nonisolated final class PerfMainMeter: @unchecked Sendable {
   private func mainWoke() {
     let now = PerfClock.now()
     roll(now)
+    let foreground = !isBackground()
     state.withLock {
       $0.wakeups += 1
       $0.iterationStart = now
+      if foreground { $0.wokeInForeground = true }
     }
   }
 
@@ -187,9 +190,10 @@ nonisolated final class PerfMainMeter: @unchecked Sendable {
     } else {
       screen = state.withLock { $0.screen }
     }
-    let background = isBackground()
+    let backgroundNow = isBackground()
     let finished: PerfSecond? = state.withLock { state in
       guard force || state.second != second else { return nil }
+      let background = backgroundNow && !state.wokeInForeground
       let hasActivity = state.wakeups > 0 || state.actions > 0 || !state.sources.isEmpty || state.probeFrames > 0
       let result = hasActivity ? PerfSecond(
         atMs: Double(state.second) * 1_000,
@@ -205,6 +209,7 @@ nonisolated final class PerfMainMeter: @unchecked Sendable {
       ) : nil
       state.second = second
       state.wakeups = 0
+      state.wokeInForeground = false
       state.busyNs = 0
       state.actions = 0
       state.sources.removeAll(keepingCapacity: true)

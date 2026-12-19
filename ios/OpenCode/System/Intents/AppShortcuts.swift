@@ -64,27 +64,6 @@ nonisolated struct OpenCodeShortcuts: AppShortcutsProvider {
       systemImageName: "text.bubble"
     )
     AppShortcut(
-      intent: StartVoiceCallIntent(),
-      phrases: [
-        "Start a voice call in \(.applicationName)",
-        "Call \(.applicationName)",
-        "Talk to \(.applicationName)",
-        "Call \(.applicationName) about \(\.$session)",
-      ],
-      shortTitle: "Start Voice Call",
-      systemImageName: "waveform"
-    )
-#if !APP_STORE
-    AppShortcut(
-      intent: StartBackgroundVoiceCallIntent(),
-      phrases: [
-        "Start a background call in \(.applicationName)",
-      ],
-      shortTitle: "Background Call",
-      systemImageName: "button.programmable"
-    )
-#endif
-    AppShortcut(
       intent: NewSessionIntent(),
       phrases: [
         "New \(.applicationName) session",

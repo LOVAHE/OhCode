@@ -26,13 +26,6 @@ struct AppFeature {
     var resonancePreviousHome: HomeFeature.State?
     /// Monotonic counter incremented when a Home snapshot loads, so Resonance detects a new server even over an existing Home.
     var homeLoadCount = 0
-    /// Share Screen with Agents' socket (experimental).
-    var clientTools = ClientToolsFeature.State()
-    /// Its second socket, for a call's delegator session in another directory.
-    var delegatorClientTools = ClientToolsFeature.State(slot: .delegator)
-    /// Where that delegator session lives, once read.
-    var voiceDelegatorLocation: ClientToolsLocation?
-    var voiceOpenSession = VoiceOpenSessionFeature.State()
     var connection = Connection.idle
     var connectionGeneration = 0
     var connectionAttempt: ConnectionAttempt?
@@ -40,9 +33,6 @@ struct AppFeature {
     var diagnosis: ConnectionDiagnosis?
     var isDiagnosingConnection = false
     var home: HomeFeature.State?
-    /// A tapped notification's session, opened once its server's home loads.
-    var pendingNotification: NotificationDestination?
-    var notificationError: String?
     /// An intent, quick action, Spotlight tap or link, waiting for its
     /// server's home to load.
     var pendingSystemAction: SystemAction?
@@ -61,17 +51,6 @@ struct AppFeature {
     @Shared(.cachedHomeSnapshots) var cachedHomeSnapshots: [String: CachedHomeSnapshot]
     @Shared(.cachedTranscriptSnapshots) var cachedTranscriptSnapshots: CachedTranscriptSnapshots
     @Shared(.lastViewedSessionIDs) var lastViewedSessionIDs: [String: String]
-
-    /// A call that is connecting or connected keeps the screen on, but only
-    /// while the app is in the foreground.
-    var keepsScreenAwake: Bool {
-      isInForeground && home?.sessionDetail?.voice?.phase.isTerminal == false
-    }
-
-    /// A call is on while the app is in the background, where nobody sees it.
-    var callIsOutOfSight: Bool {
-      !isInForeground && home?.sessionDetail?.voice != nil
-    }
 
     var isColdLaunchContentReady: Bool {
       guard let home else { return true }
@@ -156,12 +135,12 @@ struct AppFeature {
     /// switch in the drawer, and that server's Home replaces it when ready.
     /// Not for the server in use (a reconnect, or an edit of it: a new
     /// address or port has a new persistence ID, but it's still this Home's
-    /// server), nor during a call or a recording, which belong to this Home
-    /// and end when it does.
+    /// server), nor during a recording, which belongs to this Home and ends
+    /// when it does.
     mutating func keepsHome(switchingTo server: OpenCodeServer) -> Bool {
       guard let home, home.server.persistenceID != server.persistenceID,
             editingSavedServer?.persistenceID != home.server.persistenceID,
-            home.voiceCallActivity == nil, home.dictationActivity == nil
+            home.dictationActivity == nil
       else { return false }
       self.home?.switchingTo = server
       return true
@@ -275,13 +254,13 @@ struct AppFeature {
     }
 
     /// Anything the app itself shows over Home: the servers and setup sheets, the
-    /// pairing scan and confirmation, and the share, notification and system
-    /// action alerts. Read by what must not appear beneath it (the drawer, a
+    /// pairing scan and confirmation, and the share and system action
+    /// alerts. Read by what must not appear beneath it (the drawer, a
     /// client tool's consent card).
     var presentsOverApp: Bool {
       isEditingServer || isScanningPairingCode
         || pendingPairing != nil || pairingError != nil
-        || shareError != nil || notificationError != nil || systemActionError != nil
+        || shareError != nil || systemActionError != nil
     }
 
     var errorMessage: String? {
@@ -329,8 +308,6 @@ struct AppFeature {
   enum Action: BindableAction, Equatable {
     case binding(BindingAction<State>)
     case task
-    case notificationOpened(NotificationDestination)
-    case notificationSessionLoaded(NotificationDestination, Result<OpenCodeSession, OpenCodeClientError>)
     /// Listens for intents and quick actions for as long as the app runs.
     case systemActionsTask
     /// From Siri, Shortcuts, the Action button, Control Center, a quick
@@ -366,10 +343,6 @@ struct AppFeature {
     case loadInstantDiagnosis
     case copyTextTapped(String)
     case resonance(ResonanceFeature.Action)
-    case clientTools(ClientToolsFeature.Action)
-    case voiceOpenSession(VoiceOpenSessionFeature.Action)
-    case delegatorClientTools(ClientToolsFeature.Action)
-    case voiceDelegatorLocated(ClientToolsLocation)
     case home(HomeFeature.Action)
     case homeResponse(attemptID: Int, Result<OpenCodeHomeSnapshot, OpenCodeClientError>)
     /// Server Flow: the switch's server didn't answer in time.
@@ -443,7 +416,7 @@ struct AppFeature {
     }
   }
 
-  nonisolated enum CancelID { case health, home, notification, systemActions, systemSession, switchTimeout, diagnosis }
+  nonisolated enum CancelID { case health, home, systemActions, systemSession, switchTimeout, diagnosis }
 
   @Dependency(\.openCodeClient) var openCodeClient
   @Dependency(\.serverLink) var serverLink
@@ -451,21 +424,14 @@ struct AppFeature {
   @Dependency(\.homeSnapshotDate) var homeSnapshotDate
   @Dependency(\.defaultAppStorage) var defaultAppStorage
   @Dependency(\.composerPersistence) var composerPersistence
+  @Dependency(\.storage) var storage
   @Dependency(\.shareInbox) var shareInbox
-  @Dependency(\.sessionNotifications) var sessionNotifications
-  @Dependency(\.appIconBadge) var appIconBadge
-  @Dependency(\.voiceLiveActivity) var voiceLiveActivity
-  @Dependency(\.voiceCallLog) var voiceCallLog
   @Dependency(\.dictationLiveActivity) var dictationLiveActivity
-  @Dependency(\.sessionLiveActivity) var sessionLiveActivity
-  @Dependency(\.screenAwake) var screenAwake
   @Dependency(\.systemIntegration) var systemIntegration
   @Dependency(\.pasteboard) var pasteboard
   @Dependency(\.haptics) var haptics
-  @Dependency(\.soundEffects) var soundEffects
   @Dependency(\.uuid) var uuid
   @Dependency(\.continuousClock) var clock
-  @Dependency(\.experimentalFeatures) var experimentalFeatures
 
   struct ChildBodyCaches {
     let home = HomeFeature.BodyCache(HomeFeature.ChildBodyCaches())
@@ -562,12 +528,10 @@ struct AppFeature {
   private func fullBody<Home: Reducer<State, Action>>(home: Home) -> some Reducer<State, Action> {
     serverBinding(BindingReducer())
 
-    watchingHomePresentation(
-      sharingScreenWithAgents(endingLiveActivitiesWithHome(Reduce { state, action in
-        if Self.dropsNilHomeAction(&state, action) { return .none }
-        return home._reduce(into: &state, action: action)
-      }).boxed())
-    )
+    endingLiveActivitiesWithHome(Reduce { state, action in
+      if Self.dropsNilHomeAction(&state, action) { return .none }
+      return home._reduce(into: &state, action: action)
+    }).boxed()
     Scope(state: \.resonance, action: \.resonance) { ResonanceFeature() }
     resonanceRequests
     // The pairing's drawer never opens under anything the app presents.
@@ -593,7 +557,7 @@ struct AppFeature {
   @inline(never)
   private func reduceAppCore(into state: inout State, action: Action) -> Effect<Action> {
     switch action {
-      case .binding, .resonance, .clientTools, .delegatorClientTools, .voiceDelegatorLocated, .voiceOpenSession:
+      case .binding, .resonance:
         return .none
 
       case let .copyTextTapped(text):
@@ -604,7 +568,6 @@ struct AppFeature {
 
       case .task:
         migrateSettingsIfNeeded(savedServers: state.knownServers)
-        if experimentalFeatures(.soundEffects) { soundEffects.prepare() }
         // Restored home owns revalidation; never replace its cached list with setup.
         guard state.connection == .idle, state.home == nil else { return .none }
         if let saved = state.savedServer {
@@ -613,28 +576,6 @@ struct AppFeature {
         }
         // With no last-used server, wait for a scan or an explicit selection.
         return .none
-
-      case let .notificationOpened(destination):
-        LaunchBloomController.completeColdLaunch()
-        guard destination.isValid else { return .none }
-        guard let server = state.knownServers
-          .first(where: { $0.persistenceID == destination.serverKey }) else {
-          state.notificationError = serverNoLongerSavedMessage
-          return .none
-        }
-        state.notificationError = nil
-        state.pendingNotification = destination
-        // A home for this server opens the session itself, even while it is
-        // still reconnecting after a cold launch: rebuilding it from the
-        // connection screen would flash "Connecting…" over the restored transcript.
-        if let home = state.home, home.server.persistenceID == destination.serverKey {
-          if home.sessions.contains(where: { $0.id == destination.sessionID }) {
-            state.pendingNotification = nil
-            return .send(.home(.sessionTapped(destination.sessionID)))
-          }
-          return loadNotificationSession(destination, server: home.server)
-        }
-        return selectServer(server, &state, preservingPending: true)
 
       case .systemActionsTask:
         let actions = systemIntegration.actions
@@ -658,8 +599,9 @@ struct AppFeature {
           return .none
         }
         state.systemActionError = nil
-        // As with notifications, a home for this server handles it even
-        // while still reconnecting after a cold launch.
+        // A home for this server handles it even while still reconnecting
+        // after a cold launch: rebuilding it from the connection screen would
+        // flash "Connecting…" over the restored transcript.
         if state.home?.server.persistenceID == server.persistenceID {
           return routeSystemAction(action, &state)
         }
@@ -676,11 +618,11 @@ struct AppFeature {
           if state.home?.sessions.contains(where: { $0.id == session.id }) == false {
             state.home?.sessions.insert(session, at: 0)
           }
-          return .send(.home(.systemActionOpened(.session(session.id), startsCall: action.startsCall, inBackground: action.startsInBackground, origin: action.origin)))
+          return .send(.home(.systemActionOpened(.session(session.id))))
         default:
           // A remembered session that's gone falls back to the newest one.
           if action.destination == .lastViewed {
-            return .send(.home(.systemActionOpened(.lastViewed, startsCall: action.startsCall, inBackground: action.startsInBackground, origin: action.origin)))
+            return .send(.home(.systemActionOpened(.lastViewed)))
           }
           state.systemActionError = sessionNoLongerAvailableMessage
           return .none
@@ -693,21 +635,6 @@ struct AppFeature {
               action.serverKey == SessionDirectory.serverKey(for: home.server.persistenceID)
         else { return .none }
         return routeSystemAction(action, &state)
-
-      case let .notificationSessionLoaded(destination, result):
-        guard state.pendingNotification == destination,
-              state.home?.server.persistenceID == destination.serverKey else { return .none }
-        state.pendingNotification = nil
-        switch result {
-        case let .success(session) where session.id == destination.sessionID:
-          if state.home?.sessions.contains(where: { $0.id == session.id }) == false {
-            state.home?.sessions.insert(session, at: 0)
-          }
-          return .send(.home(.sessionTapped(session.id)))
-        default:
-          state.notificationError = sessionNoLongerAvailableMessage
-          return .none
-        }
 
       case let .foregroundChanged(isInForeground):
         if state.isInForeground != isInForeground {
@@ -841,7 +768,7 @@ struct AppFeature {
         discardStagedFiles(of: state.pendingShares.filter { $0.handoff.serverID == server.persistenceID })
         state.pendingShares.removeAll { $0.handoff.serverID == server.persistenceID }
         shareInbox.removeTargets(server.persistenceID)
-        let forgetNotifications = forgetIdentity(server.persistenceID, &state)
+        let forgotten = forgetIdentity(server.persistenceID, &state)
         if state.savedServers.isEmpty {
           state.pairingError = nil
           state.pasteError = nil
@@ -849,13 +776,13 @@ struct AppFeature {
           state.resonance.retryArrival = nil
           state.resonance.manualAttempt = false
           if case .failed = state.connection {
-            return .merge(cancelConnection(&state), forgetNotifications)
+            return .merge(cancelConnection(&state), forgotten)
           }
         }
         if wasEditingServer || state.connectingServerID == server.id {
-          return .merge(cancelConnection(&state), forgetNotifications)
+          return .merge(cancelConnection(&state), forgotten)
         }
-        return forgetNotifications
+        return forgotten
 
       case let .home(.serverSwitchTapped(server)):
         return switchServer(to: server, &state)
@@ -1004,7 +931,7 @@ struct AppFeature {
         state.returnServer = nil
         if state.resonance.isShowing { state.homeLoadCount += 1 }
         // Anything the person asked for on the way in wins over the drawer.
-        let asked = !state.pendingShares.isEmpty || state.pendingSystemAction != nil || state.pendingNotification != nil
+        let asked = !state.pendingShares.isEmpty || state.pendingSystemAction != nil
         let shares = deliverPendingShares(&state)
         var system: Effect<Action> = .none
         if let action = state.pendingSystemAction, action.serverKey == SessionDirectory.serverKey(for: server.persistenceID) {
@@ -1012,9 +939,6 @@ struct AppFeature {
         }
         // The onboarding plays the handshake itself, when its Connected appears.
         let landing = landPairing(pairing, server: server, asked: asked, handshake: state.resonance.landing == .none)
-        if let destination = state.pendingNotification, destination.serverKey == server.persistenceID {
-          return .merge(forgotten, shares, system, landing, loadNotificationSession(destination, server: server))
-        }
         return .merge(forgotten, shares, system, landing)
 
       case let .homeResponse(attemptID, .failure(error)):
@@ -1044,20 +968,16 @@ struct AppFeature {
       }
   }
 
-  /// Forgets what the system, notifications, and the icon's badge keep for
-  /// a server identity that is no longer saved.
+  /// Forgets what the system and the composer keep for a server identity
+  /// that is no longer saved.
   private func forgetIdentity(_ persistenceID: String, _ state: inout State) -> Effect<Action> {
     composerPersistence.removeServer(persistenceID)
     if state.cachedTranscriptSnapshots.entries.contains(where: { $0.serverID == persistenceID }) {
       state.$cachedTranscriptSnapshots.withLock { $0.removeEntries(forServer: persistenceID) }
     }
+    storage.removeServer(persistenceID)
     systemIntegration.removeServer(SessionDirectory.serverKey(for: persistenceID))
-    let sessionNotifications = sessionNotifications
-    let appIconBadge = appIconBadge
-    return .run { _ in
-      await sessionNotifications.forget(persistenceID)
-      await appIconBadge.forget(persistenceID)
-    }
+    return .none
   }
 
   func selectServer(
@@ -1104,19 +1024,7 @@ struct AppFeature {
       }
       .cancellable(id: CancelID.systemSession, cancelInFlight: true)
     }
-    return .send(.home(.systemActionOpened(action.destination, startsCall: action.startsCall, inBackground: action.startsInBackground, origin: action.origin)))
-  }
-
-  private func loadNotificationSession(_ destination: NotificationDestination, server: OpenCodeServer) -> Effect<Action> {
-    .run { send in
-      do throws(OpenCodeClientError) {
-        let session = try await openCodeClient.getSession(server, destination.sessionID)
-        await send(.notificationSessionLoaded(destination, .success(session)))
-      } catch {
-        await send(.notificationSessionLoaded(destination, .failure(error)))
-      }
-    }
-    .cancellable(id: CancelID.notification, cancelInFlight: true)
+    return .send(.home(.systemActionOpened(action.destination)))
   }
 
   /// Races every address at once (`ServerLinkClient.probe`): the first that
@@ -1129,7 +1037,6 @@ struct AppFeature {
     pairing: PairingArrival? = nil
   ) -> Effect<Action> {
     if !preservingPending {
-      state.pendingNotification = nil
       state.pendingSystemAction = nil
     }
     state.connection = .connecting
@@ -1149,7 +1056,6 @@ struct AppFeature {
       }
     }
     return .merge(
-      .cancel(id: CancelID.notification),
       .cancel(id: CancelID.home),
       .cancel(id: CancelID.diagnosis),
       health.cancellable(id: CancelID.health, cancelInFlight: true)

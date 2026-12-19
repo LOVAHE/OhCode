@@ -153,7 +153,7 @@ drawer's **Archived** row after its last session ([drawer-and-settings.md](drawe
 
 - **The row.** Each time the drawer shows (not while the page is open) it reads the first
   page of the server's archived roots, `GET /api/session?parentID=null&archived=true&order=desc&limit=50`
-  (`archivedSessionPage`, `InboxSidebarFeature+Archived.swift`). While that lists any, an
+  (`archivedSessionPage`). While that lists any, an
   **Archived** row (`archivebox`, its count, a chevron) sits under Catch Up: “12”, or “50+”
   while there are more pages (V2 offers a cursor after any non-empty page, so a page shorter
   than the limit ends the list). VoiceOver reads “Archived, 12 sessions” (“More than 50
@@ -194,8 +194,7 @@ drawer's **Archived** row after its last session ([drawer-and-settings.md](drawe
 
 Android's drawer selection (opencode-android #55: hold a row, a bar with ✕, “N Selected”,
 Mark as Read, Archive, Delete and ⋮), adapted to iOS for clearing out old sessions; nothing
-changes with the experiment off. State and actions: `InboxSidebarFeature+Selection.swift`
-(`InboxSidebarSelection`, nil while not selecting); views: `InboxSidebarSelectionBar.swift`.
+changes with the experiment off. 
 
 - **Entering.** Holding a row stays the system's (the default drawer's hold opens its menu,
   the inbox's rows swipe), so the iOS way in is a **Select** button (`checkmark.circle`, a
@@ -257,7 +256,7 @@ reducer path, and the frame, of its haptic or notice:
 Beneath the switch, while it's on: **Volume** (0–100% of the rendered level; a change plays
 Reply Done as a sample) and **Send Sound**.
 
-Policy (`SoundEffectsClient.swift`, `SoundEffectsPlayback.swift`): reducers play only with the
+Policy: reducers play only with the
 experiment on and no call (`callOwnsAudio`, Home's live call); notices and request docks keep
 their own rules (front window, no backlog on launch or reconnect, nothing for the session on
 screen). A docked request plays Needs Input only when it arrived live, after the screen's first

@@ -40,8 +40,7 @@ nonisolated struct OpenCodePendingRequests: Equatable, Sendable {
 /// Who sent a user-role message when an agent did rather than the person
 /// at a keyboard: another session's agent (the internal plugin's cross-session
 /// prompts carry `metadata["anomaly.session"].originSessionID`) or the parent
-/// session's agent spawning a subagent. Voice delegations are told by their
-/// text (`VoiceHandoff.parse`).
+/// session's agent spawning a subagent.
 nonisolated struct OpenCodePendingInput: Equatable, Identifiable, Sendable {
   var id: String
   var text: String

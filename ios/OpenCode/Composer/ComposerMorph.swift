@@ -39,9 +39,6 @@ nonisolated enum ComposerMorphTunables {
   static let bottomRadius = Tunable<CGFloat>("composer.morph.bottomRadius", "Sheet bottom corners", default: 46, in: 8...64, step: 1)
   static let bottomInset = Tunable<CGFloat>("composer.morph.bottomInset", "Sheet bottom inset", default: 8, in: 0...30, step: 1)
   static let sideInset = Tunable<CGFloat>("composer.morph.sideInset", "Sheet side inset", default: 8, in: 0...30, step: 1)
-  /// How far above the composer a sheet stands without a software keyboard
-  /// to take the height of.
-  static let leastLift = Tunable<CGFloat>("composer.morph.leastLift", "Sheet height without a keyboard", default: 300, in: 120...600, step: 5)
   /// Drawn down this far, or thrown down this fast, it closes.
   static let dragCloses = Tunable<CGFloat>("composer.morph.dragCloses", "Drag closes past", default: 90, in: 20...300, step: 5)
   static let throwCloses = Tunable<CGFloat>("composer.morph.throwCloses", "Throw closes at (pt/s)", default: 700, in: 100...3_000, step: 50)
@@ -79,7 +76,7 @@ nonisolated enum ComposerMorphTunables {
     store.register(widthLead, contentBlur, exitBlur, backdropBlur, dimDark, dimLight, outgoingBlur, outgoingGrowth)
     PhotoFlightTunables.register(in: store)
     store.register(PlusMenuTunables.menuDrop, PlusMenuTunables.menuInset)
-    store.register(topRadius, bottomRadius, bottomInset, sideInset, leastLift, dragCloses, throwCloses)
+    store.register(topRadius, bottomRadius, bottomInset, sideInset, dragCloses, throwCloses)
   }
 
   /// The plus menu and photo sheet's tunables (`plusMenuSheetDescriptors`).
@@ -351,19 +348,16 @@ nonisolated struct ComposerMorphGeometry: Equatable {
   var topRadius: CGFloat
   var bottomRadius: CGFloat
 
-  /// A sheet over the keyboard's region: as wide as `column` (or the screen,
-  /// inset), from `top` to the screen's bottom, or to a keyboard's top when
-  /// one is up (`keyboardTop`), its height then kept and its top raised, never
-  /// above `ceiling`. `edgeToEdge` drops the side and bottom insets.
-  static func sheet(top: CGFloat, column: CGRect?, screen: CGRect, keyboardTop: CGFloat?, ceiling: CGFloat, edgeToEdge: Bool = false) -> CGRect {
+  /// A sheet standing on the screen's bottom: as wide as `column` (or the
+  /// screen, inset), from `top` down, never above `ceiling`. `edgeToEdge`
+  /// drops the side and bottom insets.
+  static func sheet(top: CGFloat, column: CGRect?, screen: CGRect, ceiling: CGFloat, edgeToEdge: Bool = false) -> CGRect {
     let side = edgeToEdge ? 0 : ComposerMorphTunables.sideInset.value
     let inset = edgeToEdge ? 0 : ComposerMorphTunables.bottomInset.value
     let x = column?.minX ?? screen.minX + side
     let width = column?.width ?? screen.width - side * 2
-    let floor = screen.maxY - inset
-    let height = max(floor - top, 120)
-    let bottom = keyboardTop.map { min($0 - inset, floor) } ?? floor
-    let rested = max(bottom - height, ceiling)
+    let bottom = screen.maxY - inset
+    let rested = max(min(top, bottom - 120), ceiling)
     return CGRect(x: x, y: rested, width: width, height: max(bottom - rested, 120))
   }
 
@@ -535,17 +529,8 @@ struct ComposerMorphSurface<Content: View>: View {
   let sourceRadius: CGFloat
   /// Its bottom corners at rest, `composer.morph.bottomRadius` by default.
   var bottomRadius: CGFloat? = nil
-  /// A search field in the content has the keyboard: while open, the sheet
-  /// rises above it on the keyboard's spring.
-  var contentHasKeyboard = false
-  /// The keyboard stays as it folds (the photo sheet's, which never took
-  /// it): its rest stays on the keyboard. Measured from the floor instead,
-  /// its bottom dropped behind the keys in the fold's first frame and its
-  /// rest rode the keyboard's slower curve down, so it hadn't landed when
-  /// the menu took its glass back.
-  var keyboardStaysAsItFolds = false
-  /// Where it rests, from the screen and the keyboard's top (named space).
-  let target: (_ screen: CGRect, _ keyboardTop: CGFloat?) -> CGRect
+  /// Where it rests, from the screen (named space).
+  let target: (_ screen: CGRect) -> CGRect
   /// Changes whenever the content's own inputs do; otherwise the content
   /// isn't rebuilt as the morph moves (a long list would be, every frame).
   let contentKey: AnyHashable
@@ -597,7 +582,6 @@ struct ComposerMorphSurface<Content: View>: View {
     let bottomProgress: CGFloat = morph.bottomOpen ? 1 : 0
     let sheetActive = morph.isOpening || morph.foldPending
     let usesDownwardDismiss = shown && dismissesDown && !sheetActive
-    let keyboardUp = contentHasKeyboard && (morph.isOpen || (keyboardStaysAsItFolds && shown))
     // Until its fold starts it is still open, so it keeps growing from
     // where it opened, whatever a keyboard does to its source meanwhile.
     let source = ComposerMorphGeometry.resolvedSource(
@@ -606,9 +590,7 @@ struct ComposerMorphSurface<Content: View>: View {
     let outgoingShown = sheetActive || outgoingReturns
     GeometryReader { proxy in
       let named = proxy.frame(in: .named(AttachmentMenuAnchors.space))
-      let global = proxy.frame(in: .global)
-      let keyboardTop = keyboardUp ? DockedKeyboard.frameInScreen.map { $0.minY - global.minY + named.minY } : nil
-      let rest = target(named, keyboardTop)
+      let rest = target(named)
       let targetInSpace = rest.offsetBy(dx: -named.minX, dy: -named.minY)
       let geometry = ComposerMorphGeometry(
         source: usesDownwardDismiss
@@ -646,8 +628,6 @@ struct ComposerMorphSurface<Content: View>: View {
           continuousGlass: continuousGlass,
           dismissesDown: usesDownwardDismiss
         )
-        // The keyboard carries the sheet up and down on its own curve.
-        .animation(DockedKeyboard.ride(reduceMotion: reduceMotion), value: keyboardUp)
         if let foot, shown {
           foot
             .modifier(MorphReveal(
@@ -660,7 +640,6 @@ struct ComposerMorphSurface<Content: View>: View {
               geometry: geometry, stretchesUpward: stretchesUpward, translatesDownward: translatesDownward, reduceMotion: reduceMotion,
               scalesToSource: usesDownwardDismiss
             ))
-            .animation(DockedKeyboard.ride(reduceMotion: reduceMotion), value: keyboardUp)
             .allowsHitTesting(morph.isOpen)
             .accessibilityHidden(!morph.isOpen)
         }
@@ -726,7 +705,7 @@ struct ComposerMorphBackdrop: View, Animatable {
 private struct MorphBody<Content: View>: View, Animatable {
   var progress: CGFloat
   var drag: CGFloat
-  /// The rest's top, animated: a keyboard rising under it carries it up.
+  /// The rest's top, animated between detents.
   var restY: CGFloat
   /// The bottom edge's own progress (`ComposerMorph.bottomOpen`).
   var bottomProgress: CGFloat

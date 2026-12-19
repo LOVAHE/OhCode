@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 
 /// Settings over a live session, against `scripts/session-lab.py`: opening
-/// and closing it leaves the session's lifecycle alone (no call restart, no
-/// refresh), VoiceOver's escape goes back one level at a time, a refused
+/// and closing it leaves the session's lifecycle alone (no refresh),
+/// VoiceOver's escape goes back one level at a time, a refused
 /// password offers Edit Server…, and a switch from the server page plays out
 /// on the connection card.
 @MainActor
@@ -15,8 +15,6 @@ final class SettingsLifecycleTests: SessionLabUITestCase {
   override var launchEnvironment: [String: String] {
     var environment = super.launchEnvironment
     environment["OPENCODE_LAB_MARKS_URL"] = serverURL + "/lab/mark"
-    environment["OPENCODE_LAB_VOICE_DEMO"] = "1"
-    environment["OPENCODE_LAB_VOICE_MUTE_OUTPUT"] = "1"
     return environment
   }
 
@@ -61,36 +59,16 @@ final class SettingsLifecycleTests: SessionLabUITestCase {
       XCTAssertTrue(app.navigationBars["Sessions"].waitForExistence(timeout: 5))
       XCTAssertTrue(app.switches["settings-return-key-sends"].waitForExistence(timeout: 3))
       XCTAssertFalse(app.switches["settings-new-messages-divider"].exists, "The divider is always on")
+      XCTAssertTrue(app.descendants(matching: .any)["settings-in-app-notices"].waitForExistence(timeout: 3))
       capture("settings-sessions-\(appearance)")
       tap(app.navigationBars["Sessions"].buttons.firstMatch)
-
-      tap(button("Notifications"))
-      XCTAssertTrue(app.navigationBars["Notifications"].waitForExistence(timeout: 5))
-      XCTAssertTrue(app.descendants(matching: .any)["experimental-in-app-notices"].waitForExistence(timeout: 3))
-      tap(app.navigationBars["Notifications"].buttons.firstMatch)
-
-      tap(app.buttons["settings-voice"])
-      XCTAssertTrue(app.navigationBars["Voice"].waitForExistence(timeout: 5))
-      let historyRow = app.buttons["diagnostics-history"]
-      for _ in 0..<3 where !historyRow.isHittable { app.swipeUp() }
-      tap(historyRow)
-      let history = app.navigationBars["History"]
-      XCTAssertTrue(history.waitForExistence(timeout: 5))
-      tap(app.buttons["diagnostics-history-options"])
-      XCTAssertTrue(app.buttons["Open on the Web"].waitForExistence(timeout: 3))
-      XCTAssertTrue(app.buttons["Share Link"].exists)
-      capture("settings-history-\(appearance)")
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap()
-      tap(history.buttons.firstMatch)
-      tap(app.navigationBars["Voice"].buttons.firstMatch)
+      XCTAssertFalse(button("Notifications").exists, "In-App Notices moved to Sessions")
 
       XCTAssertFalse(app.buttons["settings-advanced"].exists, "Advanced split into Experimental and Developer")
       tap(app.buttons["settings-experimental"])
       XCTAssertTrue(app.navigationBars["Experimental"].waitForExistence(timeout: 5))
       XCTAssertTrue(app.switches["experimental-all"].exists, "All Experiments leads")
       XCTAssertFalse(app.switches["experimental-living-orb"].exists, "Living Orb is always on")
-      XCTAssertFalse(app.buttons["experimental-call-style"].exists, "Call Style and Call Tray are gone")
-      XCTAssertFalse(app.switches["experimental-call-tray"].exists)
       XCTAssertFalse(app.switches["experimental-one-picker"].exists, "One Picker is the model picker")
       XCTAssertFalse(app.buttons["experimental-model-picker"].exists, "Sheet and Grow from Composer are gone")
       XCTAssertFalse(app.switches["experimental-composer-autocomplete"].exists, "Autocomplete is always on")
@@ -99,10 +77,7 @@ final class SettingsLifecycleTests: SessionLabUITestCase {
       XCTAssertFalse(app.switches["experimental-transcript-drag"].exists, "Drag from Transcript graduated")
       XCTAssertFalse(app.switches["experimental-new-messages-divider"].exists, "The divider is always on")
       XCTAssertFalse(app.switches["experimental-image-link-previews"].exists, "Image Link Previews are always on")
-      XCTAssertFalse(app.switches["experimental-open-links-from-calls"].exists, "Open Links from Calls is always on")
-      XCTAssertFalse(app.switches["experimental-audio-in-calls"].exists, "Audio in Calls is always on")
       XCTAssertFalse(app.switches["experimental-server-details"].exists, "Server Details is in Developer")
-      XCTAssertFalse(app.switches["experimental-server-voice"].exists, "Calls through a server ship for everyone")
       capture("settings-experimental-\(appearance)")
       XCTAssertFalse(app.switches["experimental-edit-messages"].exists, "Edit Messages graduated")
       XCTAssertFalse(app.buttons["experimental-more"].exists, "Every group is open")
@@ -152,23 +127,6 @@ final class SettingsLifecycleTests: SessionLabUITestCase {
   func testSettingsPreservesDeveloperModeAccessGates() async throws {
     try await startLab(["-voice-call-uploads", "<false/>", "-tuning-as-release", "YES", "-tuning-enabled", "NO"])
     try await openSettings()
-
-    tap(app.buttons["settings-voice"])
-    XCTAssertTrue(app.navigationBars["Voice"].waitForExistence(timeout: 5))
-    let historyRow = app.buttons["diagnostics-history"]
-    for _ in 0..<3 where !historyRow.isHittable { app.swipeUp() }
-    tap(historyRow)
-    XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 3))
-    // Earlier call tests can leave local history: its delete action is still
-    // available without granting access to uploaded history.
-    if app.buttons["diagnostics-history-options"].exists {
-      tap(app.buttons["diagnostics-history-options"])
-      XCTAssertFalse(app.buttons["Open on the Web"].exists, "No uploaded history link without consent")
-      XCTAssertFalse(app.buttons["Share Link"].exists)
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap()
-    }
-    tap(app.navigationBars["History"].buttons.firstMatch)
-    tap(app.navigationBars["Voice"].buttons.firstMatch)
 
     let developerRow = app.buttons["settings-developer"]
     for _ in 0..<3 where !developerRow.isHittable { app.swipeUp() }
@@ -231,64 +189,6 @@ final class SettingsLifecycleTests: SessionLabUITestCase {
       try await Task.sleep(for: .milliseconds(50))
     }
     XCTFail("The card never read \(prefix); it reads “\(cardStatus)”", file: file, line: line)
-  }
-
-  /// Settings pushed and popped (Back, then the swipe) over a live call: the
-  /// call keeps running and is never started again.
-  func testALiveCallSurvivesSettings() async throws {
-    try await startLab(interfaceStyleArguments("dark"))
-    startCallFromDrawer()
-    XCTAssertTrue(callOrb.waitForExistence(timeout: 5))
-    try await Task.sleep(for: .seconds(3))
-    let starts = try await marks("voice_call_start")
-    XCTAssertEqual(starts, 1)
-
-    try await openSettings()
-    capture("settings-over-call")
-    tap(settingsBackButton)
-    try await waitUntil { !self.settingsBar.exists }
-    tap(button("Settings"))
-    XCTAssertTrue(settingsBar.waitForExistence(timeout: 5))
-    try await Task.sleep(for: .milliseconds(700))
-    edgeSwipeBack()
-    try await waitUntil { !self.settingsBar.exists }
-    try await Task.sleep(for: .seconds(2))
-
-    let after = try await marks("voice_call_start")
-    XCTAssertEqual(after, starts, "Closing Settings must not start the call again")
-    // Back on the session (the open drawer keeps it out of accessibility).
-    tap(drawerRow("ses_approval_root"))
-    XCTAssertTrue(callOrb.waitForExistence(timeout: 5), "The call is still live")
-    endVoiceCall()
-  }
-
-  /// A failed call's fix opens Settings › Voice › Voice Provider; Back
-  /// through Settings returns to the failure, not a second attempt.
-  func testFailureFixThenBackDoesNotRetryTheCall() async throws {
-    try await startLab(interfaceStyleArguments("dark"), environment: ["OPENCODE_LAB_VOICE_FAIL": "The lab refused the call"])
-    startCallFromDrawer()
-    let fix = app.buttons["voice-failure-fix"]
-    XCTAssertTrue(fix.waitForExistence(timeout: 8))
-    XCTAssertEqual(fix.label, "Choose Provider")
-    let starts = try await marks("voice_call_start")
-    XCTAssertEqual(starts, 1)
-    tap(fix)
-    let providerBar = app.navigationBars["Voice Provider"]
-    XCTAssertTrue(providerBar.waitForExistence(timeout: 5), "Choose Provider opens Settings › Voice › Voice Provider")
-    try await Task.sleep(for: .milliseconds(700))
-    tap(providerBar.buttons.firstMatch)
-    let voiceBar = app.navigationBars["Voice"]
-    XCTAssertTrue(voiceBar.waitForExistence(timeout: 5))
-    try await Task.sleep(for: .milliseconds(400))
-    tap(voiceBar.buttons.firstMatch)
-    XCTAssertTrue(settingsBar.waitForExistence(timeout: 5))
-    try await Task.sleep(for: .milliseconds(400))
-    tap(settingsBackButton)
-    try await waitUntil { !self.settingsBar.exists }
-    try await Task.sleep(for: .seconds(2))
-    let after = try await marks("voice_call_start")
-    XCTAssertEqual(after, starts, "Back from Settings must not try the call again")
-    XCTAssertTrue(fix.exists, "The failure stays until it's closed")
   }
 
   /// The session behind the drawer isn't refreshed by Settings opening and

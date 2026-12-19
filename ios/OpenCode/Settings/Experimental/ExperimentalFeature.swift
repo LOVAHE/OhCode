@@ -6,17 +6,7 @@
 /// Separate from Developer Mode, which uploads diagnostics.
 nonisolated enum ExperimentalFeature: String, CaseIterable, Identifiable, Sendable {
   // Composer
-  case agentSelection = "agent-selection"
   case hideModels = "hide-models"
-  // Calls
-  case backgroundCallIntent = "background-call-intent"
-  case voiceSessionDelegator = "voice-session-delegator"
-  case shareScreenWithAgents = "share-screen-with-agents"
-  case voiceCallMemory = "voice-call-memory"
-  // Drawer
-  case inboxSidebar = "inbox-sidebar"
-  case sessionLiveActivity = "session-live-activity"
-  case soundEffects = "sound-effects"
   // Transcript
   case inAppBrowser = "in-app-browser"
   case nativeMermaid = "native-mermaid"
@@ -24,22 +14,7 @@ nonisolated enum ExperimentalFeature: String, CaseIterable, Identifiable, Sendab
 
   private var row: Row {
     switch self {
-    // Adds a chip to every composer: only for those who ask for it.
-    case .agentSelection:
-      Row("Agent Selection", .composer, "person.crop.circle", "Choose Build, Plan, or your own", joinsAll: false)
     case .hideModels: Row("Hide Unused Models", .composer, "eye.slash")
-    // Starts the microphone with the app in the background.
-    case .backgroundCallIntent:
-      Row("Background Action Button Call", .calls, "button.programmable", "Calls start without opening the app", joinsAll: false)
-    case .voiceSessionDelegator: Row("OpenCode Session Delegator", .calls, "bubble.left.and.bubble.right")
-    // Sends a picture of the app to the agent.
-    case .shareScreenWithAgents:
-      Row("Share Screen with Agents", .calls, "rectangle.on.rectangle", "Agents may ask to see it", joinsAll: false)
-    // Calls start from earlier calls and can search them.
-    case .voiceCallMemory: Row("Call Memory", .calls, "brain.head.profile", "Calls remember earlier calls")
-    case .inboxSidebar: Row("Inbox Sidebar", .drawer, "tray")
-    case .sessionLiveActivity: Row("Session Live Activity", .drawer, "platter.filled.top.iphone", "Follow runs on the Lock Screen")
-    case .soundEffects: Row("Sound Effects", .drawer, "speaker.wave.2.fill", "Soft sounds for replies and requests")
     case .inAppBrowser: Row("In-App Browser", .transcript, "safari")
     case .nativeMermaid:
       Row("Native Mermaid", .transcript, "point.3.connected.trianglepath.dotted", "Stream diagrams with Rune’s engine")
@@ -57,8 +32,8 @@ nonisolated enum ExperimentalFeature: String, CaseIterable, Identifiable, Sendab
   /// A few words under the title, only when they add something to it.
   var summary: String? { row.summary }
   /// All Experiments switches it. False for experiments that ask for a
-  /// permission or share data, or add a control to every composer, which
-  /// stay a choice of their own, and for switches outside the pane.
+  /// permission or share data, which stay a choice of their own, and for
+  /// switches outside the pane.
   var joinsAll: Bool { row.joinsAll && group != nil }
 
   /// Whether this experiment is on in a view (`@Shared(.experimental(self))`

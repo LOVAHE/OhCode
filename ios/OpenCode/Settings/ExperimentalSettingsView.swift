@@ -2,31 +2,11 @@ import Sharing
 import SwiftUI
 
 /// Settings › Experimental: the experimental switches in open groups.
-/// Opened for one experiment (What’s New), it scrolls to that row and
-/// briefly highlights it.
 struct ExperimentalSettingsView: View {
   var send: (HomeFeature.SettingsAction) -> Void = { _ in }
-  var focus: ExperimentalFeature? = nil
-  @State private var highlighted: ExperimentalFeature?
-  @Shared(.experimental(.soundEffects)) private var soundEffects
   @Shared(.allExperiments) private var all
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    ScrollViewReader { proxy in
-      list.task {
-        guard let focus else { return }
-        // A frame for the list to lay out its rows first.
-        await Task.yield()
-        proxy.scrollTo(focus, anchor: .center)
-        highlighted = focus
-        try? await Task.sleep(for: .seconds(1.2)) // motion-allow: sleep-visual-timer -- the pointed-out row's tint holds before it fades
-        withAnimation(Motion.dim.animation(.exit, reduceMotion: reduceMotion)) { highlighted = nil }
-      }
-    }
-  }
-
-  private var list: some View {
     List {
       Section {
         Toggle(isOn: Binding(get: { all }, set: { send(.allExperimentsChanged($0)) })) {
@@ -34,16 +14,9 @@ struct ExperimentalSettingsView: View {
         }
         .accessibilityIdentifier("experimental-all")
       } footer: {
-        Text("Turns on new experiments as they arrive, but not ones that see your screen or listen in the background.")
+        Text("Turns on new experiments as they arrive.")
       }
       section(.composer)
-      section(.calls)
-      Section {
-        toggles(.drawer)
-        if ExperimentalFeature.soundEffects.isActive(soundEffects) { SoundEffectsSettingsRows(send: send) }
-      } header: {
-        header(.drawer)
-      }
       section(.transcript)
     }
     .listSectionSpacing(.compact)
@@ -70,7 +43,6 @@ struct ExperimentalSettingsView: View {
   private func toggles(_ group: ExperimentalGroup) -> some View {
     ForEach(group.features) { feature in
       ExperimentalFeatureToggle(feature: feature, send: send)
-        .focusable(feature, highlighted: highlighted)
     }
   }
 }
@@ -132,21 +104,11 @@ private struct ExperimentalRowLabel: View {
   }
 }
 
-private extension View {
-  /// A row What’s New can scroll to, tinted while it’s pointed out.
-  func focusable(_ feature: ExperimentalFeature, highlighted: ExperimentalFeature?) -> some View {
-    id(feature)
-      .listRowBackground(highlighted == feature ? Color.accentColor.opacity(0.18) : nil)
-  }
-}
-
 extension ExperimentalGroup {
   var color: Color {
     switch self {
     case .composer: .blue
-    case .calls: .green
     case .transcript: .orange
-    case .drawer: .purple
     }
   }
 }

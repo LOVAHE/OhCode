@@ -18,7 +18,7 @@
 //   bun scripts/tune.ts playground transcript|session-list|composer|off   open or close a playground on the phone
 //   bun scripts/tune.ts preset <set> <n> | <pg-preset>   apply tunable preset n (1 is first) or playground preset
 //   bun scripts/tune.ts state <state> [value]         jump to a composer/voice/dictation/panel state or drawer/env toggle
-//   bun scripts/tune.ts replay <action> [--preset p]  trigger a playground replay (stream, title, promote, tools, send, disclosures, jump, new, permission, question, call, floatingCall, floatIdle, floatListening, floatAgent, floatBoth, floatTool, floatRequest, floatLive, floatExpand, dictation, picker, level)
+//   bun scripts/tune.ts replay <action> [--preset p]  trigger a playground replay (stream, title, promote, tools, send, disclosures, jump, new, permission, question, dictation, picker, level)
 //   bun scripts/tune.ts speed <0.25|0.5|1|2>          set playground event playback speed
 //   bun scripts/tune.ts slowmo <1|0.5|0.25|0.1>       set real animation slow-motion time scale
 //   bun scripts/tune.ts controls mac|phone            hide phone controls for clean screen recordings (mac) or restore (phone)
@@ -296,7 +296,7 @@ switch (command) {
     break
   }
   case 'replay': {
-    const action = positional[0] ?? fail('Usage: tune.ts replay <stream|title|promote|tools|send|disclosures|jump|new|permission|question|call|floatingCall|floatIdle|floatAgent|floatBoth|floatTool|floatRequest|floatExpand|dictation|picker|level> [--preset <p>]')
+    const action = positional[0] ?? fail('Usage: tune.ts replay <stream|title|promote|tools|send|disclosures|jump|new|permission|question|dictation|picker|level> [--preset <p>]')
     const preset = flag('preset')
     await api('/api/playground', { action: 'replay', value: action, key: preset })
     console.log(`Replaying ${action}${preset ? ` (from preset ${preset})` : ''}`)

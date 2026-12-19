@@ -1440,55 +1440,6 @@ final class LabCompareTests: SessionLabUITestCase {
     try await pulseSyncEnd()
   }
 
-  /// OC-436: What’s New and Catch Up in the session drawer collapsing smoothly
-  /// after What’s New has been seen and when unread sessions are cleared.
-  func testDrawerWhatsNewExit() async throws {
-    continueAfterFailure = false
-    app.terminate()
-    try await reset(mode: "intro")
-    _ = try await fixture(path: "/lab/other-session", body: ["action": "unread", "count": 1])
-    var env = launchEnvironment
-    env["OPENCODE_LAB_WHATS_NEW"] = "unseen"
-    launch(
-      arguments: interfaceStyleArguments(LabCompare.appearance ?? "dark"),
-      environment: env
-    )
-    XCTAssertTrue(button("Open sessions").waitForExistence(timeout: 20))
-    try await openDrawer()
-    let catchUp = app.buttons["drawer-catch-up"]
-    let whatsNew = app.buttons["drawer-whats-new"]
-    XCTAssertTrue(catchUp.waitForExistence(timeout: 5))
-    XCTAssertTrue(whatsNew.waitForExistence(timeout: 5))
-    try await waitUntilStill([catchUp, whatsNew])
-    try await Task.sleep(for: .milliseconds(500))
-
-    let scale = max(0.1, LabCompare.configuredTimeScale)
-    let settle = max(1.1, 0.85 / scale)
-    try await setLabTimeScale(scale)
-    try await Task.sleep(for: .milliseconds(250))
-
-    // Push What’s New over the drawer, then close it so the row collapses on return.
-    tap(whatsNew)
-    let bar = app.navigationBars["What’s New"]
-    XCTAssertTrue(bar.waitForExistence(timeout: 5))
-    let back = bar.buttons["BackButton"]
-    XCTAssertTrue(back.waitForExistence(timeout: 5))
-    let backFrame = back.frame
-    let backPoint = app.coordinate(withNormalizedOffset: .zero)
-      .withOffset(CGVector(dx: backFrame.midX, dy: backFrame.midY))
-    try await Task.sleep(for: .milliseconds(800))
-
-    try await pulseSyncNow()
-    backPoint.tap()
-    try await Task.sleep(for: .seconds(settle))
-
-    // Clear the remaining unread session so Catch Up collapses too.
-    try await pulseSyncNow()
-    _ = try await fixture(path: "/lab/other-session", body: ["action": "unread", "count": 0])
-    try await Task.sleep(for: .seconds(settle))
-    try await pulseSyncEnd()
-  }
-
   /// Holds the sync marker for ~170 ms (within lab-compare's 200 ms cover
   /// window), then waits past lab-sync-marker's 100 ms removal timer while the
   /// main queue is idle so a subsequent XCTest tap never blocks layer removal.

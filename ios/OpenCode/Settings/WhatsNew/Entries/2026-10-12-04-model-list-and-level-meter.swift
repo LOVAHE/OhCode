@@ -1,3 +1,0 @@
-nonisolated extension WhatsNewShipped {
-  static let modelListAndLevelMeter: WhatsNewEntry = .feature(id: "model-list-and-level-meter", day: "2026-10-12", title: "New Model Picker", symbol: "cpu", tint: .purple, summary: "Choose a model and its thinking level from the list that grows out of the message box, with your favorites on top.", details: ["Tap a model’s level on its row when it offers levels.", "Swipe a model to add it to Favorites.", "A quiet line in the session marks where you switched model or level.",], example: "Tap the model in the message box and choose a thinking level", tryIt: .modelList)
-}

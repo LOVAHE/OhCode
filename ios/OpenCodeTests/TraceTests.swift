@@ -117,7 +117,7 @@ struct ProblemReportBundleTests {
     let context = ProblemReportContext(
       sessionID: "ses_abc", serverID: "srv_persistence_1",
       screen: "Session", project: "opencode-ios",
-      connection: "Connected", call: "Reconnecting… · 1 request working"
+      connection: "Connected"
     )
     let events = [
       event("request_end", at: 1, kind: .requestEnd),
@@ -137,24 +137,12 @@ struct ProblemReportBundleTests {
       "Problem report", "> Stuck after reconnect",
       "0.1.0 (37), TestFlight", "iPhone18,2, iOS 26.0",
       "- Session: `ses_abc`", "- Server ID: `srv_persistence_1`",
-      "`ses_abc` in opencode-ios", "Reconnecting… · 1 request working", "voice_dropped"
+      "`ses_abc` in opencode-ios", "voice_dropped"
     ] {
       #expect(summary.contains(expected), "\(expected)")
     }
     let everything = summary + bundle.files.values.map { String(decoding: $0, as: UTF8.self) }.joined()
     #expect(everything.contains("GET /api/info: HTTP 200 after 42 ms"))
-    #expect(!summary.contains("Live Activities"))
-  }
-
-  @Test func summaryNamesTheLiveActivityState() {
-    var device = device
-    device.liveActivities = "Off in Settings · Couldn’t start: ActivityAuthorizationError.denied"
-    let bundle = ProblemReportBuilder.make(
-      id: UUID(), context: ProblemReportContext(),
-      device: device, now: Date(timeIntervalSince1970: 2_000), events: [], screenshot: nil
-    )
-    let summary = ProblemReportBuilder.summary(bundle.report, hasScreenshot: false)
-    #expect(summary.contains("- Live Activities: Off in Settings · Couldn’t start: ActivityAuthorizationError.denied"))
   }
 
   @Test func staysWithinTheSizeBudget() {
@@ -189,57 +177,6 @@ struct ProblemReportBundleTests {
     #expect(crash.report.highlights.isEmpty, "Plain marks aren't highlights")
   }
 }
-
-@MainActor
-struct VoiceTimelineTests {
-  let server = OpenCodeServer(url: "http://localhost:4096", username: "", password: "")
-  let session = OpenCodeSession(id: "ses_voice", title: "Voice lab", projectID: "p", directory: "/Users/kit/project", updatedAt: .distantPast)
-
-  @Test func marksEachTurnOfACall() async {
-    let marks = LockIsolated<[String]>([])
-    var state = VoiceFeature.State(server: server, session: session)
-    state.phase = .live
-    let store = TestStore(initialState: state) { VoiceFeature() } withDependencies: {
-      $0.date.now = Date(timeIntervalSince1970: 0)
-      $0.continuousClock = ImmediateClock()
-      $0.voiceCall.completeFunction = { _, _ in }
-      $0.voiceWork.submit = { _, _ in VoiceWorkAdmission(promptID: "msg_1") }
-      $0.voiceWork.awaitReply = { _, _, _ in "Done." }
-      $0.diagnostics.voice = { name, sessionID, detail, excerpt in
-        marks.withValue { $0.append([name, sessionID ?? "-", detail ?? "", excerpt ?? ""].joined(separator: "|")) }
-      }
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-
-    await store.send(.callEvent(.userSpeechStarted))
-    await store.send(.callEvent(.userTranscript(itemID: "u1", text: "fix the upload test", final: true)))
-    await store.send(.callEvent(.functionCall(callID: "c1", name: "delegate", arguments: .object(["text": .string("Fix the upload test")]))))
-    await store.receive(\.workAdmitted)
-    await store.receive(\.workReplied)
-    await store.send(.callEvent(.assistantDelta(itemID: "a1", delta: "Done")))
-    await store.send(.callEvent(.assistantDelta(itemID: "a1", delta: ".")))
-    await store.send(.callEvent(.userSpeechStarted))
-    await store.send(.callEvent(.reconnecting))
-    await store.send(.callEvent(.reconnected))
-    await store.send(.callDropped)
-
-    #expect(marks.value == [
-      "voice_user_speech_started|ses_voice||",
-      "voice_user_transcript|ses_voice|item=u1|fix the upload test",
-      "voice_delegate_requested|ses_voice|callID=c1|Fix the upload test",
-      "voice_work_admitted|ses_voice|callID=c1 promptID=msg_1|",
-      "voice_reply_received|ses_voice|callID=c1|Done.",
-      "voice_assistant_started|ses_voice|item=a1|",
-      "voice_barge_in|ses_voice||",
-      "voice_user_speech_started|ses_voice||",
-      "voice_reconnecting|ses_voice||",
-      "voice_reconnected|ses_voice||",
-      "voice_dropped|ses_voice||",
-    ])
-  }
-}
-
-// MARK: Review fixes
 
 struct DiagnosticsPrivacyTests {
   @Test func turningTranscriptsOffForgetsEveryExcerpt() throws {

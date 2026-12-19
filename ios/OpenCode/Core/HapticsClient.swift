@@ -6,17 +6,15 @@ import UIKit
 
 /// Every haptic the app plays, named by what it means. `feedback` is the one
 /// place that says how each feels; reducers play them through `HapticsClient`
-/// and views through `.haptic(_:trigger:)`. A voice call's sound-synced Core
-/// Haptics patterns live in `VoiceHapticDesign`, and their UIKit stand-ins in
-/// `VoiceCallHaptic.fallback` below.
+/// and views through `.haptic(_:trigger:)`.
 ///
 /// Haptics confirm what the finger did: a control acting, a choice changing,
 /// a commit, a backing out, or a drag crossing the point where letting go
 /// acts. Copies play `.tap`. Navigation (opening a sheet, a session,
 /// scrolling, Jump to latest; opening the session sheet from the title is
 /// the exception and taps) and closing a menu or panel stay quiet, like
-/// the system's own. Requests and notices that arrive in the background, or
-/// while a call has its own cues, play nothing. Haptics aren't motion, so
+/// the system's own. Requests and notices that arrive in the background
+/// play nothing. Haptics aren't motion, so
 /// they play under Reduce Motion; the system's System Haptics switch
 /// silences the generators.
 nonisolated enum Haptic: String, CaseIterable, Sendable {
@@ -28,10 +26,9 @@ nonisolated enum Haptic: String, CaseIterable, Sendable {
   case lightTap
   /// A choice changed: a toggle, a picker, pin, mute, read, a row reached by sliding.
   case selection
-  /// A firm commit: starting a call, deleting a session, stopping a shell.
+  /// A firm commit: deleting a session, stopping a shell.
   case confirm
-  /// Backing out of something in progress: ending a call, cancelling
-  /// dictation, Stop, closing a call's failure.
+  /// Backing out of something in progress: cancelling dictation, Stop.
   case cancel
   /// A drag crossed the point where letting go acts: Catch Up's card,
   /// arming a held mic's lock or cancel.
@@ -57,22 +54,6 @@ nonisolated enum Haptic: String, CaseIterable, Sendable {
     case .success: .notification(.success)
     case .warning: .notification(.warning)
     case .error: .notification(.error)
-    }
-  }
-}
-
-nonisolated extension VoiceCallHaptic {
-  /// Where Core Haptics can't play the call's own pattern (no engine yet, or
-  /// a device without one). The call's start, connect and end are the
-  /// vocabulary's confirm, success and cancel.
-  var fallback: HapticFeedback {
-    switch self {
-    case .callStarted: Haptic.confirm.feedback
-    case .sweepPass: .impact(.rigid, intensity: 0.5)
-    case .connected: Haptic.success.feedback
-    case .muted: .impact(.soft, intensity: 0.6)
-    case .unmuted: .impact(.rigid, intensity: 0.65)
-    case .ended: Haptic.cancel.feedback
     }
   }
 }
@@ -129,18 +110,13 @@ nonisolated struct HapticsClient: Sendable {
   var field: @MainActor @Sendable (FieldHapticEvent) -> Void = { _ in }
   /// A touch that may end in `haptic` began: wake its generator so it plays without delay.
   var prepare: @MainActor @Sendable (Haptic) -> Void = { _ in }
-  var voice: @MainActor @Sendable (VoiceCallHaptic) -> Void = { _ in }
-  /// The call the button's tap asked for failed to start: its scanner timeline ends.
-  var cancelPendingVoiceStart: @MainActor @Sendable () -> Void = {}
 }
 
 nonisolated extension HapticsClient: DependencyKey {
   static let liveValue = Self(
     play: { LiveHaptics.shared.play($0) },
     field: { HapticsClient.liveField($0) },
-    prepare: { LiveHaptics.shared.prepare($0.feedback) },
-    voice: { LiveHaptics.shared.voice($0) },
-    cancelPendingVoiceStart: { VoiceCallSounds.shared.cancelPendingStart() }
+    prepare: { LiveHaptics.shared.prepare($0.feedback) }
   )
 
   static let testValue = Self()
@@ -177,19 +153,14 @@ private struct HapticTrigger<Trigger: Equatable>: ViewModifier {
 final class LiveHaptics {
   static let shared = LiveHaptics()
   private let isActive: @MainActor () -> Bool
-  private let sounds: VoiceCallSounds
   private var selectionGenerator: UIKit.UISelectionFeedbackGenerator?
   private var notificationGenerator: UIKit.UINotificationFeedbackGenerator?
   private var impactGenerators: [UIKit.UIImpactFeedbackGenerator.FeedbackStyle: UIKit.UIImpactFeedbackGenerator] = [:]
 
   init(
-    isActive: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .active },
-    sounds: VoiceCallSounds = .shared,
-    voiceEngine: (any VoiceHapticPlaying)? = nil
+    isActive: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }
   ) {
     self.isActive = isActive
-    self.sounds = sounds
-    self.voiceEngine = voiceEngine ?? VoiceHapticEngine()
   }
 
   /// Plays nothing while the app isn't active (requests and notices also
@@ -198,7 +169,6 @@ final class LiveHaptics {
   func play(_ haptic: Haptic) -> Bool {
     trace(haptic.rawValue)
     guard isActive() else { return false }
-    if haptic == .cancel { lastCancel = .now }
     guard !isLabRunWithoutHardwareHaptics else { return true }
     occur(haptic.feedback)
     return true
@@ -257,9 +227,7 @@ final class LiveHaptics {
 
   private var isLabRunWithoutHardwareHaptics: Bool {
 #if DEBUG
-    let env = ProcessInfo.processInfo.environment
-    if env["OPENCODE_LAB_VOICE_HAPTICS"] != nil { return false }
-    return VoiceLabDemo.isEnabled || VoiceLabDemo.hasStandInServer || env["OPENCODE_LAB_SERVER_URL"] != nil
+    return ProcessInfo.processInfo.environment["OPENCODE_LAB_SERVER_URL"] != nil
 #else
     return false
 #endif
@@ -275,159 +243,19 @@ final class LiveHaptics {
 #endif
     guard DiagnosticsRecorder.shared.isEnabled || LabMarks.isEnabled else { return }
     let active = isActive()
-    let call = voiceEngine.isCallActive
     Task.detached {
       let audio = AudioSessionHaptics.AudioState.current()
       let every = LabMarks.isEnabled || DeveloperMode.isEnabled
-      let met = AudioSessionHaptics.Met(appActive: active, callActive: call, audio: audio)
+      let met = AudioSessionHaptics.Met(appActive: active, audio: audio)
       guard AudioSessionHaptics.traced.withLock({ $0.admits(met, every: every) }) else { return }
-      LabMarks.mark(AudioSessionHaptics.traceLine(kind: kind, appActive: active, callActive: call, audio: audio))
-    }
-  }
-
-  // MARK: Voice call
-
-  /// Core Haptics for the call's cues where the device has haptics; the
-  /// UIKit generators everywhere else.
-  private let voiceEngine: any VoiceHapticPlaying
-  private var fallbackTicks: [Task<Void, Never>] = []
-  private var fallbackHangUp: Task<Void, Never>?
-  /// When End's press last played `.cancel`, so the call's landing doesn't repeat it.
-  private var lastCancel: ContinuousClock.Instant?
-
-  private var canPlayVoice: Bool {
-    isActive() && !isLabRunWithoutHardwareHaptics
-  }
-
-  /// Once the call's audio session is active.
-  func prepareVoice() {
-    guard canPlayVoice else { return }
-    prepareVoiceFallbacks()
-    voiceEngine.prepare()
-  }
-
-  /// The call's controls: start, mute, unmute, and hanging up.
-  func voice(_ haptic: VoiceCallHaptic) {
-    trace("voice.\(haptic.rawValue)")
-    // Where the beam is, before recording the hang-up moves the clock to ending.
-    let ending = haptic == .ended ? sounds.endingShape() : nil
-    guard isActive() else {
-      // The tap starts the scanner's timeline whether or not anything plays.
-      if haptic == .callStarted { sounds.recordHaptic(haptic) }
-      return
-    }
-    sounds.recordHaptic(haptic)
-    // A new call: an earlier hang-up's late stand-in would land in it.
-    if haptic == .callStarted { fallbackHangUp?.cancel() }
-    guard !isLabRunWithoutHardwareHaptics else { return }
-    switch haptic {
-    case .ended:
-      guard let ending else { return }
-      voiceHangUp(drawn: ending.drawn, origin: ending.origin, overshoot: ending.overshoot, width: ending.width, at: .now)
-    case .muted, .unmuted:
-      if voiceEngine.isCallActive, let pattern = VoiceHapticDesign.control(haptic), voiceEngine.play(pattern, at: .now) { return }
-      fallback(haptic)
-    case .callStarted, .sweepPass, .connected:
-      // A call starts before its audio session (and the Core Haptics engine) exists.
-      fallback(haptic)
-    }
-  }
-
-  /// Schedules the tick for a connecting turnaround ping whose buffer is
-  /// scheduled at `anchor` and heard `audioDelay` later. The request crossed
-  /// to the main actor, so the call may have connected or hung up since:
-  /// a tick then would be stray.
-  @discardableResult
-  func voiceTick(_ cue: DotScopeSimulation.Cue, at anchor: ContinuousClock.Instant, audioDelay: Double) -> Bool {
-    guard canPlayVoice, sounds.ticksAreDue else { return false }
-    let pattern = VoiceHapticDesign.tick(cue, audioDelay: audioDelay)
-    if VoiceHapticEngine.isSupported {
-      return voiceEngine.play(pattern, at: anchor, kind: .tick)
-    }
-    let due = anchor + .seconds(pattern.transients.first ?? 0)
-    fallbackTicks.removeAll(where: \.isCancelled)
-    fallbackTicks.append(Task { [weak self] in
-      try? await Task.sleep(until: due, clock: .continuous)
-      guard !Task.isCancelled, self?.isActive() == true else { return }
-      self?.fallback(.sweepPass)
-    })
-    return true
-  }
-
-  func cancelVoiceTicks() {
-    voiceEngine.cancel(.tick)
-    for task in fallbackTicks { task.cancel() }
-    fallbackTicks.removeAll()
-  }
-
-  /// The connect chord's bloom, anchored where its buffer was scheduled.
-  func voiceConnected(at anchor: ContinuousClock.Instant, audioDelay: Double, origin: Float, overshoot: Float = 0, width: Float) {
-    cancelVoiceTicks()
-    guard canPlayVoice else { return }
-    let pattern = VoiceHapticDesign.connect(audioDelay: audioDelay, origin: origin, overshoot: overshoot, width: width)
-    if !voiceEngine.play(pattern, at: anchor) { fallback(.connected) }
-  }
-
-  /// The landing as the ending sweep, which began at `anchor`, reaches End.
-  /// Plays on the Core Haptics engine only while it belongs to a call: a
-  /// hang-up before the call's clock starts (preflight, the microphone
-  /// prompt) would start an earlier call's engine with nothing left to stop
-  /// it. Returns whether it played on the engine.
-  @discardableResult
-  func voiceHangUp(drawn: Bool, origin: Float, overshoot: Float = 0, width: Float, at anchor: ContinuousClock.Instant) -> Bool {
-    cancelVoiceTicks()
-    guard canPlayVoice else { return false }
-    let pattern = VoiceHapticDesign.hangUp(drawn: drawn, origin: origin, overshoot: overshoot, width: width)
-    let due = anchor + .seconds(pattern.transients.first ?? 0)
-    // A press's `.cancel` already answered: a landing too close to it would
-    // blur into a stutter, and the UIKit stand-in is that same feedback.
-    let pressed = lastCancel.map { anchor - $0 < .seconds(1) } ?? false
-    if pressed, let lastCancel, due - lastCancel < .seconds(VoiceHapticDesign.minimumGap) { return false }
-    if voiceEngine.isCallActive, voiceEngine.play(pattern, at: anchor) { return true }
-    guard !pressed else { return false }
-    fallbackHangUp?.cancel()
-    fallbackHangUp = Task { [weak self] in
-      try? await Task.sleep(until: due, clock: .continuous)
-      guard !Task.isCancelled, self?.isActive() == true else { return }
-      self?.fallback(.ended)
-    }
-    return false
-  }
-
-  /// The rumble under the hang-up glide, whose sound started at `anchor`.
-  func voiceGlide(at anchor: ContinuousClock.Instant, audioDelay: Double) {
-    guard canPlayVoice else { return }
-    voiceEngine.play(VoiceHapticDesign.glide(audioDelay: audioDelay), at: anchor)
-  }
-
-  /// The call's clock ended: no more ticks, and its engine is no longer kept for it.
-  func endVoiceCall() {
-    cancelVoiceTicks()
-    voiceEngine.endCall()
-  }
-
-  /// After a call, before its audio session is deactivated. Leaves a call
-  /// started since alone.
-  func finishVoice() async {
-    await voiceEngine.finish()
-  }
-
-  private func fallback(_ haptic: VoiceCallHaptic) {
-    occur(haptic.fallback)
-    // The call's next cue may use another generator: keep them all awake.
-    prepareVoiceFallbacks()
-  }
-
-  private func prepareVoiceFallbacks() {
-    for haptic in [VoiceCallHaptic.sweepPass, .connected, .muted, .unmuted, .ended] {
-      generator(for: haptic.fallback).prepare()
+      LabMarks.mark(AudioSessionHaptics.traceLine(kind: kind, appActive: active, audio: audio))
     }
   }
 }
 
 /// iOS mutes every haptic and system sound in the app while its audio
-/// session records, unless the session allows them. Dictation and calls
-/// both record, and both have controls that tick mid-recording.
+/// session records, unless the session allows them. Dictation records, and
+/// its controls tick mid-recording.
 nonisolated enum AudioSessionHaptics {
   struct AudioState: Equatable, Sendable {
     var category: String
@@ -448,10 +276,9 @@ nonisolated enum AudioSessionHaptics {
     }
   }
 
-  /// What a haptic request met: the app, the call and the audio session.
+  /// What a haptic request met: the app and the audio session.
   struct Met: Equatable, Sendable {
     var appActive: Bool
-    var callActive: Bool
     var audio: AudioState
   }
 
@@ -472,12 +299,12 @@ nonisolated enum AudioSessionHaptics {
 
   /// One content-free line: what was asked for, whether the app was active,
   /// and what the audio session was doing.
-  static func traceLine(kind: String, appActive: Bool, callActive: Bool, audio: AudioState) -> String {
+  static func traceLine(kind: String, appActive: Bool, audio: AudioState) -> String {
     let category = audio.category.replacingOccurrences(of: "AVAudioSessionCategory", with: "")
     let mode = audio.mode.replacingOccurrences(of: "AVAudioSessionMode", with: "")
     return "haptic_\(kind) app=\(appActive ? "active" : "inactive") audio=\(category)/\(mode)"
       + " allow=\(audio.allowsHaptics ? 1 : 0) dictating=\(audio.dictating ? 1 : 0)"
-      + " call=\(callActive ? 1 : 0) other=\(audio.otherAudio ? 1 : 0)"
+      + " other=\(audio.otherAudio ? 1 : 0)"
   }
 }
 
@@ -504,7 +331,7 @@ enum HapticLabCaption {
     guard isEnabled, let label = label ?? makeLabel() else { return }
     generation += 1
     let shown = generation
-    // Haptics a press plays together (End's cancel and the call's cue) read as one caption.
+    // Haptics a press plays together read as one caption.
     let now = ContinuousClock.now
     if let lastShown, now - lastShown < .milliseconds(500) { recent.append(kind) } else { recent = [kind] }
     lastShown = now

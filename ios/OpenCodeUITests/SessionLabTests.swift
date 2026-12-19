@@ -2,31 +2,24 @@ import Foundation
 import XCTest
 import UIKit
 
-/// Replays settlement and the idle reload at phone width, including a live
-/// call and a browsing reader. The optional file is local investigation data.
+/// Replays settlement and the idle reload at phone width, including a
+/// browsing reader. The optional file is local investigation data.
 @MainActor
 final class TranscriptLayoutReplayTests: SessionLabUITestCase {
   override var launchEnvironment: [String: String] {
     var environment = super.launchEnvironment
-    environment["OPENCODE_LAB_VOICE_DEMO"] = "1"
-    environment["OPENCODE_LAB_VOICE_MUTE_OUTPUT"] = "1"
     environment["OPENCODE_LAB_MARKS_URL"] = serverURL + "/lab/mark"
     return environment
   }
 
-  func testTableSettlementWithVoiceAndDynamicType() async throws {
+  func testTableSettlementWithDynamicType() async throws {
     let supplied = try ProcessInfo.processInfo.environment["TRANSCRIPT_REPLAY_FILE"].map {
       try String(contentsOfFile: $0, encoding: .utf8)
     }
     for index in 0..<4 {
-      let voice = index % 2 == 1
-      var arguments = interfaceStyleArguments(voice ? "dark" : "light") + ["-lab-layout-trap"]
+      var arguments = interfaceStyleArguments(index % 2 == 1 ? "dark" : "light") + ["-lab-layout-trap"]
       if index >= 2 { arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
       try await start(mode: "long", launchArguments: arguments)
-      if voice {
-        startCallFromDrawer()
-        XCTAssertTrue(callOrb.waitForExistence(timeout: 5))
-      }
       var markdown = supplied ?? "| Agent | Status | Next action |\n|---|---|---|\n" + (0..<12).map {
         "| Agent \($0) | Running `command_with_a_long_argument_\($0)` | Inspect the result, then continue with the next request |\n"
       }.joined()
@@ -55,7 +48,6 @@ final class TranscriptLayoutReplayTests: SessionLabUITestCase {
       let marks = try XCTUnwrap(state["windowMarks"] as? [[String: Any]])
       XCTAssertFalse(marks.contains { ($0["name"] as? String)?.hasPrefix("transcript_layout_pressure") == true })
       capture("layout-replay-\(index)")
-      if voice { endVoiceCall() }
     }
   }
 }
@@ -194,22 +186,18 @@ final class SessionLabTests: SessionLabUITestCase {
 
   func testSteeringPromotionSnapshotIdentity() async throws {
     for appearance in ["light", "dark", "reduced-motion"] {
-      for voice in [false, true] {
+      do {
         let arguments = appearance == "reduced-motion"
           ? interfaceStyleArguments("light") + ["-lab-reduce-motion", "YES"]
           : interfaceStyleArguments(appearance)
-        try await startLab(voice ? "long" : "tool-running", launchArguments: arguments)
+        try await startLab("tool-running", launchArguments: arguments)
         continueAfterFailure = true
-        if voice {
-          _ = try await fixture(path: "/lab/delegations", body: ["count": 1, "intervalMs": 3000])
-        } else {
-          _ = try await fixture(path: "/lab/queue-tail", body: ["count": 0, "pageDelayMs": 800])
-          let field = answerField(named: "Message")
-          field.tap()
-          field.typeText("Keep this steering row")
-          tap(button("Send message"))
-        }
-        let label = voice ? "Check why the upload test keeps failing on CI." : "Keep this steering row"
+        _ = try await fixture(path: "/lab/queue-tail", body: ["count": 0, "pageDelayMs": 800])
+        let field = answerField(named: "Message")
+        field.tap()
+        field.typeText("Keep this steering row")
+        tap(button("Send message"))
+        let label = "Keep this steering row"
         let row = app.staticTexts[label]
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         try await Task.sleep(for: .seconds(8))
@@ -226,7 +214,7 @@ final class SessionLabTests: SessionLabUITestCase {
           (snapshot["rows"] as? [[String: String]] ?? []).contains { $0["promptID"] == promptID && $0["phase"] == "delivered" }
         }
         let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
-        attachment.name = "promotion-\(voice ? "voice" : "typed")-\(appearance)"
+        attachment.name = "promotion-typed-\(appearance)"
         attachment.lifetime = .keepAlways
         add(attachment)
         XCTAssertFalse(promoted.isEmpty)
@@ -246,7 +234,7 @@ final class SessionLabTests: SessionLabUITestCase {
           XCTAssertEqual(before.filter(kept.contains), after.filter(kept.contains), "Promotion must not reorder surviving rows")
         }
         XCTAssertGreaterThan(try app.inkFraction(in: row.frame), 0.005)
-        capture("promotion-\(voice ? "voice" : "typed")-\(appearance)")
+        capture("promotion-typed-\(appearance)")
       }
     }
   }
@@ -258,7 +246,7 @@ final class SessionLabTests: SessionLabUITestCase {
   /// up past Working, which ends the transcript again.
   func testSteeringShowsOnceBelowWorkingAndPromotesPastIt() async throws {
     let cases: [(scenario: String, appearance: String)] = [
-      ("idle", "light"), ("steer", "light"), ("steer", "dark"), ("steer", "reduced-motion"), ("sendNow", "light"), ("voice", "light"),
+      ("idle", "light"), ("steer", "light"), ("steer", "dark"), ("steer", "reduced-motion"), ("sendNow", "light"),
     ]
     for (scenario, appearance) in cases {
       let name = "\(scenario)-\(appearance)"
@@ -327,8 +315,7 @@ final class SessionLabTests: SessionLabUITestCase {
         capture("steering-once-\(name)-sent-now")
         _ = try await fixture(path: "/lab/queue-tail", body: ["count": 0, "promotionDelayMs": 0])
       default:
-        label = "Check why the upload test keeps failing on CI."
-        _ = try await fixture(path: "/lab/delegations", body: ["count": 1, "intervalMs": 3000])
+        continue
       }
       XCTAssertTrue(app.staticTexts[label].waitForExistence(timeout: 8), "\(name): the message shows")
       try await Task.sleep(for: .seconds(7))
@@ -1245,79 +1232,6 @@ final class SessionLabTests: SessionLabUITestCase {
     XCTAssertFalse(pill.exists)
     XCTAssertTrue(app.staticTexts["Please keep the composer steady"].waitForExistence(timeout: 3))
     capture("queued-message-delivered")
-  }
-
-  /// A voice delegation reads as a Voice message: the voice agent's framing
-  /// in a bubble wearing the waveform badge, right-aligned but set apart from
-  /// the user's own bubble. The full prompt is a long press away.
-  func testVoiceDelegationShowsAVoiceMessage() async throws {
-    let prompt = "Voice delegation. Instruction is the user's own spoken words since the previous delegation.\n{\n  \"instruction\" : \"hey can you figure out why the upload test keeps failing on CI\",\n  \"transcript_delta\" : [\n    \"user: hey can you figure out why the upload test keeps failing on CI\",\n    \"assistant: Checking the upload test.\"\n  ],\n  \"voice\" : \"Checking the upload test.\"\n}"
-    for appearance in ["dark", "light"] {
-      app.terminate()
-      try await reset(mode: "markdown")
-      _ = try await fixture(path: "/lab/first-user", body: ["text": prompt])
-      launch(arguments: interfaceStyleArguments(appearance))
-      let openSessions = button("Open sessions")
-      XCTAssertTrue(openSessions.waitForExistence(timeout: 20))
-      tap(openSessions)
-      let session = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'drawer-session-row-' AND label BEGINSWITH 'Session rendering lab'")).firstMatch
-      XCTAssertTrue(session.waitForExistence(timeout: 15))
-      tap(session)
-      let message = app.descendants(matching: .any)["voice-message"]
-      for _ in 0..<6 where !message.exists { app.swipeDown() }
-      XCTAssertTrue(message.waitForExistence(timeout: 8))
-      XCTAssertEqual(message.label, "Voice message")
-      XCTAssertEqual(message.value as? String, "Checking the upload test.")
-      XCTAssertGreaterThan(message.frame.midX, app.frame.midX, "Right-aligned like the user's own messages")
-      XCTAssertGreaterThan(try app.inkFraction(in: message.frame), 0.005)
-      XCTAssertFalse(text(containing: "Voice delegation.").exists, "The prompt's header stays out of the session")
-      XCTAssertFalse(text(containing: "transcript_delta").exists)
-      XCTAssertFalse(text(containing: "hey can you figure out").exists, "The user's words aren't shown for now")
-      capture("voice-message-\(appearance)")
-      message.press(forDuration: 1.0)
-      XCTAssertTrue(app.buttons["Copy Full Message"].waitForExistence(timeout: 4))
-      try await Task.sleep(for: .milliseconds(500))
-      capture("voice-message-menu-\(appearance)")
-      app.buttons["Copy Full Message"].tap()
-    }
-  }
-
-  /// A Voice message wears its waveform badge in every state; the label
-  /// above a waiting message says only Steering, and leaves on delivery while
-  /// the bubble keeps its size. Captures each state in light and dark.
-  func testSteeringVoiceMessagePromotesInPlace() async throws {
-    let prompt = "Voice delegation. Instruction is the user's own spoken words since the previous delegation.\n{\n  \"instruction\" : \"check the upload test\",\n  \"transcript_delta\" : [\n    \"user: check the upload test\"\n  ],\n  \"voice\" : \"Checking the upload test.\"\n}"
-    for appearance in ["light", "dark"] {
-      try await startLab("tool-running", launchArguments: interfaceStyleArguments(appearance))
-      _ = try await fixture(path: "/lab/queue-tail", body: ["count": 0, "promotionDelayMs": 0, "holdPromotion": true])
-      // The Voice message leads the run of steering messages, so the run's one label is its own.
-      _ = try await fixture(path: "/api/session/ses_approval_root/prompt", body: ["id": "msg_lab_voice_steer", "text": prompt, "delivery": "steer"])
-      _ = try await fixture(path: "/api/session/ses_approval_root/prompt", body: ["id": "msg_lab_plain_steer", "text": "Use the staging bucket", "delivery": "steer"])
-      let message = app.descendants(matching: .any)["voice-message"]
-      XCTAssertTrue(message.waitForExistence(timeout: 8))
-      try await waitUntil(timeout: 4) { (message.value as? String) == "Checking the upload test., Steering" }
-      XCTAssertEqual(message.label, "Voice message")
-      XCTAssertTrue(app.staticTexts["Use the staging bucket"].exists)
-      try await waitUntilAboveComposer(message)
-      let pending = message.frame
-      let pendingBubble = try XCTUnwrap(try paintedBubbleEdges(in: pending))
-      XCTAssertGreaterThan(try app.inkFraction(in: message.frame), 0.005)
-      capture("voice-steering-pending-\(appearance)")
-
-      _ = try await fixture(path: "/lab/queue-tail", body: ["count": 0, "promotionDelayMs": 0])
-      try await waitUntil(timeout: 6) { (message.value as? String) == "Checking the upload test." }
-      try await waitUntil(timeout: 6) { !self.app.staticTexts["Steering"].exists }
-      try await waitUntilAboveComposer(message)
-      // The same bubble, delivered: only the Steering label above it left.
-      // Measured in pixels: the element's accessibility frame sometimes
-      // reports the pending row 8 pt wider than it paints.
-      let delivered = try XCTUnwrap(try paintedBubbleEdges(in: message.frame))
-      XCTAssertEqual(delivered.lowerBound, pendingBubble.lowerBound, accuracy: 1)
-      XCTAssertEqual(delivered.upperBound, pendingBubble.upperBound, accuracy: 1)
-      XCTAssertEqual(message.frame.maxX, pending.maxX, accuracy: 1)
-      XCTAssertLessThan(message.frame.height, pending.height)
-      capture("voice-steering-delivered-\(appearance)")
-    }
   }
 
   func testSteeringMovesABlockingShellToTheBackgroundAndRuns() async throws {

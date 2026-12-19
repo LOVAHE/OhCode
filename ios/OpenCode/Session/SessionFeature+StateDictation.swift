@@ -11,15 +11,6 @@ extension SessionFeature.State {
     /// Recording, or finalizing its last words.
     var hasLiveDictation: Bool { dictation.hasLive }
 
-    nonisolated static let raiseToTalkGrace: TimeInterval = DictationFeature.State.raiseToTalkGrace
-
-    /// Raise to Talk never starts a call while the mic records or finalizes
-    /// a message (held, locked, or tapped dictation, or an earlier one still
-    /// finalizing to send), nor within `raiseToTalkGrace` after one ends.
-    func dictationBlocksRaise(at now: @autoclosure () -> Date) -> Bool {
-      dictation.blocksRaise(at: now)
-    }
-
     /// Shows the words after what was typed: in the hold while the mic is
     /// held or locked, otherwise straight in the draft.
     mutating func showDictation(_ transcript: String) {
@@ -54,21 +45,9 @@ extension SessionFeature.State {
     }
 
     /// Text typed into the composer by the app (a failed send coming back,
-    /// a setup prompt): a running recording's words follow it.
+    /// a starter prompt): a running recording's words follow it.
     mutating func setTyped(_ text: String) {
       if hasLiveDictation { rebaseDictation(onto: text) } else { draft = text }
-    }
-
-    /// Text the app adds (What’s New’s Try It) below what's already
-    /// typed, never over it, and once: a repeat tap finds it there. Words a
-    /// running recording is writing stay as they are.
-    mutating func typeBelow(_ text: String) {
-      let added = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      if draft.isEmpty {
-        setTyped(text)
-      } else if !hasLiveDictation, !added.isEmpty, !draft.contains(added) {
-        draft = SharedComposerDraft.joined(draft, text)
-      }
     }
 
     /// Words that won't be sent after all land in this composer, after

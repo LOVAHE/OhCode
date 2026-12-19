@@ -27,7 +27,7 @@ nonisolated extension SystemIntegrationClient: DependencyKey {
       actions: { SystemActionInbox.shared.actions() },
       publish: { publication in
         let key = SessionDirectory.serverKey(for: publication.serverID)
-        publisher.schedule(key: key, voiceAvailable: publication.voiceAvailable) { publication.directoryEntry }
+        publisher.schedule(key: key) { publication.directoryEntry }
       },
       removeServer: { key in publisher.remove(key) }
     )
@@ -58,8 +58,7 @@ extension HomeFeature.State {
       sessions: sessions,
       projects: projects,
       pinnedSessionKeys: pinnedSessionKeys,
-      lastViewedSessionIDs: lastViewedSessionIDs,
-      voiceAvailable: systemVoiceAvailable
+      lastViewedSessionIDs: lastViewedSessionIDs
     )
   }
 }
@@ -75,7 +74,6 @@ nonisolated struct SystemPublication: Equatable, Sendable {
   var projects: [OpenCodeProject]
   var pinnedSessionKeys: [String]
   var lastViewedSessionIDs: [String: String]
-  var voiceAvailable: Bool
 
   var serverID: String { server.persistenceID }
   var lastViewedSessionID: String? { lastViewedSessionIDs[serverID] }
@@ -89,7 +87,6 @@ nonisolated struct SystemPublication: Equatable, Sendable {
       && lhs.loaded == rhs.loaded
       && ((sameServer && lhs.lastViewedSessionIDs == rhs.lastViewedSessionIDs)
         || lhs.lastViewedSessionID == rhs.lastViewedSessionID)
-      && lhs.voiceAvailable == rhs.voiceAvailable
       && lhs.pinnedSessionKeys == rhs.pinnedSessionKeys
       && lhs.projects == rhs.projects
       && lhs.sessions.hasSameDirectoryMetadata(as: rhs.sessions)
@@ -166,7 +163,7 @@ nonisolated extension [OpenCodeSession] {
 /// nothing in the directory, Spotlight, Siri, the controls or quick actions.
 nonisolated final class SystemIntegrationPublisher: Sendable {
   enum Job: Equatable, Sendable {
-    case publish(SessionDirectory.Server, voiceAvailable: Bool)
+    case publish(SessionDirectory.Server)
     case remove(String)
   }
 
@@ -196,14 +193,14 @@ nonisolated final class SystemIntegrationPublisher: Sendable {
 
   /// `entry` builds the server's directory entry (keyed `key`) once the
   /// debounce has passed, on this task rather than the caller's actor.
-  func schedule(key: String, voiceAvailable: Bool, entry: @escaping @Sendable () -> SessionDirectory.Server) {
+  func schedule(key: String, entry: @escaping @Sendable () -> SessionDirectory.Server) {
     let id = UUID(), delay = delay
     state.withLock { state in
       state.pending[key]?.task.cancel()
       let task = Task.detached(priority: .utility) { [weak self] in
         try? await Task.sleep(for: delay)
         guard !Task.isCancelled else { return }
-        self?.enqueue(.publish(entry(), voiceAvailable: voiceAvailable), key: key, id: id)
+        self?.enqueue(.publish(entry()), key: key, id: id)
       }
       state.pending[key] = Pending(id: id, task: task)
     }
@@ -235,7 +232,7 @@ nonisolated final class SystemIntegrationPublisher: Sendable {
 nonisolated private enum SystemIntegrationEffects {
   static func perform(_ job: SystemIntegrationPublisher.Job) async {
     switch job {
-    case let .publish(server, voiceAvailable):
+    case let .publish(server):
       var directory = SessionDirectory.loadOrEmpty()
       let previous = directory.servers[server.key]
       if previous != server || directory.currentServerKey != server.key {
@@ -248,7 +245,7 @@ nonisolated private enum SystemIntegrationEffects {
         }
       }
       updateControls(directory)
-      await setQuickActions(SystemQuickAction.items(for: server, voiceAvailable: voiceAvailable))
+      await setQuickActions(SystemQuickAction.items(for: server))
     case let .remove(key):
       guard var directory = SessionDirectory.load() else { return }
       let wasCurrent = directory.currentServerKey == key

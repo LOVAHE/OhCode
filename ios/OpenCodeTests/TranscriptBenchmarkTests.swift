@@ -351,8 +351,6 @@ struct TranscriptBenchmarkTests {
     let openSession = OpenCodeSession(id: "ses_open", title: "Open", projectID: project.id, directory: project.directory, updatedAt: baseTime)
     let inactiveSession = OpenCodeSession(id: "ses_inactive", title: "Inactive", projectID: project.id, directory: project.directory, updatedAt: baseTime.addingTimeInterval(-10))
 
-    let publishedBoards = LockIsolated<[VoiceSessionBoard?]>([])
-
     let homeState = withDependencies {
       $0.date = .constant(baseTime)
       $0.homeSnapshotDate = .constant(baseTime)
@@ -369,9 +367,7 @@ struct TranscriptBenchmarkTests {
       s.connectionStatus = .connected
       s.isEventStreamLive = true
       s.noticeReadiness = .settled
-      var detail = s.makeDetail(for: openSession, cachedItems: [], reason: "test")
-      detail.voice = VoiceFeature.State(server: server, session: openSession)
-      s.sessionDetail = detail
+      s.sessionDetail = s.makeDetail(for: openSession, cachedItems: [], reason: "test")
       return s
     }
 
@@ -381,28 +377,16 @@ struct TranscriptBenchmarkTests {
       $0.continuousClock = ImmediateClock()
       $0.date = .constant(baseTime)
       $0.homeSnapshotDate = .constant(baseTime)
-      $0.voiceSessionBoard.publish = { board in
-        publishedBoards.withValue { $0.append(board) }
-      }
     }
     store.exhaustivity = .off(showSkippedAssertions: false)
 
     // A batch with .stepStarted for a session not yet in activeSessionIDs must run
-    // the full reducer chain so .onChange hooks (e.g. voiceSessionBoard) fire.
+    // the full reducer chain so .onChange hooks fire.
     await store.send(.serverEvent(.contentBatch(
       sessionID: inactiveSession.id,
       events: [.stepStarted(messageID: "msg_1")]
     )))
     #expect(store.state.activeSessionIDs.contains(inactiveSession.id))
-    #expect(publishedBoards.value.last??.busyIDs.contains(inactiveSession.id) == true)
-
-    let publishCountAfterStart = publishedBoards.value.count
-    // Once active, subsequent .contentBatch events take the fast path without firing .onChange.
-    await store.send(.serverEvent(.contentBatch(
-      sessionID: inactiveSession.id,
-      events: [.textDelta(messageID: "msg_1", ordinal: 0, delta: "hello")]
-    )))
-    #expect(publishedBoards.value.count == publishCountAfterStart)
     await store.skipInFlightEffects()
   }
 

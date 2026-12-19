@@ -331,15 +331,12 @@ struct PairingOpensDrawerAppTests {
       ("pairing confirmation", { $0.pendingPairing = .init(link: link) }),
       ("pairing error", { $0.pairingError = "x" }),
       ("share error", { $0.shareError = "x" }),
-      ("notification error", { $0.notificationError = "x" }),
       ("system action error", { $0.systemActionError = "x" }),
       ("Catch Up", { $0.home?.catchUp = .init(queue: ["recent"], returnSessionID: nil) }),
       ("Settings", { $0.home?.isSettingsShown = true }),
-      ("What’s New", { $0.home?.whatsNew.isPresented = true }),
       ("delete confirmation", { let s = $0.home?.sessions.first; $0.home?.pendingDeletion = s }),
       ("subagent push", { let s = $0.home?.sessions.first; $0.home?.pendingSubagentPush = s }),
       ("model picker", { $0.home?.sessionDetail?.activePicker = .model }),
-      ("call", { let call = VoiceFeature.State(server: self.paired, draftDirectory: "/web", model: nil); $0.home?.sessionDetail?.voice = call }),
       ("browser", { $0.home?.sessionDetail?.browser.pageID = UUID() }),
     ]
     for (name, change) in changes {

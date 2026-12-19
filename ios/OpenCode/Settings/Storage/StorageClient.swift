@@ -1,0 +1,164 @@
+import ComposableArchitecture
+import Foundation
+import ImageIO
+import Synchronization
+import UIKit
+
+nonisolated struct StorageItem: Equatable, Identifiable, Sendable {
+  enum Kind: Equatable, Sendable { case image, file }
+
+  var kind: Kind
+  var url: URL
+  var removable: URL
+  var name: String
+  var bytes: Int64
+  var lastUsed: Date
+  var session: StorageSessionKey?
+
+  var id: String { removable.path }
+}
+
+nonisolated struct StorageSessionUsage: Equatable, Identifiable, Sendable {
+  var key: StorageSessionKey?
+  var title: String
+  var conversationBytes: Int64 = 0
+  var imageBytes: Int64 = 0
+  var fileBytes: Int64 = 0
+  var isDeletedOnServer = false
+
+  var id: String { key.map { "\($0.serverID)|\($0.sessionID)" } ?? "unknown" }
+  var total: Int64 { conversationBytes + imageBytes + fileBytes }
+}
+
+nonisolated struct StorageReport: Equatable, Sendable {
+  var categories: [StorageCategory: Int64] = [:]
+  var freeDiskBytes: Int64?
+  var sessions: [StorageSessionUsage] = []
+  var images: [StorageItem] = []
+  var files: [StorageItem] = []
+
+  var total: Int64 { categories.values.reduce(0, +) }
+
+  func bytes(_ category: StorageCategory) -> Int64 { categories[category] ?? 0 }
+}
+
+nonisolated struct StorageClient: Sendable {
+  var report: @Sendable (_ titles: [StorageSessionKey: String]) async -> StorageReport = { _ in StorageReport() }
+  var clear: @Sendable (_ categories: Set<StorageCategory>) async -> Void = { _ in }
+  var removeItems: @Sendable (_ items: [StorageItem]) async -> Void = { _ in }
+  var removeMedia: @Sendable (_ sessions: Set<StorageSessionKey?>) async -> Void = { _ in }
+  var enforce: @Sendable () async -> Void = {}
+  var removeServer: @Sendable (_ serverID: String) -> Void = { _ in }
+  var startMaintenance: @Sendable () -> Void = {}
+}
+
+nonisolated extension StorageClient: DependencyKey, TestDependencyKey {
+  static var liveValue: Self {
+    @Dependency(\.transcriptCachePersistence) var transcripts
+    @Dependency(\.mediaReferenceClient) var media
+    @Dependency(\.composerPersistence) var composer
+    @Dependency(\.diagnostics) var diagnostics
+    let engine = StorageEngine(roots: .live, transcripts: transcripts)
+    let enforce: @Sendable () async -> Void = {
+      await Task.detached(priority: .utility) {
+        if await engine.enforce(policy: .current(), now: Date()) { media.diskChanged() }
+      }.value
+    }
+    return Self(
+      report: { titles in
+        await Task.detached(priority: .userInitiated) { await engine.report(titles: titles) }.value
+      },
+      clear: { categories in
+        if categories.contains(.drafts) { composer.removeAll() }
+        if categories.contains(.diagnostics) {
+          diagnostics.clear()
+          PerfStore.live.clearReports()
+        }
+        if categories.contains(.other) { URLCache.shared.removeAllCachedResponses() }
+        await Task.detached(priority: .userInitiated) {
+          await engine.clear(categories)
+        }.value
+        if categories.contains(.images) { media.diskChanged() }
+      },
+      removeItems: { items in
+        await Task.detached(priority: .userInitiated) { engine.remove(items) }.value
+        if items.contains(where: { $0.kind == .image }) { media.diskChanged() }
+      },
+      removeMedia: { sessions in
+        await Task.detached(priority: .userInitiated) { engine.removeMedia(sessions) }.value
+        media.diskChanged()
+      },
+      enforce: enforce,
+      removeServer: { serverID in
+        StorageAttribution.forgetServer(serverID)
+        Task.detached(priority: .utility) {
+          engine.removeMedia(where: { $0?.serverID == serverID })
+          media.diskChanged()
+        }
+      },
+      startMaintenance: { StorageMaintenance.shared.start(enforce) }
+    )
+  }
+
+  static let testValue = Self()
+}
+
+nonisolated extension DependencyValues {
+  var storage: StorageClient {
+    get { self[StorageClient.self] }
+    set { self[StorageClient.self] = newValue }
+  }
+}
+
+nonisolated private final class StorageMaintenance: Sendable {
+  fileprivate static let shared = StorageMaintenance()
+
+  private struct State {
+    var started = false
+    var running = false
+    var observer: (any NSObjectProtocol)?
+  }
+
+  private let state = Mutex(State())
+
+  func start(_ enforce: @escaping @Sendable () async -> Void) {
+    let begins = state.withLock { state -> Bool in
+      defer { state.started = true }
+      return !state.started
+    }
+    guard begins else { return }
+    let run: @Sendable () -> Void = { [self] in
+      let claims = state.withLock { state -> Bool in
+        defer { state.running = true }
+        return !state.running
+      }
+      guard claims else { return }
+      Task.detached(priority: .utility) {
+        await enforce()
+        self.state.withLock { $0.running = false }
+      }
+    }
+    let observer = NotificationCenter.default.addObserver(
+      forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
+    ) { _ in run() }
+    state.withLock { $0.observer = observer }
+    Task.detached(priority: .utility) {
+      try? await Task.sleep(for: .seconds(20))
+      run()
+    }
+  }
+}
+
+nonisolated enum StorageThumbnails {
+  static func load(_ url: URL, pixels: Int) async -> UIImage? {
+    await Task.detached(priority: .utility) {
+      guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+      let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: pixels,
+      ]
+      return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
+    }.value
+  }
+}

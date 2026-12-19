@@ -9,7 +9,6 @@ nonisolated struct ProblemReportContext: Codable, Equatable, Sendable {
   var screen: String = ""
   var project: String?
   var connection: String = ""
-  var call: String?
 }
 
 nonisolated struct ProblemReportDevice: Codable, Equatable, Sendable {
@@ -18,7 +17,6 @@ nonisolated struct ProblemReportDevice: Codable, Equatable, Sendable {
   var distribution: String
   var system: String
   var model: String
-  var liveActivities: String?
 
   static let current: Self = {
     let info = Bundle.main.infoDictionary ?? [:]
@@ -171,8 +169,6 @@ nonisolated enum ProblemReportBuilder {
       "- Connection: \(context.connection)",
     ]
     if report.crashedLastRun { lines.append("- Previous run: ended unexpectedly") }
-    if let call = context.call { lines.append("- Call: \(call)") }
-    if let liveActivities = device.liveActivities { lines.append("- Live Activities: \(liveActivities)") }
     if !hasScreenshot { lines.append("- Screenshot: none") }
     if !report.highlights.isEmpty {
       lines += ["", report.crashedLastRun ? "Recent timeline (including previous run):" : "Recent timeline:", "```text"]

@@ -5,12 +5,9 @@ import UIKit
 @testable import OpenCode
 
 extension HapticsClient {
-  /// Records every haptic by its vocabulary name, and the call's cues as `voice.<cue>`.
+  /// Records every haptic by its vocabulary name.
   static func recording(_ log: LockIsolated<[String]>) -> Self {
-    Self(
-      play: { haptic in log.withValue { $0.append(haptic.rawValue) } },
-      voice: { haptic in log.withValue { $0.append("voice.\(haptic.rawValue)") } }
-    )
+    Self(play: { haptic in log.withValue { $0.append(haptic.rawValue) } })
   }
 }
 
@@ -288,7 +285,7 @@ struct HapticsAuditTests {
     await store.send(.projectPicked(projects[1])) {
       $0.draftProject = self.projects[1]
     }
-    #expect(log.value.isEmpty, "A shortcut or the voice agent moving the draft isn't a press")
+    #expect(log.value.isEmpty, "A shortcut moving the draft isn't a press")
   }
 
   @Test func swipingUpOnTheComposerTapsAndRequestsFocusUnlessDictating() async {
@@ -556,57 +553,6 @@ struct LiveHapticsTests {
     press.menuOpened()
     press.rowTapped()
     #expect(log.value == ["lightTap", "lightTap"])
-  }
-
-  /// The drawer's call button plays nothing itself: the call's start
-  /// (`callStarted`) is the one haptic, as from the composer's button
-  /// (`DrawerCallTests` plays a real start and hears nothing else).
-  @Test func theDrawersCallButtonLeavesTheHapticToTheCallsStart() throws {
-    let source = try String(contentsOf: resolveRepoRoot().appending(path: "OpenCode/Drawer/HomeFeature+Drawer.swift"), encoding: .utf8)
-    let start = try #require(source.range(of: "case .drawerCallTapped:"))
-    let rest = source[start.upperBound...]
-    let handler = rest[..<(rest.range(of: "\n    case .")?.lowerBound ?? rest.endIndex)]
-    #expect(!handler.contains("haptics."))
-  }
-
-  /// The call status pill plays nothing itself (the native menu opens on
-  /// its own feel): Retry rejoins, so the call's start (`callStarted`,
-  /// `.confirm`) is its one haptic, and Dismiss ends through `endPressed`,
-  /// which plays `.cancel`.
-  @Test func theCallStatusMenuLeavesItsHapticsToTheCall() async throws {
-    let root = try resolveRepoRoot()
-    let pill = try String(contentsOf: root.appending(path: "OpenCode/Voice/VoiceCallStatusCapsule.swift"), encoding: .utf8)
-    #expect(!pill.contains("haptics."))
-    #expect(VoiceCallStatusChoice.retry.action == .rejoinTapped)
-    #expect(VoiceCallStatusChoice.dismiss.action == .endPressed)
-    let feature = try String(contentsOf: root.appending(path: "OpenCode/Voice/VoiceFeature.swift"), encoding: .utf8)
-    let start = try #require(feature.range(of: "case .rejoinTapped:"))
-    let rest = feature[start.upperBound...]
-    let handler = rest[..<(rest.range(of: "\n      case .")?.lowerBound ?? rest.endIndex)]
-    #expect(!handler.contains("haptics."))
-    #expect(handler.contains(".send(.start)"))
-
-    let log = LockIsolated<[String]>([])
-    var lost = VoiceFeature.State(
-      server: OpenCodeServer(url: "http://127.0.0.1:9", username: "opencode", password: "pw"),
-      session: OpenCodeSession(id: "ses_1", title: "Chat", projectID: "proj_1", directory: "/tmp/demo", updatedAt: .now)
-    )
-    lost.phase = .dropped
-    let store = TestStore(initialState: lost) { VoiceFeature() } withDependencies: {
-      $0.haptics = .recording(log)
-    }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(VoiceCallStatusChoice.dismiss.action)
-    await store.receive(\.delegate.ended)
-    #expect(log.value == ["cancel"])
-  }
-
-  /// A call's start, connect and end feel like the rest of the app's confirm,
-  /// success and cancel wherever its own patterns can't play.
-  @Test func theCallsFallbacksComeFromTheVocabulary() {
-    #expect(VoiceCallHaptic.callStarted.fallback == Haptic.confirm.feedback)
-    #expect(VoiceCallHaptic.connected.fallback == Haptic.success.feedback)
-    #expect(VoiceCallHaptic.ended.fallback == Haptic.cancel.feedback)
   }
 
   @Test func noDirectFeedbackGeneratorsOrSensoryFeedbackOutsideHapticsClientAndShareExtension() throws {

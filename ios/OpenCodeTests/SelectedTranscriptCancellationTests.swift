@@ -144,12 +144,6 @@ struct SelectedTranscriptCancellationTests {
     await leaving({ await $0.send(.newSessionTapped) }) { #expect($0.sessionDetail?.isDraft == true) }
   }
 
-  @Test func aVoiceDraftEndsTheRead() async {
-    await leaving({ await $0.send(.sessionDetail(.presented(.delegate(.openDraft(nil))))) }) {
-      #expect($0.sessionDetail?.isDraft == true)
-    }
-  }
-
   @Test func catchUpEndsTheRead() async {
     await leaving({ await $0.send(.catchUpTapped) }) {
       #expect($0.catchUp != nil)

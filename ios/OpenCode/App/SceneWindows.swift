@@ -71,9 +71,6 @@ enum SceneWindows {
   /// options, until that window's root claims it.
   private static var pendingTargets: [SessionWindowTarget] = []
   private static var observers: [any NSObjectProtocol] = []
-  /// The window whose store has the live call; a call starts in one window
-  /// at a time.
-  private static var callOwner: UUID?
 
   private static var windows: [WindowStore] { roster.members.compactMap { $0 as? WindowStore } }
 
@@ -157,48 +154,7 @@ enum SceneWindows {
 
   // MARK: Routing
 
-  /// Where a notification tap goes: the connected window already showing
-  /// that session, else the connected window in use if it is on that
-  /// server, else the store doing the app-wide work (with one window,
-  /// always the first). A closed window's kept state never gets it.
-  static func store(for destination: NotificationDestination, primary: StoreOf<AppFeature>) -> StoreOf<AppFeature> {
-    store(for: destination, roster: roster, work: appWideWork, active: ActiveScene.current) ?? primary
-  }
-
-  static func store(
-    for destination: NotificationDestination,
-    roster: WindowRoster,
-    work: AppWideWork,
-    active: UIWindowScene?
-  ) -> StoreOf<AppFeature>? {
-    let owner = work.store ?? (roster.appWideOwner as? WindowStore)?.store
-    guard roster.multipleWindows else { return owner }
-    let onServer = roster.connectedMembers.compactMap { $0 as? WindowStore }.filter {
-      $0.store?.home?.server.persistenceID == destination.serverKey
-    }
-    if let showing = onServer.first(where: { $0.store?.home?.sessionDetail?.session?.id == destination.sessionID })?.store {
-      return showing
-    }
-    if let active, let inUse = onServer.first(where: { $0.scene === active })?.store {
-      return inUse
-    }
-    return owner
-  }
-
-  static func callIsElsewhere(_ window: SceneWindow) -> Bool {
-    guard let callOwner else { return false }
-    return callOwner != window.id
-  }
-
-  static func noteCall(_ window: SceneWindow, active: Bool) {
-    if active {
-      if callOwner == nil { callOwner = window.id }
-    } else if callOwner == window.id {
-      callOwner = nil
-    }
-  }
-
-  /// `NotificationAppDelegate.application(_:configurationForConnecting:options:)`.
+  /// `AppDelegate.application(_:configurationForConnecting:options:)`.
   static func noteConnecting(_ activities: Set<NSUserActivity>) {
     guard isSupported else { return }
     pendingTargets += activities.compactMap(SessionWindowTarget.init(activity:))
@@ -313,7 +269,6 @@ final class WindowStore: WindowRosterMember {
 
   private func apply(_ role: WindowRoster.Role) {
     self.role = role
-    let before = sceneWindow
     switch role {
     case .primary:
       if store !== primaryStore {
@@ -329,9 +284,6 @@ final class WindowStore: WindowRosterMember {
         pendingTarget = restoredTarget
       }
     }
-    if before !== sceneWindow, before !== SceneWindow.liveValue {
-      SceneWindows.noteCall(before, active: false)
-    }
     if let scene { sceneWindow.scene = scene }
     // The owner may show another store now.
     appWideWork.sync()
@@ -342,7 +294,6 @@ final class WindowStore: WindowRosterMember {
   }
 
   isolated deinit {
-    if sceneWindow !== SceneWindow.liveValue { SceneWindows.noteCall(sceneWindow, active: false) }
     roster.left()
   }
 }

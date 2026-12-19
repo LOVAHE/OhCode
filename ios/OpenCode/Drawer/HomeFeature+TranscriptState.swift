@@ -58,7 +58,8 @@ extension HomeFeature.State {
     let restored = cachedTranscriptSnapshots.validItems(
       serverID: server.persistenceID,
       sessions: missingSessions,
-      now: snapshotDate.now
+      now: snapshotDate.now,
+      maximumAge: conversationsMaximumAge
     )
     guard !restored.isEmpty else { return }
     let rememberedID = lastViewedSessionIDs[server.persistenceID]
@@ -116,15 +117,11 @@ extension HomeFeature.State {
   }
 
   /// Whether a screen's timed reads wait (`isPollingPaused`): its transcript
-  /// is covered, and neither a live call nor an Ask still under way in its
-  /// browser needs it current.
+  /// is covered, and no Ask still under way in its browser needs it current.
   private func pausesPolling(_ detail: SessionFeature.State, onTop: Bool) -> Bool {
     // A draft has no timers; the session it becomes is paused on creation.
     guard detail.session != nil, coversTranscript(detail, onTop: onTop) else { return false }
-    if onTop, !isSettingsShown, detail.browserAskIsLive { return false }
-    if let call = detail.voice, !call.phase.isTerminal { return false }
-    guard let call = sessionDetail?.voice, !call.phase.isTerminal else { return true }
-    return call.target.sessionID != detail.session?.id
+    return !(onTop && !isSettingsShown && detail.browserAskIsLive)
   }
 
   var pollingPauseIsStale: Bool {
@@ -170,8 +167,30 @@ extension HomeFeature.State {
     return cachedTranscriptSnapshots.validItems(
       serverID: server.persistenceID,
       session: session,
-      now: snapshotDate.now
+      now: snapshotDate.now,
+      maximumAge: conversationsMaximumAge
     )
+  }
+
+  func coldCachedTranscriptKey(for session: OpenCodeSession) -> StorageSessionKey? {
+    guard !LabTranscriptDiskCache.isDisabled else { return nil }
+    @Dependency(\.homeSnapshotDate) var snapshotDate
+    guard let entry = cachedTranscriptSnapshots.entries.first(where: {
+            $0.serverID == server.persistenceID && $0.sessionID == session.id
+          }),
+          !entry.isLoaded,
+          !(session.updatedAt < entry.updatedAt),
+          conversationsMaximumAge.map({
+            let cutoff = snapshotDate.now.addingTimeInterval(-$0)
+            return snapshotDate.now <= Date(timeIntervalSince1970: 0) || !(entry.recencyDate < cutoff) || entry.effectivePriority.isProtected
+          }) ?? true
+    else { return nil }
+    return entry.key
+  }
+
+  var conversationsMaximumAge: TimeInterval? {
+    @SharedReader(.storageAutoRemove(.conversations)) var autoRemove
+    return autoRemove.interval
   }
 
   func cachedTranscriptWatermark(for session: OpenCodeSession, items: [OpenCodeTranscriptItem]) -> Int64? {
@@ -181,8 +200,8 @@ extension HomeFeature.State {
     guard !LabTranscriptDiskCache.isDisabled,
           let entry = cachedTranscriptSnapshots.entries.first(where: {
             $0.serverID == server.persistenceID && $0.sessionID == session.id
-          }) else { return nil }
-    return entry.items == items ? entry.watermark : nil
+          }), entry.isLoaded else { return nil }
+    return CachedTranscriptSnapshots.restorable(entry.items) == items ? entry.watermark : nil
   }
 
   func cacheWatermark(of detail: SessionFeature.State) -> Int64? {
@@ -213,7 +232,9 @@ extension HomeFeature.State {
     guard now > Date(timeIntervalSince1970: 0) else { return }
     let priority = transcriptCachePriority(for: session, status: statusSnapshot())
     var updated = cachedTranscriptSnapshots
-    guard updated.touch(serverID: server.persistenceID, sessionID: session.id, priority: priority, at: now) else { return }
+    guard updated.touch(
+      serverID: server.persistenceID, sessionID: session.id, priority: priority, at: now, maximumAge: conversationsMaximumAge
+    ) else { return }
     $cachedTranscriptSnapshots.withLock { $0 = updated }
   }
 
@@ -259,7 +280,7 @@ extension HomeFeature.State {
     unopenedSeen = unopenedSeen.filter { retained.contains($0.key) }
   }
 
-  mutating func persistTranscriptCache(including sessionID: String) {
+  mutating func persistTranscriptCache(including sessionID: String, loaded: [OpenCodeTranscriptItem]? = nil) {
     guard !LabTranscriptDiskCache.isDisabled else { return }
     @Dependency(\.homeSnapshotDate) var snapshotDate
     let now = snapshotDate.now
@@ -267,13 +288,19 @@ extension HomeFeature.State {
     let status = statusSnapshot()
     let openID = sessionDetail?.session?.id
     let serverID = server.persistenceID
+    let key = StorageSessionKey(serverID: serverID, sessionID: sessionID)
+    @Shared(.storageClearedSessions) var clearedSessions
+    if clearedSessions.contains(key) {
+      guard sessionID == openID else { return }
+      $clearedSessions.withLock { _ = $0.remove(key) }
+    }
     let pinnedKeys = Set(pinnedSessionKeys)
-    var validUpdatedAt: [String: Date] = [:]
-    validUpdatedAt.reserveCapacity(sessions.count)
+    var listed: [String: OpenCodeSession] = [:]
+    listed.reserveCapacity(sessions.count)
     var priorities: [String: CachedTranscriptSnapshots.Priority] = [:]
     priorities.reserveCapacity(sessions.count)
     for session in sessions {
-      validUpdatedAt[session.id] = session.updatedAt
+      listed[session.id] = session
       priorities[session.id] = CachedTranscriptSnapshots.Priority(
         needsInput: status.attention.contains(session.id),
         isWorking: status.busy.contains(session.id),
@@ -282,23 +309,24 @@ extension HomeFeature.State {
       )
     }
     let updates = sessions.first { $0.id == sessionID }.flatMap { session in
-      transcriptCache[sessionID].map { items -> [CachedTranscriptSnapshots.Entry] in
+      (loaded ?? transcriptCache[sessionID]).map { items -> [CachedTranscriptSnapshots.Entry] in
         // Reading the open session again and finding nothing new keeps the
         // access time opening it stamped (`touchCachedTranscript`): a fresh
-        // stamp on every read rewrote the whole cache file each time.
+        // stamp on every read rewrote its entry each time.
         let existing = session.id == openID
           ? cachedTranscriptSnapshots.entries.first { $0.serverID == serverID && $0.sessionID == session.id }
           : nil
-        let itemsUnchanged = existing.map { $0.items == items } ?? false
+        let itemsUnchanged = existing.map { CachedTranscriptSnapshots.merged($0.items, items) == $0.items } ?? false
         let stamps = session.id == openID && !itemsUnchanged
         return [CachedTranscriptSnapshots.Entry(
           serverID: serverID,
           sessionID: session.id,
           updatedAt: session.updatedAt,
-          items: itemsUnchanged ? existing!.items : items,
+          items: items,
           lastAccessedAt: stamps ? validNow : nil,
           priority: priorities[session.id]?.nonEmpty,
-          watermark: transcriptWatermarks[sessionID]
+          watermark: transcriptWatermarks[sessionID],
+          session: session
         )]
       }
     } ?? []
@@ -306,9 +334,10 @@ extension HomeFeature.State {
     guard updated.upsertEntries(
       for: serverID,
       with: updates,
-      validUpdatedAt: validUpdatedAt,
+      listed: listed,
       priorities: priorities,
-      now: validNow
+      now: validNow,
+      maximumAge: conversationsMaximumAge
     ) else { return }
     $cachedTranscriptSnapshots.withLock { $0 = updated }
   }

@@ -122,7 +122,6 @@ struct PlaygroundHostView: View {
   @State private var motionFrameCount = 0
   @State private var detectedJumps: [MotionWatchEvent] = []
   @State private var scenarioTask: Task<Void, Never>?
-  @State private var floatingCallTask: Task<Void, Never>?
   @State private var loopTask: Task<Void, Never>?
   @State private var loopingAction: String?
 
@@ -180,11 +179,9 @@ struct PlaygroundHostView: View {
       loopTask?.cancel()
       loopTask = nil
       loopingAction = nil
-      floatingCallTask?.cancel()
       #if DEBUG
       _ = MotionXRay.shared.stop(emitToServer: false)
       #endif
-      FloatingCallCenter.shared.scene = nil
       host.shutdown()
       OnePickerTunables.register()
       TuningStore.shared.setJumps([])
@@ -200,7 +197,6 @@ struct PlaygroundHostView: View {
         store: host.store,
         initiallyOpenDrawer: playground == .sessionList && drawerConfig.preset != .catchUp
       )
-      .environment(\.raiseToEar, host.dependencies.raiseToEar)
     }
   }
 
@@ -214,7 +210,6 @@ struct PlaygroundHostView: View {
     OnePickerTunables.register()
     ComposerMorphTunables.registerPlusMenuSheet()
     TranscriptTunables.register()
-    FloatingCallTunables.register()
   }
 
   private var currentPresetName: String {
@@ -390,35 +385,8 @@ struct PlaygroundHostView: View {
       host.engine.setDockedRequest(.permission, in: host.store)
     case "question":
       host.engine.setDockedRequest(.question, in: host.store)
-    case "floatingCall":
-      startFloatingCall()
-    case "floatIdle", "floatListening", "floatAgent", "floatBoth", "floatTool", "floatRequest", "floatLive":
-      let scene: FloatingCallScene? = switch action {
-      case "floatIdle": .idle
-      case "floatListening": .listening
-      case "floatAgent": .agentSpeaking
-      case "floatBoth": .bothSpeaking
-      case "floatTool": .thinking
-      case "floatRequest": .needsInput
-      default: nil
-      }
-      withFloatingCall { FloatingCallCenter.shared.scene = scene }
-    case "floatExpand":
-      withFloatingCall {
-        FloatingCallCenter.shared.requestPanel(true)
-        try? await Task.sleep(for: .seconds(3))
-        FloatingCallCenter.shared.requestPanel(false)
-      }
     case "title":
       TitleLoadingReplay.shared.play()
-    case "call":
-      floatingCallTask?.cancel()
-      FloatingCallCenter.shared.scene = nil
-      composerCategory = .voice
-      host.engine.playVoiceCallSequence(in: host.store, bridge: host.bridge, dependencies: host.dependencies) { step in
-        composerState = step
-        syncPlaygroundStatus()
-      }
     case "picker", "level":
       guard playground == .composer else {
         // Played once the Composer playground is up.
@@ -471,52 +439,6 @@ struct PlaygroundHostView: View {
       }
     }
     syncPlaygroundStatus()
-  }
-
-  /// Start Floating Call: the empty composer, then a real call from its phone button (the scripted
-  /// lab call: you speak, the agent answers), breaking out into the orb; its
-  /// panel opens after a few seconds and folds back.
-  /// Runs `scene` on the floating call, starting one first when none is up.
-  private func withFloatingCall(_ scene: @escaping @MainActor () async -> Void) {
-    if host.store.sessionDetail?.voice != nil {
-      floatingCallTask?.cancel()
-      floatingCallTask = Task { @MainActor in await scene() }
-      return
-    }
-    startFloatingCall(showsPanel: false)
-    let started = floatingCallTask
-    floatingCallTask = Task { @MainActor in
-      await started?.value
-      try? await Task.sleep(for: .seconds(2.2))
-      guard !Task.isCancelled else { return }
-      await scene()
-    }
-  }
-
-  private func startFloatingCall(showsPanel: Bool = true) {
-    floatingCallTask?.cancel()
-    host.engine.cancelTasks()
-    FloatingCallCenter.shared.scene = nil
-    composerCategory = .composer
-    composerState = .empty
-    host.applyComposerState(.empty)
-    floatingCallTask = Task { @MainActor in
-      try? await Task.sleep(for: .milliseconds(900))
-      guard !Task.isCancelled else { return }
-      // As a tap on the drawer's Call button would: out of it, while the
-      // drawer is open; otherwise the call appears where it rests.
-      FloatingCallCenter.shared.breakoutFrom = FloatingCallCenter.shared.landingButton
-      withDependencies { $0 = host.dependencies } operation: {
-        host.store.send(.sessionDetail(.presented(.voiceTapped)))
-      }
-      guard showsPanel else { return }
-      try? await Task.sleep(for: .seconds(7))
-      guard !Task.isCancelled else { return }
-      FloatingCallCenter.shared.requestPanel(true)
-      try? await Task.sleep(for: .seconds(3.5))
-      guard !Task.isCancelled else { return }
-      FloatingCallCenter.shared.requestPanel(false)
-    }
   }
 
   private func drainRemoteCommands() {
@@ -672,7 +594,7 @@ struct PlaygroundHostView: View {
         setTimeScale(scale)
       }
       scenarioTask = Task { @MainActor in
-        let composerActions: Set<String> = ["plusPhotos", "plusMenu", "modelSheet", "picker", "level", "dictation", "send", "call", "floatingCall", "autocomplete"]
+        let composerActions: Set<String> = ["plusPhotos", "plusMenu", "modelSheet", "picker", "level", "dictation", "send", "autocomplete"]
         let transcriptActions: Set<String> = ["stream", "promote", "tools", "disclosures", "jump"]
         if composerActions.contains(actionName), playground != .composer {
           onSelectPlayground(.composer)

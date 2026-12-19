@@ -58,7 +58,6 @@ extension HomeFeature.State {
           selectedTranscriptFetch == nil,
           pendingSubagentPush == nil,
           let detail = sessionDetail,
-          detail.voice.map({ !$0.phase.isTerminal }) != true,
           detail.carriedDictation == nil else { return nil }
     if let launchSession = openAtLaunchSession() {
       // Already there, or words waiting in a new session: it stays.

@@ -155,14 +155,64 @@ nonisolated enum AgentFileLoader {
     var lastModified: String?
   }
 
+  static var cacheRoot: URL {
+    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+      .appending(path: "AgentFiles", directoryHint: .isDirectory)
+  }
+
   /// Caches/AgentFiles/<hash of server + path>/<name>.
   static func cacheURL(server: OpenCodeServer, absolutePath: String, name: String) -> URL {
     let digest = SHA256.hash(data: Data("\(server.persistenceID)|\(absolutePath)".utf8))
     let key = digest.prefix(12).map { String(format: "%02x", $0) }.joined()
-    let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-    return base.appending(path: "AgentFiles", directoryHint: .isDirectory)
+    return cacheRoot
       .appending(path: key, directoryHint: .isDirectory)
       .appending(path: AttachmentFileType.sanitizedName(name), directoryHint: .notDirectory)
+  }
+
+  struct CachedFile: Equatable, Sendable {
+    var folder: URL
+    var file: URL
+    var bytes: Int64
+    var lastUsed: Date
+  }
+
+  static func cachedFiles(in root: URL = cacheRoot) -> [CachedFile] {
+    let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey]
+    let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+    return folders.compactMap { folder -> CachedFile? in
+      guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return nil }
+      let contents = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? []
+      var bytes: Int64 = 0
+      var file: URL?
+      var modified: Date?
+      for url in contents {
+        let values = try? url.resourceValues(forKeys: Set(keys))
+        bytes += Int64(values?.fileSize ?? 0)
+        if url.pathExtension != "validators" {
+          file = url
+          modified = values?.contentModificationDate
+        }
+      }
+      guard let file else { return nil }
+      return CachedFile(folder: folder, file: file, bytes: bytes, lastUsed: StorageAttribution.lastUsed(file, modified: modified))
+    }
+  }
+
+  static func trimCache(in root: URL = cacheRoot, to limit: Int64, keeping: URL?) {
+    let files = cachedFiles(in: root)
+    var total = files.reduce(0) { $0 + $1.bytes }
+    guard total > limit else { return }
+    let kept = keeping?.deletingLastPathComponent().standardizedFileURL
+    for file in files.sorted(by: { $0.lastUsed < $1.lastUsed }) where total > limit {
+      guard file.folder.standardizedFileURL != kept else { continue }
+      do {
+        try FileManager.default.removeItem(at: file.folder)
+        total -= file.bytes
+      } catch {
+        AppLog.network.error("Agent files: couldn’t trim a file (\((error as NSError).code))")
+      }
+    }
+    AppLog.network.info("Agent files: trimmed disk cache to \(total) bytes")
   }
 
   /// Downloads `request` to `destination`, reporting `(received, expected)`.
@@ -201,6 +251,7 @@ nonisolated enum AgentFileLoader {
     guard let http = response as? HTTPURLResponse else { throw AgentFileError.network("The server sent an unexpected response.") }
     if http.statusCode == 304, FileManager.default.fileExists(atPath: destination.path) {
       noteContact(contact, server: server, requestURL: request.url, responseURL: http.url)
+      StorageAttribution.markUsed(destination)
       return destination
     }
     if let error = AgentFileError.from(status: http.statusCode) {
@@ -218,6 +269,11 @@ nonisolated enum AgentFileLoader {
       try? data.write(to: sidecar)
     } else {
       try? FileManager.default.removeItem(at: sidecar)
+    }
+    StorageAttribution.record(StorageAttribution.current(), at: destination)
+    StorageAttribution.markUsed(destination)
+    if destination.path.hasPrefix(cacheRoot.path), let limit = StoragePolicy.current().limit.bytes {
+      trimCache(to: limit, keeping: destination)
     }
     return destination
   }

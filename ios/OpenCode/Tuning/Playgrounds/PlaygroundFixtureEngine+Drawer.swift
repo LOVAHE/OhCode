@@ -8,7 +8,7 @@ extension PlaygroundFixtureEngine {
 
   struct DrawerConfiguration: Equatable {
     var preset: SessionListPlaygroundPreset = .richMix
-    var shortcuts: DrawerShortcutsMode = .both
+    var shortcuts: DrawerShortcutsMode = .catchUp
     var sections: DrawerSectionsMode = .both
     var longTitles = false
     var includesMuted = true
@@ -22,9 +22,7 @@ extension PlaygroundFixtureEngine {
     state: HomeFeature.State,
     pinnedKeys: [String],
     unreadKeys: Set<String>,
-    mutedKeys: Set<String>,
-    whatsNewSeenIDs: Set<String>,
-    whatsNewEnabled: Bool
+    mutedKeys: Set<String>
   ) {
     let baseTitles: [(String, String, Int, TimeInterval)] = [
       ("ses_pg_1", "Playgrounds for tuning the transcript and session list", 0, -120),
@@ -133,17 +131,15 @@ extension PlaygroundFixtureEngine {
     // Apply shortcuts mode override
     let effectiveShortcuts: DrawerShortcutsMode = configuration.preset == .minimal || configuration.preset == .empty
       ? .none : configuration.shortcuts
-    if effectiveShortcuts == .whatsNew || effectiveShortcuts == .none {
+    switch effectiveShortcuts {
+    case .none:
       attentionIDs.removeAll()
       unreadIDs.removeAll()
-    } else if effectiveShortcuts == .catchUp || effectiveShortcuts == .both {
+    case .catchUp:
       if unreadIDs.isEmpty, let first = builtSessions.dropFirst().first {
         unreadIDs.insert(first.id)
       }
     }
-
-    let showsWhatsNew = effectiveShortcuts == .both || effectiveShortcuts == .whatsNew
-    let seenWhatsNew: Set<String> = showsWhatsNew ? [] : Set(WhatsNewEntry.all.map(\.id))
 
     // Mark unread sessions by clearing their viewedMilliseconds
     for index in builtSessions.indices where unreadIDs.contains(builtSessions[index].id) {
@@ -212,7 +208,7 @@ extension PlaygroundFixtureEngine {
     let unreadKeys = Set(unreadIDs.map { "\(serverID)|\($0)" })
     let mutedKeys = Set(mutedIDs.map { "\(serverID)|\($0)" })
 
-    return (home, pinnedKeys, unreadKeys, mutedKeys, seenWhatsNew, showsWhatsNew)
+    return (home, pinnedKeys, unreadKeys, mutedKeys)
   }
 }
 #endif

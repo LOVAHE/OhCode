@@ -40,7 +40,6 @@ extension PlaygroundFixtureEngine {
     setDockedRequest(.none, in: store)
 
     guard var detail = store.sessionDetail else { return }
-    detail.voice = nil
     detail.dictationHold = nil
     detail.dictationPhase = .idle
     detail.dictationBase = ""
@@ -154,54 +153,6 @@ extension PlaygroundFixtureEngine {
       bridge.send(.setFocus(false))
       DictationLevels.shared.set(0)
 
-    case .callConnecting:
-      configureCall(&detail, phase: .connecting)
-
-    case .callIdle:
-      configureCall(&detail, connectedSecondsAgo: 42)
-      VoiceAudioLevels.shared.setLevels(user: 0.02, assistant: 0.02)
-
-    case .callYouSpeaking:
-      configureCall(&detail, connectedSecondsAgo: 64)
-      startVoiceLevelAnimation(userSpeaking: true, agentSpeaking: false)
-
-    case .callAgentSpeaking:
-      configureCall(&detail, connectedSecondsAgo: 88) { $0.isAssistantSpeaking = true }
-      startVoiceLevelAnimation(userSpeaking: false, agentSpeaking: true)
-
-    case .callBothSpeaking:
-      configureCall(&detail, connectedSecondsAgo: 105) { $0.isAssistantSpeaking = true }
-      startVoiceLevelAnimation(userSpeaking: true, agentSpeaking: true)
-
-    case .callMuted:
-      configureCall(&detail, connectedSecondsAgo: 120) { $0.isMuted = true }
-      startVoiceLevelAnimation(userSpeaking: false, agentSpeaking: true)
-
-    case .callReconnecting:
-      configureCall(&detail, connectedSecondsAgo: 140) { $0.isReconnecting = true }
-
-    case .callCaptions:
-      configureCall(&detail, connectedSecondsAgo: 151) { voice in
-        voice.captions = [
-          .init(id: "cap_u1", role: .user, text: "Can we make the bottom composer more compact, like 46 points tall?"),
-          .init(id: "cap_a1", role: .assistant, text: "Sure — I’ve added the Compact preset with a 46 pt bar height, 38 pt side margin, and 32 pt trailing circle."),
-          .init(id: "cap_u2", role: .user, text: "Keep the touch targets at 44 points though."),
-        ]
-        voice.liveAssistantItemID = "cap_a2"
-        voice.liveAssistantText = "Every button keeps a 44 by 44 point hit target while its visual circle scales independently."
-      }
-      startVoiceLevelAnimation(userSpeaking: false, agentSpeaking: true, streamingCaptionsInto: store)
-
-    case .callNeedsInput:
-      configureCall(&detail, connectedSecondsAgo: 95) { $0.targetNeedsInput = true }
-      VoiceAudioLevels.shared.setLevels(user: 0.04, assistant: 0.04)
-
-    case .callEnded:
-      configureCall(&detail, phase: .dropped)
-
-    case .callFailed:
-      configureCall(&detail, phase: .failed("Couldn’t connect to the voice service. Check your connection and try again."))
-
     case .permissionDock:
       store.send(.playgroundSetSessionDetail(detail))
       setDockedRequest(.permission, in: store)
@@ -253,31 +204,6 @@ extension PlaygroundFixtureEngine {
     }
   }
 
-  /// Plays the full Voice Call lifecycle sequence automatically:
-  /// Connecting -> Connected Idle -> You Speaking -> Agent Speaking (with captions) -> Both -> Ended.
-  func playVoiceCallSequence(
-    in store: StoreOf<HomeFeature>,
-    bridge: ComposerPlaygroundBridge,
-    dependencies: DependencyValues? = nil,
-    onStateChanged: @escaping (ComposerPlaygroundState) -> Void
-  ) {
-    playComposerSequence(
-      [
-        (.callConnecting, 1_100),
-        (.callIdle, 900),
-        (.callYouSpeaking, 1_800),
-        (.callAgentSpeaking, 1_800),
-        (.callCaptions, 2_600),
-        (.callBothSpeaking, 1_500),
-        (.callEnded, 1_200),
-      ],
-      in: store,
-      bridge: bridge,
-      dependencies: dependencies,
-      onStateChanged: onStateChanged
-    )
-  }
-
   /// Plays the full Dictation lifecycle sequence automatically:
   /// Hold to Talk -> Locked (Streaming words) -> Finishing -> Typing 1 Line.
   func playDictationSequence(
@@ -298,22 +224,6 @@ extension PlaygroundFixtureEngine {
       dependencies: dependencies,
       onStateChanged: onStateChanged
     )
-  }
-
-  private func configureCall(
-    _ detail: inout SessionFeature.State,
-    phase: VoiceFeature.State.Phase = .live,
-    connectedSecondsAgo: TimeInterval? = nil,
-    update: (inout VoiceFeature.State) -> Void = { _ in }
-  ) {
-    var voice = VoiceFeature.State(server: Self.server, session: detail.session!)
-    voice.phase = phase
-    if let connectedSecondsAgo {
-      voice.connectedAt = .now.addingTimeInterval(-connectedSecondsAgo)
-    }
-    voice.startedTarget = voice.target
-    update(&voice)
-    detail.voice = voice
   }
 
   private func playComposerSequence(
@@ -535,37 +445,6 @@ extension PlaygroundFixtureEngine {
     }
   }
 
-  func startVoiceLevelAnimation(
-    userSpeaking: Bool,
-    agentSpeaking: Bool,
-    streamingCaptionsInto store: StoreOf<HomeFeature>? = nil
-  ) {
-    audioAnimationTask?.cancel()
-    let extraWords = ["And", "you", "can", "roll", "the", "dice", "on", "the", "composer", "group", "anytime."]
-    audioAnimationTask = Task { @MainActor in
-      let start = AnimationTimeScale.shared.now()
-      var wordIndex = 0
-      var lastWordTime = 0.0
-      while !Task.isCancelled {
-        let elapsed = max(0, AnimationTimeScale.shared.now() - start)
-        let u = userSpeaking ? VoiceScriptedDemo.continuousSpeechLevel(at: elapsed, rate: 4.5, seed: 0.4) : 0.01
-        let a = agentSpeaking ? VoiceScriptedDemo.continuousSpeechLevel(at: elapsed, rate: 4.2, seed: 1.9) : 0.01
-        VoiceAudioLevels.shared.setLevels(user: u, assistant: a)
-        if let store, wordIndex < extraWords.count, elapsed - lastWordTime >= 0.22 {
-          lastWordTime = elapsed
-          let word = extraWords[wordIndex]
-          wordIndex += 1
-          if var detail = store.sessionDetail, var voice = detail.voice {
-            voice.liveAssistantText += " " + word
-            detail.voice = voice
-            store.send(.playgroundSetSessionDetail(detail))
-          }
-        }
-        try? await Task.sleep(for: .milliseconds(16))
-      }
-    }
-  }
-
   func startDictationLevelAnimation(streamingInto store: StoreOf<HomeFeature>? = nil) {
     audioAnimationTask?.cancel()
     let words = ["like", "a", "widget,", "a", "gizmo,", "on", "the", "desktop", "tuning", "surface."]
@@ -575,7 +454,7 @@ extension PlaygroundFixtureEngine {
       var lastWordTime = 0.0
       while !Task.isCancelled {
         let elapsed = max(0, AnimationTimeScale.shared.now() - start)
-        let level = VoiceScriptedDemo.continuousSpeechLevel(at: elapsed, rate: 4.6, seed: 0.9)
+        let level = Self.speechLevel(at: elapsed, rate: 4.6, seed: 0.9)
         DictationLevels.shared.set(level)
         if let store, wordIndex < words.count, elapsed - lastWordTime >= 0.25 {
           lastWordTime = elapsed
@@ -589,6 +468,13 @@ extension PlaygroundFixtureEngine {
         try? await Task.sleep(for: .milliseconds(16))
       }
     }
+  }
+
+  /// A syllable-shaped level for one speaker while a speaking chip is held.
+  private static func speechLevel(at t: Double, rate: Double = 4.5, seed: Double = 0.7) -> Float {
+    let syllable = abs(sin(t * .pi * rate + seed))
+    let jitter = 0.7 + 0.3 * sin(t * 6.8 + seed * 2.3)
+    return Float(0.22 + 0.68 * syllable * jitter)
   }
 }
 #endif

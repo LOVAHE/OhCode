@@ -35,8 +35,6 @@ final class TapTargetAuditTests: SessionLabUITestCase {
     var environment = super.launchEnvironment
     environment["OPENCODE_LAB_TAP_ACTIONS"] = recordedActions.joined(separator: ",")
     environment["OPENCODE_LAB_TAP_ACTIONS_RELEASABLE"] = releasableActions.joined(separator: ",")
-    environment["OPENCODE_LAB_VOICE_DEMO"] = "1"
-    environment["OPENCODE_LAB_VOICE_MUTE_OUTPUT"] = "1"
     return environment
   }
 
@@ -168,10 +166,9 @@ final class TapTargetAuditTests: SessionLabUITestCase {
     report()
   }
 
-  /// Background work's capsule and the drawer's rows and buttons, its Call
-  /// button included.
+  /// Background work's capsule and the drawer's rows and buttons.
   func testPillsAndDrawerTakeTapsAcrossTheirTargets() async throws {
-    recordedActions = ["sessionTapped", "newSessionTapped", "drawerCallTapped"]
+    recordedActions = ["sessionTapped", "newSessionTapped"]
     try await open("background-work")
     let capsule = app.buttons["background-activity"]
     XCTAssertTrue(capsule.waitForExistence(timeout: 8))
@@ -183,7 +180,6 @@ final class TapTargetAuditTests: SessionLabUITestCase {
     try await waitUntil(timeout: 8) { self.firstDrawerRow.isHittable }
     try await settle()
     sweep("drawer")
-    audit(drawerCallButton, "Call", .action("drawerCallTapped"))
     // It also closes the drawer.
     audit(app.buttons["New Session"], "New Session", .action("newSessionTapped", then: .openDrawer))
     audit(app.buttons["drawer-search"], "search", .shows(app.textFields["Search sessions"], undo: .tap(app.buttons["drawer-search-cancel"])))

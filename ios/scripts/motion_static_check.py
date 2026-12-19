@@ -128,7 +128,6 @@ SIGNATURE_SPRING_ALLOWLIST: frozenset[str] = frozenset({
     "OpenCode/Transcript/TranscriptTunables.swift",
     "OpenCode/Composer/ComposerSendTransition.swift",
     "OpenCode/Composer/PlusMenu/PhotoFlight.swift",
-    "OpenCode/Voice/FloatingCallStages.swift",
     "OpenCode/Drawer/CatchUpFinish.swift",
     "OpenCode/Transcript/TranscriptTextReveal.swift",
     "OpenCode/Transcript/AgentMessageReveal.swift",
@@ -146,7 +145,7 @@ MOTION_FILE_ALLOWLIST: dict[str, tuple[tuple[str, ...], str]] = {
         ("literal-timing",),
         "Two-half-life phosphor decay envelope (peak rise and duration are Tunables).",
     ),
-    "OpenCode/Voice/DotScopeView.swift": (
+    "OpenCode/Core/DotScope/DotScopeView.swift": (
         ("literal-timing", "linear-on-spatial"),
         "240 Hz fixed-step audio-reactive LED simulation and MTKView loop.",
     ),
@@ -177,7 +176,6 @@ MOTION_UI_PREFIXES = (
     "OpenCode/Media/",
     "OpenCode/Browser/",
     "OpenCode/Settings/",
-    "OpenCode/Voice/",
     "OpenCode/Tuning/",
     "OpenCode/App/",
     "OpenCodeShare/",

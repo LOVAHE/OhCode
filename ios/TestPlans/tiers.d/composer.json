@@ -7,7 +7,6 @@
         "OpenCode/Session/SessionView.swift",
         "OpenCode/Session/SessionFeature.swift",
         "OpenCodeUITests/ApprovalFlowTests.swift",
-        "OpenCodeUITests/AgentSelectionLabTests.swift",
         "OpenCodeUITests/HideModelsLabTests.swift",
         "OpenCodeUITests/KeyboardInsetLabTests.swift",
         "OpenCodeUITests/NewSessionLabTests.swift",
@@ -28,7 +27,6 @@
       "tests": [
         "ComposerTouchTargetTests",
         "ApprovalFlowTests",
-        "AgentSelectionLabTests",
         "HideModelsLabTests",
         "ModelPickAppliesLabTests",
         "PlusMenuLabTests",
@@ -90,7 +88,6 @@
         "TapTargetAuditTests/testControlsTakeTapsAtLargeText",
         "OpticalInsetLabTests/testComposerAndCapsuleGlyphsSitEquallyInsetAtRest",
         "OpticalInsetLabTests/testPillGlyphsSitEquallyInsetAtRest",
-        "OpticalInsetLabTests/testCallStatusPillGlyphSitsInItsEndCap",
         "PickerInteractionsLabTests",
         "SentImageFlightLabTests",
         "ComposerFocusLabTests"

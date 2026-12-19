@@ -118,8 +118,9 @@ nonisolated final class CoalescedDiskCache<
   }
 
   func readDisk(_ key: String) -> DiskRecord? {
-    guard let file = file(key) else { return nil }
-    return Self.decode(file)
+    guard let file = file(key), let record = Self.decode(file) else { return nil }
+    StorageAttribution.markUsed(file)
+    return record
   }
 
   func writeDisk(_ record: DiskRecord, key: String) {

@@ -10,7 +10,6 @@ struct PlusMenuGlassSurface: View {
   let items: [AttachmentMenuItem]
   let highlighted: AttachmentMenuItem?
   let onChoose: (AttachmentMenuItem) -> Void
-  let onPaste: ([NSItemProvider]) -> Void
   let onDismiss: () -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var colorScheme
@@ -25,7 +24,7 @@ struct PlusMenuGlassSurface: View {
         isOpen: isOpen, handsOff: handsOff, items: items,
         buttonCenterX: anchors.buttonCenterXInMenu, highlighted: highlighted,
         reduceMotion: reduceMotion, colorScheme: colorScheme, dynamicTypeSize: dynamicTypeSize,
-        onChoose: onChoose, onPaste: onPaste, onDismiss: onDismiss
+        onChoose: onChoose, onDismiss: onDismiss
       )
       // A remote-keyboard window only receives touches in the keyboard region.
       // Keep an app-window scrim as well, covering the header and composer.
@@ -45,9 +44,9 @@ struct PlusMenuGlassSurface: View {
 
 /// What of a morph crosses into the keyboard's region, drawn on the keyboard's
 /// own surface, under the + menu's: the keys composite above app windows, so a
-/// morph between the menu (which overlaps them) and a sheet resting on them
-/// lost its foot there. `content` is a second copy of the morph, observing the
-/// same `ComposerMorph`, so it runs the same springs; it shows only below the
+/// morph between the menu (which overlaps them) and the photo sheet lost its
+/// foot there as the keys came back. `content` is a second copy of the morph,
+/// observing the same `ComposerMorph`, so it runs the same springs; it shows only below the
 /// keyboard's top, and touches and accessibility stay with the app's copy.
 /// Without the guarded keyboard surface, the menu sits above the keys instead.
 ///
@@ -305,7 +304,6 @@ struct PlusMenuWindowBridge: UIViewRepresentable {
   let colorScheme: ColorScheme
   let dynamicTypeSize: DynamicTypeSize
   let onChoose: (AttachmentMenuItem) -> Void
-  let onPaste: ([NSItemProvider]) -> Void
   let onDismiss: () -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator() }
@@ -478,7 +476,7 @@ struct PlusMenuWindowBridge: UIViewRepresentable {
         menu: menu, seed: source.convert(latest.seed, to: host.view),
         isOpen: latest.isOpen, resumes: hostResumes, items: latest.items, buttonCenterX: latest.buttonCenterX,
         highlighted: latest.highlighted, reduceMotion: latest.reduceMotion,
-        onChoose: latest.onChoose, onPaste: latest.onPaste, onDismiss: latest.onDismiss,
+        onChoose: latest.onChoose, onDismiss: latest.onDismiss,
         onRetired: { [weak self] in
           guard let self, self.latest?.isOpen != true else { return }
           self.retire()
@@ -519,7 +517,6 @@ private struct PlusMenuWindowContent: View {
   let highlighted: AttachmentMenuItem?
   let reduceMotion: Bool
   let onChoose: (AttachmentMenuItem) -> Void
-  let onPaste: ([NSItemProvider]) -> Void
   let onDismiss: () -> Void
   let onRetired: () -> Void
   @State private var expanded: Bool
@@ -531,7 +528,7 @@ private struct PlusMenuWindowContent: View {
   init(
     menu: CGRect, seed: CGRect, isOpen: Bool, resumes: Bool, items: [AttachmentMenuItem], buttonCenterX: CGFloat,
     highlighted: AttachmentMenuItem?, reduceMotion: Bool,
-    onChoose: @escaping (AttachmentMenuItem) -> Void, onPaste: @escaping ([NSItemProvider]) -> Void,
+    onChoose: @escaping (AttachmentMenuItem) -> Void,
     onDismiss: @escaping () -> Void, onRetired: @escaping () -> Void
   ) {
     self.menu = menu
@@ -543,7 +540,6 @@ private struct PlusMenuWindowContent: View {
     self.highlighted = highlighted
     self.reduceMotion = reduceMotion
     self.onChoose = onChoose
-    self.onPaste = onPaste
     self.onDismiss = onDismiss
     self.onRetired = onRetired
     _expanded = State(initialValue: resumes && isOpen)
@@ -578,7 +574,7 @@ private struct PlusMenuWindowContent: View {
         PlusMenuRowsHost(
           items: items, buttonCenterX: buttonCenterX, highlighted: highlighted,
           isInteractive: isOpen, entranceProgress: expanded ? 1 : 0, menuWidth: menu.width,
-          onChoose: onChoose, onPaste: onPaste
+          onChoose: onChoose
         )
         .frame(width: menu.width, height: menu.height, alignment: .topLeading)
         // Carry the rows with the growing surface. Cropping full-size rows

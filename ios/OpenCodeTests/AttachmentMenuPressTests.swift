@@ -12,7 +12,7 @@ struct AttachmentMenuPressTests {
     .camera: CGRect(x: 20, y: 600, width: 200, height: 48),
     .photos: CGRect(x: 20, y: 648, width: 200, height: 48),
     .files: CGRect(x: 20, y: 696, width: 200, height: 48),
-    .paste: CGRect(x: 20, y: 744, width: 200, height: 48),
+    .location: CGRect(x: 20, y: 744, width: 200, height: 48),
   ]
   private var onButton: CGPoint { CGPoint(x: button.midX, y: button.midY) }
 
@@ -80,17 +80,6 @@ struct AttachmentMenuPressTests {
     press.moved(to: point(.files), button: button, rows: rows)
     #expect(press.ended(at: point(.files), button: button, rows: rows) == .choose(.files))
     #expect(log.value == ["selection", "lightTap"])
-  }
-
-  @Test func pasteIsNeverChosenByDrag() {
-    let log = LockIsolated<[String]>([])
-    let press = press(log)
-    press.began(isOpen: false)
-    _ = press.holdElapsed()
-    press.moved(to: point(.paste), button: button, rows: rows)
-    #expect(press.highlighted == nil)
-    #expect(press.ended(at: point(.paste), button: button, rows: rows) == .none)
-    #expect(log.value.isEmpty)
   }
 
   @Test func releasingBackOnTheCloseButtonCancels() {

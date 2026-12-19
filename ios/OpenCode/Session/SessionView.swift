@@ -25,8 +25,7 @@ struct SessionView: View {
   /// Set on a subagent pushed over its parent: the header trades the drawer
   /// button for Back, which goes to the parent.
   var onBack: (() -> Void)?
-  /// A pushed subagent shows the call its root owns (and follows to here).
-  var hostedCall: StoreOf<VoiceFeature>?
+  var tabBar: SessionTabBarContext?
   @Environment(\.scenePhase) var scenePhase
   @Environment(\.accessibilityReduceMotion) var reducedMotion
   @Environment(\.accessibilityReduceTransparency) var reduceTransparency
@@ -39,13 +38,9 @@ struct SessionView: View {
 #if !APP_STORE
   @Environment(\.composerPlaygroundBridge) var composerPlaygroundBridge
 #endif
-  @Environment(\.raiseToEar) private var raiseToEar
-  @Environment(\.floatingCallCenter) var floatingCallCenter
 #if DEBUG
   @Environment(\.motionXRay) var motionXRay
 #endif
-  @Dependency(\.liveSocketWarmer) private var liveSocketWarmer
-  @Dependency(\.sessionNotifications) var sessionNotifications
   @Dependency(\.diagnostics) private var diagnostics
   /// The header controls' laid-out height; the backdrop and pocket follow it.
   @State var headerHeight = SessionHeaderStyle.defaultHeaderHeight
@@ -69,8 +64,6 @@ struct SessionView: View {
   @State var messageFieldFocused = false
   /// The last `composerFocusRequest` acted on, and on which screen.
   @State private var handledFocusRequest: ComposerFocusRequest?
-  /// Counts the proximity sensor covered: each restarts the warm window.
-  @State private var warmNudges = 0
   /// The request panel's own height, which its glass grows to.
   @State var requestPanelHeight: CGFloat = 0
   /// The screen's height between the top safe area and the keyboard (or the
@@ -128,8 +121,6 @@ struct SessionView: View {
       dictationRetention.leavingHold = newValue
     }
   }
-  @Shared(.raiseToTalk) private var raiseToTalk = false
-  @Shared(.voiceEngine) private var voiceEngine = .gptLive
   @Shared(.developerMode) var developerMode = false
   @State var autocompleteController = AutocompleteMotionController()
   @State var autocompleteBridge = ComposerAutocompleteTextBridge()
@@ -151,8 +142,6 @@ struct SessionView: View {
   @State var sessionSheetDismissing = false
   /// Camera photos flying into the composer (New Plus Menu).
   @State var photoFlights = PhotoFlights()
-  /// The composer's frame and column for the resting orb's room (`orbClearance`).
-  @State var orbGeometry = OrbClearanceGeometry()
   /// One Picker: the composer's glass grown into the model list.
   @State var onePicker = OnePickerController()
   /// The message field taking the keyboard back as the model list folds.
@@ -167,8 +156,6 @@ struct SessionView: View {
   @State var locationGate = PresenceGate()
   @State var keepingLocationRowWhileMenuCloses = false
   @State var scrollEdgeBridge = SessionScrollEdgeBridge()
-  /// The call's rows, grown into the composer's glass.
-  @State var callRowsPanel = VoiceCallRowsPanel()
 
   init(
     store: StoreOf<SessionFeature>,
@@ -179,7 +166,7 @@ struct SessionView: View {
     onConnectionAction: @escaping (ServerConnectionNotice.Action) -> Void = { _ in },
     sidebarShown: Bool? = nil,
     onBack: (() -> Void)? = nil,
-    hostedCall: StoreOf<VoiceFeature>? = nil
+    tabBar: SessionTabBarContext? = nil
   ) {
     self.store = store
     self.onOpenSessions = onOpenSessions
@@ -189,25 +176,11 @@ struct SessionView: View {
     self.onConnectionAction = onConnectionAction
     self.sidebarShown = sidebarShown
     self.onBack = onBack
-    self.hostedCall = hostedCall
+    self.tabBar = tabBar
     LabMarks.markOnce("session_view_init", sessionID: store.session?.id)
   }
 
-  /// The call on this screen: its own, or the one its root owns.
-  var callStore: StoreOf<VoiceFeature>? {
-    store.scope(\.voice, action: \.voice.presented) ?? hostedCall
-  }
-
-  /// Whether this screen's active call (its own or its root's `hostedCall`) owns audio.
-  var callOwnsAudio: Bool {
-    callStore.map { !$0.phase.showsCard } ?? false
-  }
-
   var docksRequest: Bool { store.isAnsweringRequest }
-
-  /// An agent's screen request or link is on its card above the composer:
-  /// nothing else stands over it.
-  var holdsClientToolCard: Bool { callStore?.holdsClientToolCard == true }
 
   /// The composer's side margins at rest.
   var composerSideMargin: CGFloat {
@@ -225,38 +198,6 @@ struct SessionView: View {
   /// keyboard gap below it. Catch Up's card keeps its concentric clearance.
   var composerKeyboardSideMargin: CGFloat {
     onCatchUpOpen == nil ? ComposerTunables.keyboardHorizontalMargin.value : composerSideMargin
-  }
-
-  var hasCall: Bool { store.voice != nil || hostedCall != nil }
-
-  /// Raise to Talk listens on the screen in front with the app active, and
-  /// not on a Catch Up card. A call's own screen keeps listening under a
-  /// subagent (the ear moves its audio); the subagent hosting it doesn't.
-  var listensForRaise: Bool {
-    guard raiseToTalk, store.isVoiceAvailable, scenePhase == .active, onCatchUpOpen == nil else { return false }
-    if store.voice != nil { return true }
-    return hostedCall == nil && !store.isCovered
-  }
-
-  /// A call could start here soon on this iPhone's GPT-Live key.
-  var warmsPhoneConnection: Bool {
-    !isTuningPlayground && onCatchUpOpen == nil && !store.isCovered && store.voiceRoute.warmsPhoneConnection
-      && store.isVoiceAvailable && !hasCall && scenePhase == .active
-  }
-
-  /// The call's rows in the composer's glass: none while a pending
-  /// request's panel holds the glass.
-  var callRows: VoiceCallRows {
-    guard !docksRequest else { return VoiceCallRows() }
-    return VoiceCallRows(callStore)
-  }
-
-  /// The room the call's rows hold in the glass, as animated (none while a
-  /// pending request's panel holds it), and whether they show, through
-  /// their fold. The session makes the same room above the composer.
-  func callRowsRoom(showsRequestPanel: Bool) -> (room: CGFloat, shows: Bool) {
-    let room = showsRequestPanel ? 0 : callRowsPanel.room
-    return (room, room > 0 || !callRowsPanel.shown.isEmpty)
   }
 
   /// A pushed subagent's way back to its parent, where the drawer button is
@@ -311,38 +252,6 @@ struct SessionView: View {
 
   var sessionScaffold: some View {
     sessionContent
-    .task(id: listensForRaise) {
-      guard listensForRaise else { return }
-      await raiseToEar.monitor(
-        {
-          // The reducer decides; its `.send`s run before this returns.
-          store.send(.raisedToEar)
-          return store.voice != nil
-        },
-        { near in store.send(.atEarChanged(near)) },
-        { store.voice != nil },
-        // Covered on the way to the ear: warm the call's connection.
-        { if warmsPhoneConnection { warmNudges &+= 1 } }
-      )
-    }
-    // A GPT-Live connection kept warm (no session started, so free) for a
-    // minute after a call could start here, and again whenever the sensor
-    // is covered, so a call skips the connection setup. A nudge changes the
-    // id, which restarts the window.
-    .task(id: warmsPhoneConnection ? warmNudges : -1) {
-      let nudge = warmNudges
-      var stored = store.openAIAPIKey
-#if DEBUG
-      stored = stored ?? VoiceLabDemo.labAPIKey
-#endif
-      guard warmsPhoneConnection, let key = stored?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty
-      else { return }
-      let warmer = liveSocketWarmer
-      await LiveSocketWarmer.warmWindow(clock: ContinuousClock()) { warmer.warm(key) }
-      // The window ran out, the screen left or was covered: let it go cold.
-      // Not for a nudge (the next window carries on) or a call (it takes it).
-      if warmNudges == nudge, !hasCall { warmer.cool() }
-    }
     .toolbar(.hidden, for: .navigationBar)
     .toolbar(.hidden, for: .bottomBar)
     .background { SessionTunablesRegistration() }
@@ -430,31 +339,11 @@ struct SessionView: View {
     .safeAreaInset(edge: .bottom, spacing: 0) {
       ComposerGeometryScope {
       VStack(spacing: 0) {
-        if let voiceStore = callStore {
-          if case let .failed(message) = voiceStore.phase {
-            VoiceCallFailure(store: voiceStore, message: message)
-              .padding(.horizontal, 12)
-              .padding(.bottom, 6)
-          }
-          // A lost call says so in a pill above the composer (`VoiceCallStatusCapsule`).
-        }
         composerArea
           .padding(.bottom, onCatchUpOpen == nil ? 0 : CatchUpMetrics.composerClearance.bottom)
       }
-      // The column itself, not the pane: whether the call's card covers it.
-      .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-        if orbGeometry.column != frame { orbGeometry.column = frame }
-        if !store.isCovered { floatingCallCenter.noteComposerColumn(frame) }
-      }
       .readableColumn()
       .modifier(ComposerKeyboardStepHold())
-      // A floating call rests above the composer, and the transcript ends
-      // above the orb (measured without its room, or the orb would climb).
-      .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-        if orbGeometry.composer != frame { orbGeometry.composer = frame }
-        if !store.isCovered { floatingCallCenter.noteComposer(frame, besideSidebar: sidebarShown == true) }
-      }
-      .modifier(OrbClearancePadding(clearance: orbClearance, reducedMotion: reducedMotion))
       .background(alignment: .top) {
         ComposerTopEdge(bridge: scrollEdgeBridge)
           .frame(height: 0)
@@ -471,21 +360,6 @@ struct SessionView: View {
         scrollEdgeBridge.composerHeight = height
         requestPanelMeasures.inputs.composer = height
         syncRequestPanelInputs()
-      }
-      // Once per call: the call keeps running while the drawer swaps sessions.
-      .task(id: hasCall) {
-        callStore?.send(.startIfNeeded)
-      }
-#if APP_STORE
-      .sheet(item: Binding(
-        get: { callStore?.pendingAIConsent },
-        set: { if $0 == nil, callStore?.pendingAIConsent != nil { callStore?.send(.aiConsentAnswered(false)) } }
-      )) { provider in
-        VoiceAIConsentSheet(provider: provider) { callStore?.send(.aiConsentAnswered($0)) }
-      }
-#endif
-      .onChange(of: callRows, initial: true) { _, rows in
-        callRowsPanel.update(rows, reduceMotion: reducedMotion)
       }
       }
     }
@@ -516,7 +390,6 @@ struct SessionView: View {
     .environment(\.agentActivityScope, "\(store.server.persistenceID)|\(store.session?.id ?? "draft")")
     .environment(\.dotScopeCovered, store.isCovered)
     #if DEBUG
-    .modifier(VoiceLabTriggers(store: store, isEnabled: onCatchUpOpen == nil))
     .modifier(DictationLabTriggers(isEnabled: onCatchUpOpen == nil, onHold: {
       DictationLatency.touchDown()
       beginDictationHold()
@@ -572,7 +445,7 @@ struct SessionView: View {
           isOpen: attachmentMenu == .menu && (!photoSheet.isShown || photoSheetMenuTakesBack),
           handsOff: photoSheet.isShown && !photoSheetMenuTakesBack,
           items: attachmentMenuItems, highlighted: attachmentMenuPress.highlighted,
-          onChoose: tapAttachmentRow, onPaste: pasteAttachments, onDismiss: closeAttachmentMenu
+          onChoose: tapAttachmentRow, onDismiss: closeAttachmentMenu
         )
         #if DEBUG
         ComposerMorphTraceProbe(name: "plus-menu", generation: attachmentMenu == .menu ? 1 : 0)

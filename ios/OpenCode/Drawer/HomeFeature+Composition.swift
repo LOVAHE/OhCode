@@ -24,38 +24,24 @@ extension HomeFeature {
     var visibleScreen: VisibleScreen
     var browserPageID: UUID?
     var isInitialTranscriptInFlight: Bool
-    var voicePlacement: VoiceFeature.State.Placement?
-    var voiceCall: VoiceLiveActivity.Call?
     var systemPublication: SystemPublication
-    var voiceSessionBoardInput: State.VoiceSessionBoardInput?
     var dictationRecording: DictationLiveActivity.Recording?
-    var sessionActivityRun: SessionLiveActivity.Run?
     var sessionIndicators: [String: State.Indicator]
     var shareTargetsPublication: ShareTargetsPublication
     var hasSharedSend: Bool
     var noticeInput: InAppNoticeInput
-    var viewing: State.Viewing
-    var attentionSessionIDs: Set<String>
-    var appBadgePublication: AppBadgePublication
 
     init(_ state: inout State, noticeInput: InAppNoticeInput) {
       stackLeftovers = Self.makeStackLeftovers(&state)
       visibleScreen = state.visibleScreen
       browserPageID = state.sessionDetail?.browser.pageID
       isInitialTranscriptInFlight = state.isInitialTranscriptInFlight
-      voicePlacement = state.sessionDetail?.voice?.placement
-      voiceCall = state.sessionDetail?.voice.map(VoiceLiveActivity.Call.init)
       systemPublication = state.systemPublication
-      voiceSessionBoardInput = state.voiceSessionBoardInput
       dictationRecording = DictationLiveActivity.recording(in: state.recordingDetail)
-      sessionActivityRun = state.sessionActivityRun
       sessionIndicators = LabMarks.isEnabled ? state.sessionIndicators : [:]
       shareTargetsPublication = state.shareTargetsPublication
       hasSharedSend = state.sessionDetail?.sharedSend != nil
       self.noticeInput = noticeInput
-      viewing = state.viewing
-      attentionSessionIDs = state.attentionSessionIDs
-      appBadgePublication = state.appBadgePublication
     }
 
     static func makeStackLeftovers(_ state: inout State) -> [Int: StackLeftovers] {
@@ -73,7 +59,7 @@ extension HomeFeature {
       let effect = isFast
         ? sessions._reduce(into: &state, action: action)
         : full._reduce(into: &state, action: action)
-      return finishBuiltBody(&state, action, isFastStreamAction: isFast, effect: effect)
+      return finishBuiltBody(&state, effect: effect)
     }
   }
 
@@ -96,17 +82,7 @@ extension HomeFeature {
   }
 
   @inline(never)
-  private func finishBuiltBody(
-    _ state: inout State,
-    _ action: Action,
-    isFastStreamAction: Bool,
-    effect: Effect<Action>
-  ) -> Effect<Action> {
-    var effect = effect
-    // The fast path skips the watches below it, the followed run's too.
-    if isFastStreamAction, state.streamMovesSessionActivity(action) {
-      effect = .merge(effect, syncSessionActivity(&state))
-    }
+  private func finishBuiltBody(_ state: inout State, effect: Effect<Action>) -> Effect<Action> {
     // Unread or waiting work arriving, by whatever action (a failed
     // receipt included), ends an All Caught Up finish: its `.success` and
     // rest are cancelled, and clearing that work never replays it.
@@ -135,14 +111,10 @@ extension HomeFeature {
   private func applyHomeWatches(from oldBox: ReducerWatchBox<HomeWatchedValues>, into state: inout State) -> Effect<Action> {
     let old = oldBox.value
     var effects: [Effect<Action>] = []
-    // What’s New read on the pushed page is seen once the page closes, so
-    // its dots stay while you read and the drawer's row leaves on the way
-    // back. One watch over every way it closes: a binding or an action.
-    if old.isSettingsShown != state.isSettingsShown, state.closesWhatsNew {
-      effects.append(.send(.whatsNew(.closed)))
-    }
     if old.search != state.search {
       effects.append(sessionSearchChanged(&state))
+    } else if state.sessionPages.content != nil {
+      effects.append(contentSearchCacheChanged(&state))
     }
     // Only the screen on top shows its transcript: a subagent pushed over
     // it, its browser or Settings covers it (what arrives is new there).
@@ -167,17 +139,12 @@ extension HomeFeature {
 #if !APP_STORE
     let tracesFeature = TraceUploadsFeature()
 #endif
-    let whatsNewFeature = WhatsNewFeature()
     BindingReducer()
 #if !APP_STORE
     Scope(\.traces, action: \.traces) { tracesFeature }
 #endif
-    Scope(\.feedback, action: \.feedback) { FeedbackFeature() }
     EmptyReducer()
       .ifLet(\.$sendTo, action: \.sendTo) { SendToFeature() }
-    Scope(\.whatsNew, action: \.whatsNew) {
-      whatsNewFeature
-    }
 
     // Save the outgoing member before the presented reducer selects another
     // one. Drawer navigation instead saves in makeDetail/makeDraft.
@@ -240,8 +207,8 @@ extension HomeFeature {
     case .sessionDetail, .subagentStack,
          .serverEvent(.contentBatch), .serverEvent(.messageInvalidated),
          .catchUp,
-         .transcriptPrefetched, .cachedTranscriptRefreshed, .selectedTranscriptResponse,
-         .viewAcknowledged, .feedback:
+         .transcriptPrefetched, .cachedTranscriptRefreshed, .selectedTranscriptResponse, .coldCachedTranscriptLoaded,
+         .viewAcknowledged:
       reconcilesCatchUp = false
 #if !APP_STORE
     case .traces:
@@ -357,37 +324,9 @@ extension HomeFeature {
     effects: inout [Effect<Action>]
   ) {
     let old = oldBox.value
-    // Whoever moves a live call (the drawer, New Session, a draft's project)
-    // only edits its target; the voice model hears about it here.
-    let currentPlacement = state.sessionDetail?.voice?.placement
-    if old.voicePlacement != currentPlacement,
-       let oldPlacement = old.voicePlacement,
-       let newPlacement = currentPlacement,
-       oldPlacement.target != newPlacement.target || !newPlacement.abandonedCallIDs.isEmpty {
-      effects.append(.send(.sessionDetail(.presented(.voice(.presented(.targetChanged))))))
-    }
-
-    // The Live Activity follows the call wherever it moves; it is pushed
-    // only when what it shows changes, never per second.
-    let call = state.sessionDetail?.voice.map(VoiceLiveActivity.Call.init)
-    if old.voiceCall != call {
-      let content = VoiceLiveActivity.content(for: call, previous: state.voiceCallActivity, now: now)
-      if content != state.voiceCallActivity {
-        state.voiceCallActivity = content
-        let attributes = call.map(VoiceLiveActivity.attributes)
-        let voiceLiveActivity = voiceLiveActivity
-        effects.append(.run { _ in await voiceLiveActivity.update(content, attributes) })
-      }
-    }
-
     // Siri, Shortcuts, quick actions and Spotlight offer what the drawer does.
     if old.systemPublication != state.systemPublication {
       publishToSystem(state)
-    }
-
-    // The call's delegator reads what the drawer shows from here.
-    if old.voiceSessionBoardInput != state.voiceSessionBoardInput {
-      voiceSessionBoard.publish(state.voiceSessionBoard)
     }
 
     // The recording's Live Activity follows it across sessions, pushed only
@@ -401,12 +340,6 @@ extension HomeFeature {
         let dictationLiveActivity = dictationLiveActivity
         effects.append(.run { _ in await dictationLiveActivity.update(content, attributes) })
       }
-    }
-
-    // A run a send started follows its session's state here, from wherever
-    // it changes (stream, snapshots, the open screen, the background wait).
-    if old.sessionActivityRun != state.sessionActivityRun {
-      effects.append(syncSessionActivity(&state))
     }
 
     let currentIndicators = LabMarks.isEnabled ? state.sessionIndicators : [:]
@@ -441,52 +374,23 @@ extension HomeFeature {
     if old.noticeInput != nextNotice {
       effects.append(inAppNoticeSignalChanged(from: old.noticeInput, to: nextNotice, state: &state))
     }
-
-    // A session on screen clears its delivered notifications.
-    if old.viewing != state.viewing {
-      let threads = state.viewedNotificationThreads
-      if !threads.isEmpty {
-        let deliveredNotifications = deliveredNotifications
-        effects.append(.run { _ in await deliveredNotifications.removeAll(threads) })
-      }
-    }
-
-    // A request answered on any device clears its needs-input notifications.
-    if old.attentionSessionIDs != state.attentionSessionIDs {
-      let answered = old.attentionSessionIDs.subtracting(state.attentionSessionIDs)
-      if !answered.isEmpty, state.isConnected {
-        let deliveredNotifications = deliveredNotifications
-        effects.append(.run { _ in await deliveredNotifications.removeNeedsInput(answered) })
-      }
-    }
-
-    // The icon's badge counts what Catch Up holds.
-    let nextBadge = state.appBadgePublication
-    if old.appBadgePublication != nextBadge {
-      let next = nextBadge.ledger
-      if next != old.appBadgePublication.ledger {
-        effects.append(publishAppBadge(state, ledger: next))
-      }
-    }
   }
 
   var detailSessionsCore: some Reducer<State, Action> {
     let catchUp = CatchUpFeature()
     let settings = HomeSettingsFeature()
-    let notifications = HomeNotificationsFeature()
     let connection = HomeConnectionFeature()
     let session = SessionFeature(bodyCache: bodyCache.session)
-    let inboxSidebar = InboxSidebarFeature()
+    let archive = SessionArchiveFeature()
     let base: Reduce<State, Action> = CombineReducers {
       Scope(\.catchUpState, action: \.catchUp) {
         catchUp
       }
-      // Home first coordinates against the previous child state (permission
-      // changes and connection recovery), then the children settle that action.
+      // Home first coordinates against the previous child state (connection
+      // recovery), then the children settle that action.
       Reduce(core)
       Scope(\.settings, action: \.settings) { settings }
-      Scope(\.notifications, action: \.notifications) { notifications }
-      Scope(\.inboxSidebar, action: \.inboxSidebar) { inboxSidebar }
+      Scope(\.archive, action: \.archive) { archive }
       Scope(\.connection, action: \.connection) { connection }
     }
     .boxed()

@@ -97,13 +97,11 @@ struct PairedComputerOpensDrawerTests {
       ("navigated", { $0.detailGeneration += 1 }),
       ("Catch Up", { $0.catchUp = .init(queue: ["recent"], returnSessionID: nil) }),
       ("Settings", { $0.isSettingsShown = true }),
-      ("What’s New", { $0.whatsNew.isPresented = true }),
       ("delete confirmation", { $0.pendingDeletion = $0.sessions.first }),
       ("tap in flight", { $0.selectedTranscriptFetch = .init(sessionID: "recent", transition: $0.detailGeneration) }),
       ("push pending", { $0.pendingSubagentPush = pushed }),
       ("model picker", { $0.sessionDetail?.activePicker = .model }),
       ("requests sheet", { $0.sessionDetail?.activePicker = .requests }),
-      ("call", { let call = VoiceFeature.State(server: $0.server, draftDirectory: "/web", model: nil); $0.sessionDetail?.voice = call }),
       ("browser", { $0.sessionDetail?.browser.pageID = UUID() }),
     ]
     for (name, change) in changes {

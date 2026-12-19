@@ -23,8 +23,8 @@ Spec: [docs/composer.md](../../docs/composer.md).
 
 - **Questions are V2 forms:** Server questions arrive and are answered through `/api/form` (`FormModels.swift`, `RequestAnswer.swift`), cancelled with `DELETE`. Never re-introduce legacy question endpoints.
 - **Ambiguous inbox PATCH:** When replying to a permission or form request, an ambiguous `PATCH` failure must read the inbox to verify settlement; HTTP 409 is never success.
-- **Dictation audio:** Never `.allowBluetoothHFP` and never touch `AVAudioSession` before a press (`prepare()` only loads the model). Hold durations are `composer.dictationAudio.*` Tunables; the reducer reports how a press ended (`DictationClient.ends`) and when the composer moves on (`releaseHold`). A call starts only after `releaseHold(.call)` returns while dictation `holdsAudio`; session changes stay on `DictationAudio`'s serial queue. Voice call audio (`VoiceAudioClient.swift`, `VoiceAudioEngine.swift`, `VoiceCallSounds.swift`) is never changed for dictation.
-- **Haptics:** Docking a new pending request on the top screen (when not in a voice call) plays `.attention`; answering a request plays `.success` once (not `.tap` + `.success`); cancelling dictation plays `.cancel`.
+- **Dictation audio:** Never `.allowBluetoothHFP` and never touch `AVAudioSession` before a press (`prepare()` only loads the model). Hold durations are `composer.dictationAudio.*` Tunables; the reducer reports how a press ended (`DictationClient.ends`) and when the composer moves on (`releaseHold`); session changes stay on `DictationAudio`'s serial queue.
+- **Haptics:** Docking a new pending request on the top screen plays `.attention`; answering a request plays `.success` once (not `.tap` + `.success`); cancelling dictation plays `.cancel`.
 
 ## Verification
 

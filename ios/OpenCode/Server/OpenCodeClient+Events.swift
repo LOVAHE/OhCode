@@ -570,8 +570,12 @@ nonisolated extension OpenCodeClient {
         @Dependency(\.markdownStream) var markdownStream
         @Dependency(\.selfViewReceipts) var selfViewReceipts
         @Dependency(\.childListings) var childListings
+        @Dependency(\.readCoalescer) var readCoalescer
+        @Dependency(\.runWatch) var runWatch
         @Dependency(\.eventStreamFocus) var focus
         let batches = EventBatcher(continuation: continuation, markdown: markdownStream, isFocused: focus.contains)
+        var watchesRuns = false
+        defer { if watchesRuns { runWatch.streamEnded(serverID: server.persistenceID) } }
         var observation: NetworkObservation?
         var httpResponse: HTTPURLResponse?
         var endedWith: (any Error)?
@@ -627,6 +631,8 @@ nonisolated extension OpenCodeClient {
           }
           ServerContact.shared.heard(from: server.persistenceID)
           selfViewReceipts.streamConnected(serverID: server.persistenceID)
+          runWatch.streamOpened(serverID: server.persistenceID)
+          watchesRuns = true
           progress.connectedAt = DiagnosticsRecorder.processElapsedSeconds()
           perfConnectedAt = PerfRecording.sseConnected(status: http.statusCode)
           DiagnosticsRecorder.shared.stream(.connected, requestID: measured.id, correlation: measured.correlation,
@@ -657,6 +663,8 @@ nonisolated extension OpenCodeClient {
               await OpenCodeReadCache.shared.forgetModelCatalogs(serverID: server.persistenceID)
             }
             childListings.observe(event, serverID: server.persistenceID)
+            readCoalescer.invalidate(serverID: server.persistenceID)
+            runWatch.observe(event, serverID: server.persistenceID)
             if case let .sessionViewChanged(sessionID, idle) = event,
                selfViewReceipts.consumeEcho(serverID: server.persistenceID, sessionID: sessionID, idle: idle) {
               continue

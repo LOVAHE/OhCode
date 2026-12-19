@@ -32,36 +32,6 @@ nonisolated extension OpenCodeClient {
   }
 
   @concurrent
-  static func requestPrimaryAgents(
-    _ server: OpenCodeServer,
-    directory: String?
-  ) async throws(OpenCodeClientError) -> [OpenCodeAutocompleteAgent] {
-    let payload: DataPayload<[OpenCodeAutocompleteAgent]> = try await request(
-      path: "/api/agent",
-      query: locationQuery(directory),
-      timeout: 20,
-      server: server
-    )
-    return OpenCodeAutocompleteAgent.choosable(payload.data)
-  }
-
-  @concurrent
-  static func requestSwitchAgent(
-    _ server: OpenCodeServer,
-    sessionID: String,
-    agent: String
-  ) async throws(OpenCodeClientError) -> Void {
-    struct SwitchBody: Encodable { var agent: String }
-    _ = try await perform(
-      path: "/api/session/\(sessionID)/agent",
-      method: "POST",
-      body: encodedBody(SwitchBody(agent: agent)),
-      idempotency: .idempotent,
-      server: server
-    )
-  }
-
-  @concurrent
   static func requestCommands(
     _ server: OpenCodeServer,
     directory: String?

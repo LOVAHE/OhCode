@@ -80,16 +80,11 @@ extension SessionFeature {
       // its first send may have failed after creating the session, or
       // another model was picked while it was on its way.
       state.pendingModel = state.currentModel
-      adoptDraftAgent(session.id, in: &state)
       // A message that failed before the session existed now belongs to it.
       for failed in state.failedSends {
         undeliveredPrompts.keep(failed.pending, reason: failed.reason, serverKey: state.server.persistenceID, sessionID: session.id)
       }
-      // A call on the draft moves onto its session, as if it started there.
-      let call: Effect<Action> = state.voice?.isOnDraft == true
-        ? .send(.voice(.presented(.draftSessionCreated(session))))
-        : .none
-      return .merge(startPendingWork(&state, attempt: .initial), call)
+      return startPendingWork(&state, attempt: .initial)
 
     case let .promptFailed(sessionID, error, pending):
       guard Self.ownsDelivery(sessionID: sessionID, messageID: pending.messageID, in: state) else { return .none }
@@ -113,7 +108,6 @@ extension SessionFeature {
       // Only clear Working when no other local send is still moving.
       if !state.hasMovingLocalPrompt { state.isAwaitingReply = false }
       haptics.play(.error)
-      if !state.callOwnsAudio, sceneWindow.isFront, experimentalFeatures(.soundEffects) { soundEffects.play(.error) }
       return publishCache(state)
 
     case let .promptAdmitted(sessionID, messageID, requestEpoch):

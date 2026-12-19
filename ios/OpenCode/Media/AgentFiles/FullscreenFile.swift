@@ -92,7 +92,9 @@ nonisolated struct ViewerFile: Equatable, Sendable {
   func cachedCopy(server: OpenCodeServer) -> URL? {
     guard !reference.kind.isTimeBased, reference.movieBlob == nil, let (_, key) = original(server: server) else { return nil }
     let url = AgentFileLoader.cacheURL(server: server, absolutePath: key, name: reference.name)
-    return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+    StorageAttribution.markUsed(url)
+    return url
   }
 
   /// Expands a leading `~/` against the server's default directory when needed and

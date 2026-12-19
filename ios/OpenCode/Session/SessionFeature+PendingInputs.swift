@@ -66,7 +66,6 @@ extension SessionFeature {
       // A steer applies its pick now, whether its post is waiting, on its
       // way, or done (the server ignores the outbox applying it again).
       let pick = state.queuedPicks.removeValue(forKey: id)
-      let agentPick = state.queuedAgentPicks.removeValue(forKey: id)
       let change: Effect<Action>
       if !state.isRunning, state.promptStates[id]?.admission != .sent {
         // Parked with nothing running: steering it wakes the session, so
@@ -84,9 +83,6 @@ extension SessionFeature {
       }
       var effects = [change]
       if let pick, pick == state.pendingModel { effects.append(applyQueuedPick(pick, sessionID: session.id, server: state.server)) }
-      if let agentPick, agentPick == state.sendAgent {
-        effects.append(applyQueuedAgentPick(agentPick, sessionID: session.id, server: state.server))
-      }
       return .merge(effects)
 
     case let .pendingInputMoveToQueueTapped(id):
@@ -104,7 +100,6 @@ extension SessionFeature {
       haptics.play(.tap)
       // Queued, it no longer switches the run; a waiting pick waits with it.
       if let pick = state.pendingModel { state.queuedPicks[id] = pick }
-      if let agent = waitingAgent(state) { state.queuedAgentPicks[id] = agent }
       return changeDelivery(id, to: .queue, from: .steer, sessionID: session.id, in: &state)
 
     case let .pendingInputCancelTapped(id):
@@ -330,13 +325,14 @@ extension SessionFeature {
       if !(state.isInterrupting ? state.hasSteerOnItsWay : state.hasPendingLocalPrompt) {
         state.isAwaitingReply = false
       }
-      // Protect R1 before the effect queues its terminal read: R1's response
-      // can arrive between this action and refreshRequested below.
+      // A read in flight may predate the end: the terminal read follows it.
+      // With none in flight, it starts now. Never both, which read twice.
       let needsRefresh = wasRunning || state.refresh?.reason != .runState
-      if needsRefresh { state.refresh?.followup = .runState }
+      let followsInFlight = needsRefresh && state.refresh != nil
+      if followsInFlight { state.refresh?.followup = .runState }
       state.supersedeRunWork()
       return .merge(
-        needsRefresh ? .send(.refreshRequested(.runState)) : .none,
+        needsRefresh && !followsInFlight ? .send(.refreshRequested(.runState)) : .none,
         watchdog(&state),
         // A message from here waiting in the inbox keeps Working up while
         // the next run takes it. If none does (a queued message after Stop,
@@ -392,7 +388,6 @@ extension SessionFeature {
 
   private func removeQueuedInput(_ id: String, from state: inout State) {
     state.queuedPicks[id] = nil
-    state.queuedAgentPicks[id] = nil
     state.queuedInputs.removeAll { $0.id == id }
     state.pendingPromptPositions[id] = nil
     state.queuedInputImages[id] = nil
@@ -403,7 +398,6 @@ extension SessionFeature {
       state.queuedInputs[index].delivery = restoring
     }
     if restoring == .queue, let pick = state.pendingModel { state.queuedPicks[inputID] = pick }
-    if restoring == .queue, let agent = waitingAgent(state) { state.queuedAgentPicks[inputID] = agent }
   }
 
   private func changeDelivery(
@@ -467,7 +461,6 @@ extension SessionFeature {
     // A queued send's message started: its pick applies now, if it still waits.
     for id in promptIDs {
       if let pick = state.queuedPicks.removeValue(forKey: id), pick == state.pendingModel { state.queuedPickDue = pick }
-      if let agent = state.queuedAgentPicks.removeValue(forKey: id), agent == state.sendAgent { state.queuedAgentPickDue = agent }
     }
     state.optimisticPromptIDs.subtract(promptIDs)
     state.echoedPromptIDs.subtract(promptIDs)

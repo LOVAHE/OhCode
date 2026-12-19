@@ -186,7 +186,6 @@ extension AppFeature {
       state.resonance.retryArrival = nil
       state.resonance.manualAttempt = false
     }
-    state.pendingNotification = nil
     state.connection = .pairing
     state.diagnosis = nil
     state.isDiagnosingConnection = false

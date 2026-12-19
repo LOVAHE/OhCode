@@ -108,8 +108,6 @@ final class ComposerTouchTargetTests: TouchTargetUITestCase {
     var environment = super.launchEnvironment
     environment["OPENCODE_LAB_DICTATION"] = "1"
     environment["OPENCODE_LAB_DICTATION_SENTENCES"] = "200"
-    environment["OPENCODE_LAB_VOICE_DEMO"] = "1"
-    environment["OPENCODE_LAB_VOICE_MUTE_OUTPUT"] = "1"
     return environment
   }
 
@@ -182,7 +180,6 @@ final class ComposerTouchTargetTests: TouchTargetUITestCase {
     // Where the dimmed Send was, the tap reaches the bar's ↑ and sends the words.
     tap(at: CGPoint(x: sendFrame.midX, y: sendFrame.midY))
     XCTAssertTrue(text(containing: "Dictated sentence number 1").waitForExistence(timeout: 8), "The tap sent the words")
-    XCTAssertFalse(callOrb.exists, "No call started")
     try await waitUntil(timeout: 5) { mic.exists }
 
     // A typed draft keeps the model chip in the row; it hides under the bar.
@@ -224,9 +221,9 @@ final class ComposerTouchTargetTests: TouchTargetUITestCase {
     }
   }
 
-  /// Switching into a session with a cached pending-request snapshot during a
-  /// call, settling that request, and ending the call leaves the former
-  /// request panel's region above the composer open to transcript swipes.
+  /// Switching into a session with a cached pending-request snapshot and
+  /// settling that request leaves the former request panel's region above
+  /// the composer open to transcript swipes.
   func testTranscriptAboveComposerScrollsAfterRequestAndSessionSwitch() async throws {
     try await open("complete", arguments: interfaceStyleArguments("dark") + ["-lab-reduce-motion", "YES"])
     _ = try await fixture(path: "/lab/other-session", body: ["action": "add"])
@@ -255,18 +252,10 @@ final class ComposerTouchTargetTests: TouchTargetUITestCase {
     let rootRow = drawerRow("ses_approval_root")
     XCTAssertTrue(rootRow.waitForExistence(timeout: 5))
     let rootRowFrame = rootRow.frame
-    // Start the call first, then switch into the cached root snapshot inside
-    // requestPanelLeft()'s 350 ms fold window while the call is attached.
-    CFNotificationCenterPostNotification(
-      CFNotificationCenterGetDarwinNotifyCenter(),
-      CFNotificationName("ai.opencode.lab.voice-start" as CFString),
-      nil, nil, true
-    )
     tap(at: CGPoint(x: rootRowFrame.midX, y: rootRowFrame.midY))
-    XCTAssertTrue(callOrb.waitForExistence(timeout: 5))
     try await waitUntil(timeout: 8) { self.app.buttons["session-title"].label.hasPrefix("Session rendering lab") }
 
-    // Wait past the normal 700 ms request-panel fold window while the call is active.
+    // Wait past the normal 700 ms request-panel fold window.
     try await Task.sleep(for: .milliseconds(900))
     var replyRequest = URLRequest(url: try XCTUnwrap(URL(string: serverURL + "/api/session/ses_approval_child/permission/per_approval_shell/reply")))
     replyRequest.httpMethod = "POST"
@@ -277,9 +266,6 @@ final class ComposerTouchTargetTests: TouchTargetUITestCase {
     let continued = text(containing: "Thanks, continuing with that answer.")
     XCTAssertTrue(continued.waitForExistence(timeout: 5))
 
-    endVoiceCall()
-    XCTAssertTrue(callOrb.waitForNonExistence(timeout: 5))
-    // Wait past the normal 700 ms cleanup window after the call ends.
     try await Task.sleep(for: .milliseconds(900))
     XCTAssertFalse(requestDock.exists)
     XCTAssertGreaterThan(
@@ -409,12 +395,8 @@ final class TranscriptTouchTargetTests: TouchTargetUITestCase {
       try runAccessibilityAudit()
     }
 
-    // 3. Drawer & Settings at ax5 (dark), with Voice set up: the drawer's
-    // call button joins Settings, its widest footer.
-    var callEnvironment = launchEnvironment
-    callEnvironment["OPENCODE_LAB_VOICE_DEMO"] = "1"
-    callEnvironment["OPENCODE_LAB_VOICE_MUTE_OUTPUT"] = "1"
-    try await open("complete", arguments: Config.all[3].arguments, environment: callEnvironment)
+    // 3. Drawer & Settings at ax5 (dark).
+    try await open("complete", arguments: Config.all[3].arguments)
     let openSessions = button("Open sessions")
     if !openSessions.isHittable, app.frame.contains(openSessions.frame) {
       openSessions.tapDrawn()
@@ -429,8 +411,7 @@ final class TranscriptTouchTargetTests: TouchTargetUITestCase {
       newSessionFrame.height, 76,
       "New Session pill stays on one line at ax5 instead of wrapping into a vertical stack (\(newSessionFrame.size))"
     )
-    XCTAssertGreaterThanOrEqual(newSessionFrame.width, 130, "New Session keeps its words beside the call button (\(newSessionFrame.size))")
-    _ = assertTarget(app.buttons["drawer-call"], "drawer-call")
+    XCTAssertGreaterThanOrEqual(newSessionFrame.width, 130, "New Session keeps its words (\(newSessionFrame.size))")
     _ = assertTarget(app.buttons["Settings"], "Settings")
     let drawerSearch = app.buttons["drawer-search"]
     _ = assertTarget(drawerSearch, "drawer-search")

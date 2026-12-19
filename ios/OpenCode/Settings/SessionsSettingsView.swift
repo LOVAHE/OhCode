@@ -2,8 +2,8 @@ import Dependencies
 import Sharing
 import SwiftUI
 
-/// Settings › Sessions: Open at Launch, New Sessions (where they start) and
-/// Composer (Return Key Sends and the default agent).
+/// Settings › Sessions: Open at Launch, New Sessions (where they start),
+/// Composer (Return Key Sends), Dictation and In-App Notices.
 struct SessionsSettingsView: View {
   /// The folder the connected server was started in, once it has said.
   var defaultDirectory: String?
@@ -16,6 +16,8 @@ struct SessionsSettingsView: View {
   @Shared(.newSessionStart) private var newSessionStart = .defaultDirectory
   @Shared(.dictationEngine) private var dictationEngine = .server
   @Shared(.dictationLanguage) private var dictationLanguage = ""
+  @Shared(.inAppNoticeMode) private var noticeMode: InAppNoticeMode
+  @Shared(.sessionNavigationStyle) private var navigationStyle: SessionNavigationStyle
   @State private var dictationLanguages: [String] = []
 
   var body: some View {
@@ -43,6 +45,14 @@ struct SessionsSettingsView: View {
         Text(startFooter)
       }
       Section {
+        Picker("Navigation", selection: Binding(get: { navigationStyle }, set: { send(.sessionNavigationStyleChanged($0)) })) {
+          ForEach(SessionNavigationStyle.allCases) { Text($0.title).tag($0) }
+        }
+        .accessibilityIdentifier("settings-session-navigation")
+      } footer: {
+        Text("Tab Bar puts New Session, Usage, Settings and Search below the composer. Classic keeps them in the drawer.")
+      }
+      Section {
         Toggle("Return Key Sends", isOn: Binding(get: { returnKeySends }, set: { send(.returnKeySendsChanged($0)) }))
           .accessibilityIdentifier("settings-return-key-sends")
       } header: {
@@ -68,7 +78,20 @@ struct SessionsSettingsView: View {
         Text(dictationFooter)
       }
       .task { dictationLanguages = await DictationLanguageChoices.load() }
-      DefaultAgentSection { send(.defaultAgentChanged($0)) }
+      Section {
+        SettingsMenuRow(
+          "In-App Notices",
+          value: noticeMode.title,
+          selection: Binding(get: { noticeMode }, set: { send(.inAppNoticeModeChanged($0)) })
+        ) {
+          ForEach(InAppNoticeMode.allCases) { mode in
+            Text(mode.title).tag(mode)
+          }
+        }
+        .accessibilityIdentifier("settings-in-app-notices")
+      } footer: {
+        Text("Names sessions needing your input or finishing at the drawer button.")
+      }
     }
     .listSectionSpacing(.compact)
     .navigationTitle("Sessions")

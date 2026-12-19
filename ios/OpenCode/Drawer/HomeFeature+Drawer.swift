@@ -55,7 +55,26 @@ extension HomeFeature {
       state.selectedTranscriptFetch = nil
       // SessionFeature.transcriptResponse reconciles SSE rows and emits
       // .acceptedTranscriptUpdated, which publishes and persists once.
-      return .send(.sessionDetail(.presented(.transcriptResponse(sessionID: sessionID, result, pageCursor: pageCursor))))
+      return .merge(
+        .cancel(id: CancelID.coldCachedTranscript),
+        .send(.sessionDetail(.presented(.transcriptResponse(sessionID: sessionID, result, pageCursor: pageCursor))))
+      )
+
+    case let .coldCachedTranscriptLoaded(sessionID, transition, items):
+      guard transition == state.detailGeneration,
+            var detail = state.sessionDetail,
+            detail.session?.id == sessionID,
+            !detail.initialTranscriptIsFresh,
+            detail.items.isEmpty else { return .none }
+      let tail = CachedTranscriptSnapshots.restorable(items)
+      detail.items = tail
+      detail.isLoading = false
+      detail.syncShellToolStatuses()
+      detail.noteMissedEvents()
+      state.sessionDetail = detail
+      state.publishTranscript(sessionID: sessionID, items: tail)
+      if let session = detail.session { state.touchCachedTranscript(for: session) }
+      return .none
 
     case .newSessionTapped:
       // A draft is local; the server is only needed on first send, which
@@ -66,28 +85,6 @@ extension HomeFeature {
       state.leaveCatchUp()
       state.sessionDetail = state.makeDraft(reason: "you tapped New Session")
       return .none
-
-    case .drawerCallTapped:
-      guard state.drawerShowsCallButton else { return .none }
-      // A live call: its orb, floating above the open drawer, grows into
-      // the call's card (the orb's own tap, with its haptic). Never an End:
-      // that's on the card.
-      if state.drawerCallIsLive {
-        return .send(.sessionDetail(.presented(.voice(.presented(.floatingStage(.orbTapped))))))
-      }
-      guard state.connectionStatus != .disconnected else { return .none }
-      // The screen on top's own call: dictation yields first, and a pushed
-      // subagent asks the root, which owns the call. No haptic here: the
-      // call's start plays it. The drawer stays open under the orb.
-      if let detail = state.sessionDetail, detail.session != nil || detail.draftProject != nil {
-        CallTrigger.drawer.log()
-        if let top = state.subagentStack.ids.last {
-          return .send(.subagentStack(.element(id: top, action: .voiceTapped)))
-        }
-        return .send(.sessionDetail(.presented(.voiceTapped)))
-      }
-      // Nothing behind it to call: Start Voice Call's Last Viewed path.
-      return openSystemDestination(.lastViewed, startsCall: true, trigger: .drawer, &state)
 
     case .pairedComputerOpened:
       // A computer just paired opens the drawer on its sessions, newest
@@ -164,7 +161,6 @@ extension HomeFeature {
         }
         if state.sessions.contains(where: { $0.id == parentID }) {
           state.pendingSubagentPush = session
-          if state.voiceNavigationToolID != nil { return reduceDrawer(into: &state, action: .sessionTapped(parentID)) }
           return .send(.sessionTapped(parentID))
         }
       }
@@ -225,13 +221,26 @@ extension HomeFeature {
           )
         }
         let server = state.server
+        let transition = state.detailGeneration
         state.selectedTranscriptFetch = SelectedTranscriptFetch(
           sessionID: sessionID,
-          transition: state.detailGeneration,
+          transition: transition,
           preflight: preflight
         )
+        let coldLoad: Effect<Action>
+        if let coldKey = state.coldCachedTranscriptKey(for: session) {
+          let persistence = transcriptCachePersistence
+          coldLoad = .run { send in
+            guard let items = await persistence.loadItems(coldKey), !items.isEmpty, !Task.isCancelled else { return }
+            await send(.coldCachedTranscriptLoaded(sessionID: sessionID, transition: transition, items))
+          }
+          .cancellable(id: CancelID.coldCachedTranscript, cancelInFlight: true)
+        } else {
+          coldLoad = .cancel(id: CancelID.coldCachedTranscript)
+        }
         return .merge(
           view,
+          coldLoad,
           .run { send in
             let result: Result<[OpenCodeTranscriptItem], OpenCodeClientError>
             let pageCursor: SessionFeature.AuthoritativeRefresh.PageCursor?
@@ -252,7 +261,8 @@ extension HomeFeature {
       LabMarks.mark("session_navigation_started", sessionID: sessionID)
       return .merge(
         view,
-        .cancel(id: CancelID.selectedTranscript)
+        .cancel(id: CancelID.selectedTranscript),
+        .cancel(id: CancelID.coldCachedTranscript)
       )
 
     case let .togglePin(sessionID):
@@ -602,35 +612,9 @@ extension HomeFeature {
   }
 }
 
-/// The drawer's Call button: whether it's offered, and on what.
 extension HomeFeature.State {
-  /// The drawer offers a call (its orb floats above the open drawer): with
-  /// Voice set up, and with
-  /// something to call: the session or project draft behind the drawer, or
-  /// the session Start Voice Call's Last Viewed path would open. A draft
-  /// with no project and no session to fall back on offers none, rather
-  /// than opening a project picker behind the drawer.
-  var drawerOffersCall: Bool {
-    guard let detail = sessionDetail else { return lastViewedOrNewestSession != nil }
-    guard detail.isVoiceAvailable else { return false }
-    return detail.session != nil || detail.draftProject != nil || lastViewedOrNewestSession != nil
-  }
-
-  /// A call is on the screen behind the drawer, live or still showing how it
-  /// ended (until the call lets go of the screen, as the composer's call
-  /// button used to wait): the Call button shows it, and a tap brings it
-  /// forward. A redial before then would start under the last call's exit.
-  var drawerCallIsLive: Bool {
-    sessionDetail?.voice != nil
-  }
-
-  /// The drawer's Call button: offered, or showing the live call.
-  var drawerShowsCallButton: Bool {
-    drawerOffersCall || drawerCallIsLive
-  }
-
-  /// The session Start Voice Call's Last Viewed path opens: the last one
-  /// viewed on this server, else the newest unarchived root session.
+  /// The session a shortcut's Last Viewed path opens: the last one viewed
+  /// on this server, else the newest unarchived root session.
   var lastViewedOrNewestSession: OpenCodeSession? {
     lastViewedSessionIDs[server.persistenceID].flatMap { id in sessions.first { $0.id == id } }
       ?? sessions.filter { $0.parentID == nil && !$0.isArchived }.max { $0.updatedAt < $1.updatedAt }

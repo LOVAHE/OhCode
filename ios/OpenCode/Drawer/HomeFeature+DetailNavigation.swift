@@ -5,8 +5,7 @@ import Foundation
 /// subagents over it: what each new screen inherits and what the old one
 /// leaves behind.
 extension HomeFeature.State {
-  /// Navigation needs a timestamp only when it moves a call. Keep the
-  /// reducer's clock lazy through the helpers so other switches never read it.
+  /// Keep the reducer's clock lazy through the helpers so other switches never read it.
   mutating func makeDetail(
     for session: OpenCodeSession,
     cachedItems: [OpenCodeTranscriptItem]? = nil,
@@ -34,9 +33,7 @@ extension HomeFeature.State {
       detail.currentModel = pick
       detail.pendingModel = pick
     }
-    var voice = transition.activeVoice
-    voice?.retarget(to: session, reason: transition.reason, endedAt: now())
-    finishDetailTransition(&detail, activeVoice: voice, keepsIdentity: transition.keepsIdentity)
+    finishDetailTransition(&detail, keepsIdentity: transition.keepsIdentity)
     restorePersistedDraft(into: &detail)
     if let cachedItems {
       detail.noteMissedEvents()
@@ -49,9 +46,8 @@ extension HomeFeature.State {
   mutating func makeDraft(directory: String? = nil, reason: String = "you started a new session") -> SessionFeature.State {
     let transition = beginDetailTransition(defaultReason: reason, targetIsDraft: true)
     var projects = projectsByRecency
-    // The voice agent can ask for a draft in a particular project, or in
-    // a folder no project holds yet. Otherwise Settings › Sessions ›
-    // Start In decides.
+    // A caller can ask for a draft in a particular project, or in a folder
+    // no project holds yet. Otherwise Settings › Sessions › Start In decides.
     let start = directory ?? newSessionDirectory
     if let start, let index = projects.firstIndex(where: { $0.directory == start }) {
       projects.insert(projects.remove(at: index), at: 0)
@@ -64,12 +60,7 @@ extension HomeFeature.State {
       navigationID: transition.navID,
       visit: transition.visit
     )
-    var voice = transition.activeVoice
-    if let currentVoice = voice {
-      let directory = draft.draftProject?.directory ?? sessionDetail?.session?.directory ?? currentVoice.target.directory
-      voice?.retargetToDraft(directory: directory, model: draft.currentModel, reason: transition.reason)
-    }
-    finishDetailTransition(&draft, activeVoice: voice, keepsIdentity: transition.keepsIdentity)
+    finishDetailTransition(&draft, keepsIdentity: transition.keepsIdentity)
     restorePersistedDraft(into: &draft, preservesExplicitProject: directory != nil)
     return draft
   }
@@ -79,7 +70,7 @@ extension HomeFeature.State {
     targetIsDraft: Bool = false,
     now: @autoclosure () -> Date = Date()
   ) -> (
-    navID: Int, visit: Int, reason: String, activeVoice: VoiceFeature.State?, keepsIdentity: Bool
+    navID: Int, visit: Int, reason: String, keepsIdentity: Bool
   ) {
     // Another session replaces the root: whatever was pushed over it goes.
     popSubagents(toDepth: 0, reason: nextMoveReason, now: now())
@@ -87,25 +78,18 @@ extension HomeFeature.State {
     syncOutgoingDetailDraft(targetIsDraft: targetIsDraft)
     let reason = nextMoveReason ?? defaultReason
     nextMoveReason = nil
-    // Keeping the identity keeps a live call's or recording's effects alive.
-    let activeVoice = sessionDetail?.voice.flatMap { $0.phase.isTerminal ? nil : $0 }
-    let keepsIdentity = activeVoice != nil || sessionDetail?.carriedDictation != nil
+    // Keeping the identity keeps a recording's effects alive.
+    let keepsIdentity = sessionDetail?.carriedDictation != nil
     // Every move counts, identity kept or not (`selectedTranscriptFetch`).
     let fresh = nextDetailID()
     let navID = keepsIdentity ? (sessionDetail?.navigationID ?? fresh) : fresh
-    return (navID, fresh, reason, activeVoice, keepsIdentity)
+    return (navID, fresh, reason, keepsIdentity)
   }
 
   private mutating func finishDetailTransition(
     _ detail: inout SessionFeature.State,
-    activeVoice: VoiceFeature.State?,
     keepsIdentity: Bool
   ) {
-    if var voice = activeVoice {
-      voice.replyWatch.activeSessionIDs = activeSessionIDs
-      voice.viewing = detail.browser.viewing
-      detail.voice = voice
-    }
     detail.reconcileInvariants()
     // The screen swaps details in place without appearing again, so the
     // new one inherits whether it is on screen.
@@ -118,7 +102,6 @@ extension HomeFeature.State {
     // The same identity names the Working line's runs, so their numbers carry on.
     if keepsIdentity { detail.workingRun.counter = sessionDetail?.workingRun.counter ?? 0 }
     // Raise to Talk's grace after a recording follows the screen too.
-    detail.dictationEndedAt = sessionDetail?.dictationEndedAt
     carryDictation(into: &detail)
   }
 
@@ -203,7 +186,6 @@ extension HomeFeature.State {
       detail.hasLoadedPendingRequests = parent.hasLoadedPendingRequests
     }
     detail.activeFamilySessionIDs.formUnion(parent.activeFamilySessionIDs)
-    detail.callsFromRoot = true
     detail.isVisible = sessionDetail?.isVisible ?? false
     detail.isSceneActive = sessionDetail?.isSceneActive ?? true
     // A request it inherits docks from the first frame, as a restored
@@ -214,7 +196,6 @@ extension HomeFeature.State {
     subagentStack.append(detail)
     markTopScreen()
     absorbSharedDrafts()
-    retargetCallToTop(reason: reason ?? "you opened a subagent", now: now())
   }
 
   /// Only the screen on top of the stack plays a request's arrival.
@@ -240,7 +221,7 @@ extension HomeFeature.State {
     while subagentStack.count > targetDepth {
       var child = subagentStack.removeLast()
       // A recording's words so far live in its hold until it ends: they
-      // park with the composer, as a call taking the mic keeps them.
+      // park with the composer.
       if let hold = child.dictationHold { child.draft = hold.text }
       remember(child)
       if let sessionID = child.session?.id {
@@ -256,7 +237,6 @@ extension HomeFeature.State {
       }
     }
     markTopScreen()
-    retargetCallToTop(reason: reason ?? "you went back", now: now())
   }
 
   /// Shared by the selected detail and Catch Up's inert next-card preview.
@@ -273,7 +253,7 @@ extension HomeFeature.State {
     parkPersistedDraft(composer, for: sessionID)
   }
 
-  /// A recording follows the screen to the next session, as a call does:
+  /// A recording follows the screen to the next session:
   /// the new detail keeps the old one's identity (see `makeDetail`), so
   /// the recording's effect lives on, and it is sent wherever it is when
   /// Send is tapped. What was typed beside it stays with its own session

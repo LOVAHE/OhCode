@@ -593,10 +593,8 @@ struct MotionSystemTests {
       showsCatchUp: true,
       catchUpCount: 2,
       canMarkAllRead: true,
-      showsWhatsNew: true,
       searchIsEmpty: true,
       serverID: "srv_1",
-      isSettingsShown: false,
       isDrawerVisible: true,
       reducedMotion: false
     )
@@ -645,10 +643,8 @@ struct MotionSystemTests {
       catchUpCount: 0,
       catchUpFinish: 1,
       canMarkAllRead: false,
-      showsWhatsNew: false,
       searchIsEmpty: true,
       serverID: "srv_1",
-      isSettingsShown: false,
       isDrawerVisible: true,
       reducedMotion: false
     )
@@ -688,56 +684,6 @@ struct MotionSystemTests {
     next.catchUpFinish = 2
     motion.sync(next)
     #expect(motion.finishStart != nil)
-  }
-
-  @Test @MainActor
-  func drawerShortcutCloseDelaySurvivesUnrelatedInputChangeAndUnmountsCleanly() {
-    let motion = DrawerShortcutMotion()
-    defer { motion.drawerDidHide() }
-
-    let inWhatsNew = DrawerShortcutInputs(
-      showsCatchUp: true,
-      catchUpCount: 2,
-      canMarkAllRead: true,
-      showsWhatsNew: true,
-      searchIsEmpty: true,
-      serverID: "srv_1",
-      isSettingsShown: true,
-      isDrawerVisible: true,
-      reducedMotion: false
-    )
-    motion.sync(inWhatsNew)
-    #expect(motion.whatsNew.isMounted)
-
-    // Returning from What's New starts the close delay.
-    var returned = inWhatsNew
-    returned.isSettingsShown = false
-    returned.showsWhatsNew = false
-    motion.sync(returned)
-    let initialDelay = DrawerTunables.shortcutCloseDelay.value
-    #expect(abs(motion.whatsNew.delayRemaining - initialDelay) < 1e-5)
-
-    // Step partway through the delay, then send an unrelated input change.
-    _ = motion.whatsNew.step(dt: 0.05)
-    let remainingBefore = motion.whatsNew.delayRemaining
-    #expect(abs(remainingBefore - (initialDelay - 0.05)) < 1e-5)
-    #expect(motion.whatsNew.progress == 1)
-
-    var unrelated = returned
-    unrelated.catchUpCount = 3
-    motion.sync(unrelated)
-    #expect(abs(motion.whatsNew.delayRemaining - remainingBefore) < 1e-5, "unrelated input must not reset the close delay")
-
-    // Even if generation is nil on a closing slot, settling still unmounts it.
-    motion.whatsNew.generation = nil
-    var steps = 0
-    while !motion.whatsNew.isSettled, steps < 240 {
-      _ = motion.whatsNew.step(dt: 1.0 / 120.0)
-      steps += 1
-    }
-    #expect(motion.whatsNew.isSettled)
-    #expect(!motion.whatsNew.isMounted)
-    #expect(motion.whatsNew.progress == 0)
   }
 
   @Test @MainActor

@@ -15,30 +15,9 @@ nonisolated struct SystemAction: Equatable, Sendable {
     case draft(projectID: String?)
   }
 
-  /// Which surface made it, for the call trigger log line.
-  enum Origin: Equatable, Sendable {
-    /// Start Voice Call: Siri, Shortcuts, the Action button or Back Tap.
-    case shortcut
-    /// Start Voice Call in Background.
-    case backgroundShortcut
-    /// A Control Center or Lock Screen control.
-    case control
-    /// A Home Screen quick action.
-    case quickAction
-    /// Links, Spotlight, entities.
-    case other
-  }
-
   /// `SessionDirectory.serverKey(for:)`; nil means the server on screen.
   var serverKey: String?
   var destination: Destination
-  /// Starts a voice call there through the call button's own path.
-  var startsCall = false
-  /// The app stays in the background: the call starts without its view
-  /// appearing (a background Start Voice Call intent, which has already
-  /// shown the call's Live Activity).
-  var startsInBackground = false
-  var origin = Origin.other
 }
 
 // MARK: Links
@@ -47,8 +26,7 @@ nonisolated extension SystemAction {
   static let urlScheme = "ohcode"
 
   /// `ohcode://session/<id>?server=<key>` and
-  /// `ohcode://new-session?server=<key>&project=<id>`. Links only open:
-  /// a web page must never be able to start a call.
+  /// `ohcode://new-session?server=<key>&project=<id>`. Links only open.
   init?(url: URL) {
     guard url.scheme?.lowercased() == Self.urlScheme,
           let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }

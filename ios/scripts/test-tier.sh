@@ -15,7 +15,7 @@
 #   scripts/test-tier.sh list <smoke|full|motion|AREA>      # what a tier runs (no lease)
 #   scripts/test-tier.sh areas [BASE]                       # the areas a diff touches (no lease)
 #
-# Areas: transcript, composer, drawer, voice, media, settings.
+# Areas: transcript, composer, drawer, media, settings.
 # By default, `smoke`, `area`, and `changed` run unit tests (`OpenCodeTests`) only
 # and skip `OpenCodeUITests`. Pass `--ui` (or `OPENCODE_ALLOW_UI_TESTS=1`) to run
 # `OpenCodeUITests` plans, and `--shard` (or `OPENCODE_ALLOW_UI_SHARDS=1`) to allow
@@ -121,7 +121,7 @@ case $tier in
     ui_plans=(Full)
     [[ $unit == default ]] && unit=1 ;;
   area)
-    [[ -n $areas ]] || { print -u2 "test-tier: name an area (transcript, composer, drawer, voice, media, settings)"; exit 64; }
+    [[ -n $areas ]] || { print -u2 "test-tier: name an area (transcript, composer, drawer, media, settings)"; exit 64; }
     typeset -a area_plans=()
     for a in ${(s:,:)areas}; do area_plans+=($(plan_name $a)); done
     for p in $area_plans; do [[ -f TestPlans/$p.xctestplan ]] || { print -u2 "test-tier: no plan TestPlans/$p.xctestplan"; exit 64; }; done

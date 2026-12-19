@@ -29,6 +29,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
   private let serverSwap: ServerSwapMotion
   private let search: DrawerSearchState?
   private let iconClient: ProjectIconClient
+  private let projectColors: ProjectColors
   var actions: DrawerListActions
   private var inputs: DrawerListInputs
   private var safeArea = UIEdgeInsets.zero
@@ -65,7 +66,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
   /// What the list shows, for tests.
   var items: [DrawerListItem] { dataSource?.snapshot().itemIdentifiers ?? [] }
   private var needsAnotherPass = false
-  private var mounted = (catchUp: false, whatsNew: false)
+  private var catchUpMounted = false
   private var lastShortcutInputs: DrawerShortcutInputs?
   /// `DrawerListInputs.catchUpFocusRequests` already answered.
   private var answeredFocusRequests: Int
@@ -92,6 +93,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     actions: DrawerListActions
   ) {
     @Dependency(\.projectIconClient) var iconClient
+    @Dependency(\.projectColors) var projectColors
     self.store = store
     self.pinDrag = pinDrag
     self.timeReveal = timeReveal
@@ -100,6 +102,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     self.serverSwap = serverSwap
     self.search = search
     self.iconClient = iconClient
+    self.projectColors = projectColors
     self.inputs = inputs
     self.actions = actions
     answeredFocusRequests = inputs.catchUpFocusRequests
@@ -339,16 +342,15 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     var rebuild = part.contains(.store) || part.contains(.inputs) || !hasApplied
     if part.contains(.shortcuts) || !hasApplied {
       let catchUpFallback = model.shortcuts.showsCatchUp
-      let whatsNewFallback = model.shortcuts.showsWhatsNew
       let now = withObservationTracking {
-        // Read the slots whatever the fallback says: before its first sync
+        // Read the slot whatever the fallback says: before its first sync
         // the motion reads nothing observable, and the sync that mounts
         // Catch Up has to bring the list back here.
-        _ = (shortcutMotion.catchUp.isMounted, shortcutMotion.whatsNew.isMounted)
-        return (shortcutMotion.isCatchUpMounted(fallback: catchUpFallback), shortcutMotion.isWhatsNewMounted(fallback: whatsNewFallback))
+        _ = shortcutMotion.catchUp.isMounted
+        return shortcutMotion.isCatchUpMounted(fallback: catchUpFallback)
       } onChange: { [weak self] in self?.changed(.shortcuts) }
-      if now != mounted {
-        mounted = now
+      if now != catchUpMounted {
+        catchUpMounted = now
         rebuild = true
       }
     }
@@ -360,16 +362,17 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
       serverSwap.sync(swap, animated: hasApplied, reduceMotion: inputs.reducedMotion)
     }
     let lifted = liftedID
-    let mounted = self.mounted
+    let catchUpMounted = self.catchUpMounted
     builds += 1
     let (next, shortcutInputs) = withObservationTracking {
       let state = store.state
       let model = DrawerListModel.build(
         state: state, inputs: inputs, liftedID: lifted,
-        catchUpMounted: mounted.catchUp, whatsNewMounted: mounted.whatsNew,
-        collapsedProjects: collapsedProjects(server: state.server.persistenceID)
+        catchUpMounted: catchUpMounted,
+        collapsedProjects: collapsedProjects(server: state.server.persistenceID),
+        projectColors: projectColors.choices(server: state.server.persistenceID)
       )
-      return (model, model.shortcutInputs(isSettingsShown: state.isSettingsShown, isDrawerVisible: inputs.isDrawerVisible && !revealing))
+      return (model, model.shortcutInputs(isDrawerVisible: inputs.isDrawerVisible && !revealing))
     } onChange: { [weak self] in self?.changed(.store) }
     apply(next, isRevealing: revealing)
 
@@ -405,9 +408,14 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     }
     let projectHeaderRegistration = UICollectionView.CellRegistration<DrawerListProjectHeaderCell, String> { [weak self] cell, _, key in
       guard let self, let header = self.model.projectHeaders[key] else { return }
-      cell.configure(key: key, header: header, style: self.model.style, reducedMotion: self.inputs.reducedMotion) { [weak self] in
-        self?.toggleProject(key)
-      }
+      cell.configure(
+        key: key,
+        header: header,
+        style: self.model.style,
+        reducedMotion: self.inputs.reducedMotion,
+        menu: { [weak self] in self?.projectMenu(key) },
+        toggle: { [weak self] in self?.toggleProject(key) }
+      )
     }
     let ghostRegistration = UICollectionView.CellRegistration<DrawerListGhostCell, Int> { [weak self] cell, _, index in
       guard let self else { return }
@@ -428,7 +436,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
         collectionView.dequeueConfiguredReusableCell(using: headerRegistration, for: indexPath, item: kind)
       case let .ghost(index):
         collectionView.dequeueConfiguredReusableCell(using: ghostRegistration, for: indexPath, item: index)
-      case .catchUp, .whatsNew, .deletionError, .empty, .footer, .archived, .serverNote:
+      case .catchUp, .deletionError, .empty, .footer, .archived, .serverNote:
         collectionView.dequeueConfiguredReusableCell(using: hostedRegistration, for: indexPath, item: item)
       }
     }
@@ -440,26 +448,19 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     let store = store
     let actions = actions
     let reducedMotion = inputs.reducedMotion
-    func shortcut(_ kind: DrawerListShortcutRow.Kind) -> DrawerListShortcutRow {
-      DrawerListShortcutRow(
-        kind: kind,
-        motion: shortcutMotion,
-        shortcuts: model.shortcuts,
-        style: style,
-        reducedMotion: reducedMotion,
-        showsCatchUp: model.shortcuts.showsCatchUp,
-        showsWhatsNew: model.shortcuts.showsWhatsNew,
-        openCatchUp: actions.openCatchUp,
-        markAllRead: { _ = store.send(.catchUpMarkAllReadTapped) },
-        openWhatsNew: actions.openWhatsNew,
-        hideWhatsNew: { _ = store.send(.whatsNew(.hideTapped)) }
-      )
-    }
     switch item {
     case .catchUp:
-      return UIHostingConfiguration { shortcut(.catchUp) }.margins(.all, 0)
-    case .whatsNew:
-      return UIHostingConfiguration { shortcut(.whatsNew) }.margins(.all, 0)
+      return UIHostingConfiguration {
+        DrawerListShortcutRow(
+          motion: shortcutMotion,
+          shortcuts: model.shortcuts,
+          style: style,
+          reducedMotion: reducedMotion,
+          showsCatchUp: model.shortcuts.showsCatchUp,
+          openCatchUp: actions.openCatchUp,
+          markAllRead: { _ = store.send(.catchUpMarkAllReadTapped) }
+        )
+      }.margins(.all, 0)
     case .deletionError:
       return UIHostingConfiguration { DrawerListDeletionErrorRow(message: model.deletionError ?? "", style: style) }.margins(.all, 0)
     case .empty:
@@ -471,7 +472,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
       }.margins(.all, 0)
     case .archived:
       return UIHostingConfiguration {
-        DrawerListArchivedRow(style: style) { _ = store.send(.inboxSidebar(.archived(.pageShown(true)))) }
+        DrawerListArchivedRow(style: style) { _ = store.send(.archive(.archived(.pageShown(true)))) }
       }.margins(.all, 0)
     case .serverNote:
       guard let note = model.serverNote else { return UIListContentConfiguration.cell() }
@@ -499,7 +500,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
       rename: { store.send(.renameSessionTapped(id)) },
       toggleRead: { store.send(unread ? .markRead(id) : .markUnread(id)) },
       unhide: { store.send(.unhideSession(id)) },
-      archive: { store.send(.inboxSidebar(.archiveTapped(sessionID: id, title: session.title))) },
+      archive: { store.send(.archive(.archiveTapped(sessionID: id, title: session.title))) },
       delete: { store.send(.deleteSessionTapped(id)) },
       movePinUp: { store.send(.movePinUp(id)) },
       movePinDown: { store.send(.movePinDown(id)) }
@@ -608,7 +609,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
         reconfigure.append(.header(.project(key)))
       }
       if styleChanged || previous.shortcuts != next.shortcuts || previous.reducedMotion != next.reducedMotion {
-        reconfigure += [.catchUp, .whatsNew]
+        reconfigure.append(.catchUp)
       }
       if styleChanged || previous.deletionError != next.deletionError { reconfigure.append(.deletionError) }
       if styleChanged || previous.search != next.search { reconfigure.append(.empty) }
@@ -834,6 +835,19 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     flush()
   }
 
+  private func projectMenu(_ key: String) -> UIMenu {
+    let server = store.state.server.persistenceID
+    let colors = projectColors
+    let automatic = store.state.projects.first { $0.id == key }?.icon?.color
+    let color = ProjectColorMenu.make(
+      choice: colors.choice(project: key, server: server),
+      automatic: automatic
+    ) { choice in
+      colors.set(choice, project: key, server: server)
+    }
+    return UIMenu(children: [color])
+  }
+
   // MARK: Pin drag
 
   private func setLifted(_ id: String?) {
@@ -874,7 +888,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
       unpinnedRecentsIndex: recentsIndex,
       projectHeaderAnchors: projectLayout?.anchors ?? [:],
       draggedProjectGroup: projectLayout?.draggedGroup,
-      showsShortcuts: state.search.isEmpty && (mounted.catchUp || mounted.whatsNew),
+      showsShortcuts: state.search.isEmpty && catchUpMounted,
       reducedMotion: inputs.reducedMotion,
       dragSession: dragSession,
       sourceView: source,
@@ -1126,7 +1140,7 @@ struct DrawerListView: UIViewControllerRepresentable {
   }
 }
 
-/// Catch Up, What’s New, and the notices: hosted SwiftUI. The list insets
+/// Catch Up and the notices: hosted SwiftUI. The list insets
 /// itself by the safe area it's handed (`update`); a hosted cell scrolled
 /// under the status bar would also pad itself by UIKit's and grow, pushing
 /// every row below it back down.
