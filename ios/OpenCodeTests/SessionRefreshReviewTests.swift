@@ -238,6 +238,38 @@ struct SessionRefreshReviewTests {
     #expect(reads.value == 1, "A wait resolving after terminal reconciliation must also be a no-op")
   }
 
+  @Test(arguments: [true, false])
+  func aRunStartingUnderThePromptsInvalidationReadSharesIt(streamIsHealthy: Bool) async {
+    let gate = AsyncStream<Void>.makeStream()
+    let reads = LockIsolated(0)
+    var state = SessionFeature.State(server: server, session: session, cachedItems: [user])
+    state.streamIsHealthy = streamIsHealthy
+    let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
+      $0.openCodeClient.getSession = { _, _ in session }
+      $0.openCodeClient.transcript = { _, _, _ in
+        let count = reads.withValue { $0 += 1; return $0 }
+        if count == 1 { for await _ in gate.stream { break } }
+        return [user]
+      }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.messageInvalidated(sessionID: session.id))
+    await store.receive(.refreshRequested(.invalidation))
+    await store.send(.externalRunStateChanged(isRunning: true))
+    await store.skipReceivedActions(strict: false)
+    #expect(store.state.refresh?.reason == .invalidation)
+    #expect(store.state.refresh?.followup == (streamIsHealthy ? nil : .runState))
+    gate.continuation.yield(); gate.continuation.finish()
+    await store.receive(\.refreshResponse)
+    if !streamIsHealthy {
+      await store.receive(.refreshRequested(.runState))
+      await store.receive(\.refreshResponse)
+    }
+    await store.finish()
+    #expect(reads.value == (streamIsHealthy ? 1 : 2), "A projected run's start reads nothing the prompt's read doesn't")
+    #expect(store.state.isRunning)
+  }
+
   @Test(arguments: [SessionFeature.RefreshReason.open, .reconnect])
   func contentBeforeTheRunningEventSurvivesTheFirstRead(reason: SessionFeature.RefreshReason) async {
     var state = SessionFeature.State(server: server, session: session, cachedItems: [user])

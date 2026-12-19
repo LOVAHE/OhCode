@@ -113,6 +113,22 @@ nonisolated extension OpenCodeClient {
     return (items, fallback, nil)
   }
 
+  func messageWithContextUsage(
+    _ server: OpenCodeServer,
+    _ sessionID: String,
+    _ messageID: String
+  ) async throws(OpenCodeClientError) -> (items: [OpenCodeTranscriptItem], context: OpenCodeContextReading?) {
+    let capture = TranscriptContextCapture()
+    let fetched: Result<[OpenCodeTranscriptItem], OpenCodeClientError> = await TranscriptContextCapture.$current.withValue(capture) {
+      do throws(OpenCodeClientError) {
+        return .success(try await message(server, sessionID, messageID))
+      } catch {
+        return .failure(error)
+      }
+    }
+    return (try fetched.get(), capture.take()?.reading)
+  }
+
   func replyForm(
     _ server: OpenCodeServer,
     _ sessionID: String,

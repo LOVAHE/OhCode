@@ -231,7 +231,7 @@ extension SessionFeature {
       state.pendingModel = returningPick
       state.currentModel = returningPick ?? selected.model
       state.contextUsage = nil
-      state.contextNeedsRead = false
+      state.contextStepMessageID = nil
       state.isExternallyActive = state.activeFamilySessionIDs.contains(selected.id)
       state.isAwaitingReply = false
       state.isUndoingLastMessage = false

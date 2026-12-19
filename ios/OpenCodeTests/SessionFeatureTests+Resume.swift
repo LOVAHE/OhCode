@@ -101,7 +101,6 @@ extension SessionFeatureTests {
     }
 
     await store.send(.eventStreamConnected(testServer)) {
-      $0.streamSupportsProjection = false
       $0.liveText = [:]
       $0.lastProjectedMessageID = nil
     }
@@ -113,7 +112,6 @@ extension SessionFeatureTests {
     await store.send(.contentBatch(sessionID: session.id, events: [
       .textDelta(messageID: "msg_reply", ordinal: 0, delta: " its"),
     ])) {
-      $0.streamSupportsProjection = true
       $0.lastProjectedMessageID = "msg_reply"
     }
     await store.send(.contentBatch(sessionID: session.id, events: [
@@ -122,7 +120,7 @@ extension SessionFeatureTests {
       .stepEnded(messageID: "msg_reply"),
     ])) {
       $0.items = [whole]
-      $0.contextNeedsRead = true
+      $0.contextStepMessageID = "msg_reply"
       $0.refresh?.racedEvents = [
         .textEnded(messageID: "msg_reply", ordinal: 0, text: "The first half of a long reply, and its end."),
         .stepEnded(messageID: "msg_reply"),

@@ -111,6 +111,11 @@ extension SessionFeatureTests {
     #expect(state.watchdogSeconds == 20)
     state.streamSupportsProjection = false
     #expect(state.watchdogSeconds == 3)
+    state.streamSupportsProjection = true
+    state.missedEvents = .init(itemID: "m1", messageID: "m1", refreshID: 0)
+    #expect(state.watchdogSeconds == 3, "A run with a gap open keeps the short cadence until a page read joins it")
+    state.missedEvents = nil
+    #expect(state.watchdogSeconds == 20)
   }
 
   /// A covered screen (a subagent pushed over it, its browser, Settings)

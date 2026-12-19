@@ -71,11 +71,12 @@ extension SessionFeature.State {
     }
 
     /// Seconds of quiet before the watchdog re-reads the transcript: 20 s on
-    /// a stream projecting content, 3 s for a run it isn't projecting, 30 s
-    /// otherwise, and the safety net once settled on a healthy stream.
+    /// a stream projecting content, 3 s for a run it isn't projecting or
+    /// whose events have a gap open, 30 s otherwise, and the safety net once
+    /// settled on a healthy stream.
     var watchdogSeconds: Int {
       if streamIsHealthy && isSettled { return Self.settledWatchdogSeconds }
-      if streamIsHealthy && streamSupportsProjection { return 20 }
+      if streamIsHealthy && streamSupportsProjection && (missedEvents == nil || !isRunning) { return 20 }
       return isRunning ? 3 : 30
     }
 

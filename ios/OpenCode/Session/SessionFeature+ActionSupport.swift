@@ -14,6 +14,7 @@ extension SessionFeature {
     /// `pageCursor` carries the server's `cursor.next` (`nil` when exhausted).
     /// `nil` when `transcript` was stubbed without wire decoding.
     var pageCursor: PageCursor? = nil
+    var contextStepMessageID: String? = nil
 
     struct PageCursor: Equatable, Sendable {
       var next: String?

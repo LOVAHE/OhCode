@@ -131,12 +131,80 @@ struct SessionSheetTests {
     await store.send(.contentBatch(sessionID: session.id, events: [
       .textEnded(messageID: "msg_reply", ordinal: 0, text: "Done"),
       .stepEnded(messageID: "msg_reply"),
-    ])) { $0.contextNeedsRead = true }
+    ])) { $0.contextStepMessageID = "msg_reply" }
     await store.receive(\.refreshResponse) {
       $0.contextUsage = .init(tokens: 90_000, model: self.model)
-      $0.contextNeedsRead = false
+      $0.contextStepMessageID = nil
     }
     #expect(reads.value == 1)
+  }
+
+  @Test func anEndedStepsOwnMessageCarriesItsContextWithoutReadingTheNewestMessages() async {
+    let session = session()
+    let modelJSON = #""model":{"id":"fixture-model","providerID":"fixture"}"#
+    let tokensJSON = #""tokens":{"input":5000,"output":400,"reasoning":100,"cache":{"read":500,"write":0}}"#
+    let fixture = WireFixture { request in
+      switch request.route {
+      case "GET /api/session/ses_sheet/message/msg_step":
+        return .json(status: 200, body: #"{"data":{"id":"msg_step","type":"assistant",\#(modelJSON),\#(tokensJSON),"content":[{"type":"text","text":"Step"}]}}"#)
+      case "GET /api/session/ses_sheet/message/msg_failed":
+        return .json(status: 200, body: #"{"data":{"id":"msg_failed","type":"assistant",\#(modelJSON),"content":[{"type":"text","text":"Failed"}]}}"#)
+      case "GET /api/session/ses_sheet/message":
+        return .json(status: 200, body: #"{"data":[{"id":"msg_failed","type":"assistant",\#(modelJSON),"content":[]},{"id":"msg_step","type":"assistant",\#(modelJSON),\#(tokensJSON),"content":[]}]}"#)
+      default:
+        return .status(404)
+      }
+    }
+    defer { fixture.close() }
+    let step = OpenCodeTranscriptItem.assistantMarkdown(id: "msg_step-text-0", blocks: OpenCodeMarkdownBlock.blocks(from: "Step"))
+    let store = TestStore(initialState: SessionFeature.State(server: fixture.server, session: session, cachedItems: [step])) {
+      SessionFeature()
+    } withDependencies: {
+      $0.continuousClock = ImmediateClock()
+      $0.openCodeClient = .liveValue
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    let messageReads = { fixture.requests.filter { $0.path.hasPrefix("/api/session/ses_sheet/message") } }
+
+    await store.send(.contentBatch(sessionID: session.id, events: [
+      .textEnded(messageID: "msg_step", ordinal: 0, text: "Step"),
+      .stepEnded(messageID: "msg_step"),
+    ]))
+    await store.receive(\.refreshResponse)
+    #expect(store.state.contextUsage == .init(tokens: 6_000, model: model))
+    #expect(store.state.contextStepMessageID == nil)
+    #expect(messageReads().map(\.path) == ["/api/session/ses_sheet/message/msg_step"], "The step's own message measures it")
+
+    await store.send(.contentBatch(sessionID: session.id, events: [
+      .textEnded(messageID: "msg_failed", ordinal: 0, text: "Failed"),
+      .stepEnded(messageID: "msg_failed"),
+    ]))
+    await store.receive(\.refreshResponse)
+    #expect(messageReads().map(\.path) == [
+      "/api/session/ses_sheet/message/msg_step",
+      "/api/session/ses_sheet/message/msg_failed",
+      "/api/session/ses_sheet/message",
+    ], "A step that left no usage on its message falls back to the newest messages")
+    #expect(messageReads().last?.query?.contains("limit=8") == true)
+    #expect(store.state.contextUsage == .init(tokens: 6_000, model: model))
+    #expect(store.state.contextStepMessageID == nil)
+  }
+
+  @Test func aStepEndedDuringAnEarlierStepsReadStillReadsItsOwnContext() async {
+    let session = session()
+    var state = SessionFeature.State(server: server, session: session)
+    state.nextRefreshID = 1
+    state.refresh = .init(id: 1, reason: .settlement(messageID: "msg_a"))
+    state.contextStepMessageID = "msg_b"
+    let store = TestStore(initialState: state) { SessionFeature() }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.refreshResponse(sessionID: session.id, requestID: 1, .success(.init(
+      observed: session, items: [], scope: .message("msg_a"),
+      context: .measured(.init(tokens: 4_000, model: model)), contextStepMessageID: "msg_a"
+    ))))
+    #expect(store.state.contextUsage == .init(tokens: 4_000, model: model))
+    #expect(store.state.contextStepMessageID == "msg_b")
   }
 
   @Test func authoritativeRefreshDerivesContextUsageFromSingleTranscriptAndMessageReadsWithoutDuplicateMessageFetch() async {
@@ -267,7 +335,7 @@ struct SessionSheetTests {
       )
       $0.projectedMessageIDs = ["msg_a2"]
       $0.lastProjectedMessageID = "msg_a2"
-      $0.contextNeedsRead = true
+      $0.contextStepMessageID = "msg_b2"
       $0.items = settledItems
     }
     await store.receive(.refreshRequested(.settlement(messageID: "msg_a2"))) {
@@ -277,7 +345,7 @@ struct SessionSheetTests {
     await store.receive(\.refreshResponse) {
       $0.refresh = nil
       $0.contextUsage = .init(tokens: 7_500, model: self.model)
-      $0.contextNeedsRead = false
+      $0.contextStepMessageID = nil
     }
     await store.receive(.acceptedTranscriptUpdated(sessionID: session.id, items: settledItems))
     #expect(fixture.requests.filter { $0.path == "/api/session/ses_sheet/message/msg_a2" }.count == 1)

@@ -331,7 +331,7 @@ extension SessionFeature {
     server: OpenCodeServer,
     session: OpenCodeSession,
     target: RefreshTarget,
-    readsContext: Bool
+    contextStepMessageID: String?
   ) async throws(OpenCodeClientError) -> AuthoritativeRefresh? {
     switch target {
     case let .message(messageID):
@@ -340,18 +340,32 @@ extension SessionFeature {
       do { try await clock.sleep(for: .milliseconds(200)) }
       catch { return nil }
       // A settled message changes the context only when its step ended.
-      async let reading: OpenCodeContextReading = readsContext
-        ? ((try? await client.contextUsage(server, session.id)) ?? .inconclusive)
-        : .inconclusive
-      let items = try await client.message(server, session.id, messageID)
-      let context = await reading
+      let items: [OpenCodeTranscriptItem]
+      let context: OpenCodeContextReading
+      if contextStepMessageID == messageID {
+        let read = try await client.messageWithContextUsage(server, session.id, messageID)
+        items = read.items
+        if let own = read.context {
+          context = own
+        } else {
+          context = (try? await client.contextUsage(server, session.id)) ?? .inconclusive
+        }
+      } else if contextStepMessageID != nil {
+        async let reading: OpenCodeContextReading = (try? await client.contextUsage(server, session.id)) ?? .inconclusive
+        items = try await client.message(server, session.id, messageID)
+        context = await reading
+      } else {
+        items = try await client.message(server, session.id, messageID)
+        context = .inconclusive
+      }
       return .init(
         observed: session,
         items: items,
         scope: .message(messageID),
         context: context,
         observedIsRead: false,
-        pageCursor: nil
+        pageCursor: nil,
+        contextStepMessageID: contextStepMessageID
       )
     case let .page(preflight):
       let read: OpenCodeSession?
@@ -378,7 +392,8 @@ extension SessionFeature {
         scope: .page,
         context: context,
         observedIsRead: read != nil,
-        pageCursor: pageCursor
+        pageCursor: pageCursor,
+        contextStepMessageID: contextStepMessageID
       )
     }
   }
@@ -389,7 +404,7 @@ extension SessionFeature {
     requestID: Int,
     reason: RefreshReason,
     messageIsInWindow: Bool,
-    readsContext: Bool
+    contextStepMessageID: String?
   ) -> Effect<Action> {
     let client = openCodeClient
     let clock = clock
@@ -406,7 +421,7 @@ extension SessionFeature {
           server: server,
           session: session,
           target: target,
-          readsContext: readsContext
+          contextStepMessageID: contextStepMessageID
         ), !Task.isCancelled else { return }
         await send(.refreshResponse(
           sessionID: session.id,

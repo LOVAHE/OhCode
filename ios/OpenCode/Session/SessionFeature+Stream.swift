@@ -222,7 +222,6 @@ extension SessionFeature {
         state.voice?.serverVoiceSupport = .unknown
       }
       let retune = pendingWorkAfterStreamConnected(&state)
-      state.streamSupportsProjection = false
       // A failed first read used to leave the chip on its slug until the
       // picker was opened. Retry after contact returns, even if a transcript
       // refresh is already in flight. Keep any last-known display names.
@@ -290,7 +289,7 @@ extension SessionFeature {
           if !state.projectedMessageIDs.contains(event.messageID) { state.projectedMessageIDs.insert(event.messageID) }
           state.lastProjectedMessageID = event.messageID
         }
-        if case .stepEnded = event { state.contextNeedsRead = true }
+        if case let .stepEnded(messageID) = event { state.contextStepMessageID = messageID }
         if let insertedID = applyLiveEvent(event, to: &state), watchesBatch {
           state.noteWatched(itemID: insertedID)
         }
@@ -370,7 +369,7 @@ extension SessionFeature {
           messageIsInWindow: state.missedEvents == nil && reason.messageID.map {
             Self.containsMessage($0, in: state.items)
           } ?? false,
-          readsContext: state.contextNeedsRead
+          contextStepMessageID: state.contextStepMessageID
         )
       )
 
@@ -447,13 +446,14 @@ extension SessionFeature {
           state.retainRenderedWindowStart(previousFirstID: previousFirstID)
           state.pinBrowsingWindowIfNeeded()
         }
+        let readsLatestStep = refresh.contextStepMessageID == state.contextStepMessageID
         switch refresh.context {
         case let .measured(usage):
           state.contextUsage = usage
-          state.contextNeedsRead = false
+          if readsLatestStep { state.contextStepMessageID = nil }
         case .empty:
           state.contextUsage = nil
-          state.contextNeedsRead = false
+          if readsLatestStep { state.contextStepMessageID = nil }
         case .inconclusive:
           break
         }

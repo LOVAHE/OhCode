@@ -315,7 +315,8 @@ extension SessionFeature {
         // A run started: whatever Stop or a read was doing is about an
         // earlier one, and must never touch this run.
         if !wasActive { state.supersedeRunWork() }
-        return .merge(.send(.refreshRequested(.runState)), watchdog(&state))
+        let startIsCovered = state.streamIsHealthy && state.missedEvents == nil && state.refresh?.reason == .invalidation
+        return .merge(startIsCovered ? .none : .send(.refreshRequested(.runState)), watchdog(&state))
       }
       // A message from here waiting in the inbox keeps Working up while the
       // next run takes it. After Stop only a steering message does: Stop

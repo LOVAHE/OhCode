@@ -154,6 +154,9 @@ nonisolated extension OpenCodeClient {
     LabMarks.mark("message_response", sessionID: sessionID)
     LabMarks.mark("message_bytes(\(data.count))", sessionID: sessionID)
     let message = try decoded(DataPayload<MessagePayload>.self, from: data, describing: "message").data
+    if let reading = contextUsage(of: message) {
+      TranscriptContextCapture.current?.record(reading, nextCursor: nil)
+    }
     return parsedItems(for: message)
   }
 
@@ -616,13 +619,17 @@ nonisolated extension OpenCodeClient {
   private static func contextUsage(from payload: MessagesPayload) -> OpenCodeContextReading {
     for message in payload.data.prefix(contextUsageMessageLimit) {
       if message.type == "compaction", message.status == "completed" { return .empty }
-      guard message.type == "assistant", let tokens = message.tokens, let model = message.model?.ref else { continue }
-      let total = totalTokens(tokens)
-      guard total > 0 else { return .empty }
-      return .measured(OpenCodeContextUsage(tokens: total, model: model))
+      if let reading = contextUsage(of: message) { return reading }
     }
     let reachedHistoryStart = payload.data.count <= contextUsageMessageLimit && payload.cursor?.next == nil
     return reachedHistoryStart ? .empty : .inconclusive
+  }
+
+  private static func contextUsage(of message: MessagePayload) -> OpenCodeContextReading? {
+    guard message.type == "assistant", let tokens = message.tokens, let model = message.model?.ref else { return nil }
+    let total = totalTokens(tokens)
+    guard total > 0 else { return .empty }
+    return .measured(OpenCodeContextUsage(tokens: total, model: model))
   }
 
   private static func compaction(_ message: MessagePayload) -> OpenCodeCompaction {

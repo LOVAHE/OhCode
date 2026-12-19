@@ -359,8 +359,9 @@ struct SessionFeature {
     @Presents var sessionMedia: SessionMediaFeature.State?
     /// What the latest reply filled; nil when unknown or nothing fills it.
     var contextUsage: OpenCodeContextUsage?
-    /// A step ended since the last context read, so the next refresh reads it.
-    var contextNeedsRead = false
+    /// The message whose step ended since the last context read, so the next
+    /// refresh reads the context it left.
+    var contextStepMessageID: String?
 
     init(
       server: OpenCodeServer,
