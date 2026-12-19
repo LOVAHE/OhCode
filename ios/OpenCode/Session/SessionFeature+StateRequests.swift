@@ -57,17 +57,17 @@ extension SessionFeature.State {
       !isRunning && activeFamilySessionIDs.isEmpty && queuedInputs.isEmpty && !hasPendingRequests
     }
 
-    /// Settled on a healthy stream, the stream brings every change these read
-    /// (requests, the inbox, the transcript): the timers are only a safety
-    /// net for an event it lost (a global request, a reply it couldn't place).
-    static let settledPendingWorkSeconds = 60
+    /// On a healthy stream, its events bring every change these read
+    /// (requests, the inbox, and once settled the transcript): the timers are
+    /// only a safety net for an event it lost (a global request, a reply it
+    /// couldn't place).
+    static let safetyPendingWorkSeconds = 120
     static let settledWatchdogSeconds = 120
 
     /// Seconds between pending-work polls: every 2 s while the stream is
-    /// unproven, 12 s while something is going on, else the safety net.
+    /// unproven, else the safety net, running or not.
     var pendingWorkPollCadence: Int {
-      guard streamIsHealthy else { return 2 }
-      return isSettled ? Self.settledPendingWorkSeconds : 12
+      streamIsHealthy ? Self.safetyPendingWorkSeconds : 2
     }
 
     /// Seconds of quiet before the watchdog re-reads the transcript: 20 s on
@@ -80,12 +80,24 @@ extension SessionFeature.State {
       return isRunning ? 3 : 30
     }
 
+    struct RunSignal: Equatable {
+      var isRunning: Bool
+      var familyRuns: Bool
+    }
+
     struct TimedReadCadence: Equatable {
       var pendingWork: Int
       var watchdog: Int
+      var runs: RunSignal
     }
 
-    var timedReadCadence: TimedReadCadence { .init(pendingWork: pendingWorkPollCadence, watchdog: watchdogSeconds) }
+    var timedReadCadence: TimedReadCadence {
+      .init(
+        pendingWork: pendingWorkPollCadence,
+        watchdog: watchdogSeconds,
+        runs: .init(isRunning: isRunning, familyRuns: !activeFamilySessionIDs.isEmpty)
+      )
+    }
     var requestErrors: [String: String] {
       get { requestDock.requestErrors }
       set { if requestDock.requestErrors != newValue { requestDock.requestErrors = newValue } }

@@ -5,6 +5,10 @@ import HotReloadUI
 #endif
 import SwiftUI
 
+extension EnvironmentValues {
+  @Entry var appIsActive = true
+}
+
 #if DEBUG && canImport(HotReloadUI)
 @HotReloadable
 #endif
@@ -18,6 +22,7 @@ struct AppView: View {
   @State private var revealsPassword = false
   @State private var didCopyErrorReport = false
   @State private var serverPendingRemoval: OpenCodeServer?
+  @State private var appIsActive = UIApplication.shared.applicationState == .active
   @Shared(.experimental(.shareScreenWithAgents)) private var shareScreenWithAgents
   @FocusState private var focusedCredentialField: CredentialField?
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -183,6 +188,10 @@ struct AppView: View {
       store.send(.clientTools(.toolsChanged(tools)))
     }
     .onChange(of: store.errorMessage) { didCopyErrorReport = false }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in appIsActive = true }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in appIsActive = false }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in appIsActive = false }
+    .environment(\.appIsActive, appIsActive)
   }
 
   /// The phone's client tools: links and audio always, the screen while

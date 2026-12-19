@@ -95,6 +95,7 @@ struct SessionFeature {
     var streamIsHealthy = false
     /// The cadence of the running pending-work poll; nil while it is stopped.
     var pendingWorkPollSeconds: Int?
+    @ObservationStateIgnored var pendingWorkPacing = PendingWorkPacing()
     var watchdogSchedule: WatchdogSchedule?
     /// When the watchdog would have read had a cover not paused it (nil: none
     /// was armed); the uncover reads the transcript only once that's passed
@@ -108,6 +109,7 @@ struct SessionFeature {
     var projectedMessageIDs: Set<String> = []
     var lastProjectedMessageID: String?
     @ObservationStateIgnored var missedEvents: MissedEvents?
+    @ObservationStateIgnored var transcriptWatermark: TranscriptWatermark?
     var resync: ResyncState?
     var refreshFailed = false
     var loadError: String?
@@ -789,6 +791,8 @@ struct SessionFeature {
     case inputCancelled(String)
     /// A live permission/question/form event; the request list is stale.
     case requestsChanged
+    case pendingWorkDue(State.PendingWorkKind)
+    case pendingWorkCooled(State.PendingWorkKind, generation: Int)
     case requestDock(RequestDockFeature.Action)
     case sessionInfoTapped
     case reportProblemTapped

@@ -569,6 +569,7 @@ nonisolated extension OpenCodeClient {
         }
         @Dependency(\.markdownStream) var markdownStream
         @Dependency(\.selfViewReceipts) var selfViewReceipts
+        @Dependency(\.childListings) var childListings
         @Dependency(\.eventStreamFocus) var focus
         let batches = EventBatcher(continuation: continuation, markdown: markdownStream, isFocused: focus.contains)
         var observation: NetworkObservation?
@@ -655,6 +656,7 @@ nonisolated extension OpenCodeClient {
             if case .catalogChanged(.models, _) = event {
               await OpenCodeReadCache.shared.forgetModelCatalogs(serverID: server.persistenceID)
             }
+            childListings.observe(event, serverID: server.persistenceID)
             if case let .sessionViewChanged(sessionID, idle) = event,
                selfViewReceipts.consumeEcho(serverID: server.persistenceID, sessionID: sessionID, idle: idle) {
               continue

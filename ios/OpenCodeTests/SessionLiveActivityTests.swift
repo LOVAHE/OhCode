@@ -351,14 +351,13 @@ struct SessionLiveActivityTests {
 
     let pushes = LockIsolated<[Content?]>([])
     let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
-      // The cached copy's next read waits out its pause, never reached here.
       $0.continuousClock = TestClock()
       $0.experimentalFeatures = .enabling([.sessionLiveActivity])
       $0.sessionLiveActivity.update = { content, _ in pushes.withValue { $0.append(content) } }
     }
     await store.send(elsewhere)
     await store.send(batch) {
-      $0.backgroundTranscriptReads = [open.id: .delayed]
+      $0.dirtyCachedTranscriptIDs = [open.id]
       $0.sessionActivity?.content.preview = "Fixed it."
     }
     #expect(!store.state.streamMovesSessionActivity(batch))

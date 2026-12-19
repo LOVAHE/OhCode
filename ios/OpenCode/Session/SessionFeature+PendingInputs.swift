@@ -8,21 +8,21 @@ extension SessionFeature {
     case let .inputQueueChanged(deliveredID):
       // Admission adds queued work; promotion moves it into history. Both
       // land with one refresh each — the transcript guard absorbs no-ops.
-      guard let session = state.session else { return .none }
+      guard state.session != nil else { return .none }
       if let deliveredID { promoteDelivered(deliveredID, in: &state) }
       return .merge(
-        fetchQueuedInputs(server: state.server, sessionID: session.id),
+        requestPendingWork(.inbox, &state),
         .send(.refreshRequested(.invalidation))
       )
 
     case let .inputEnqueued(input):
-      guard let session = state.session else { return .none }
+      guard state.session != nil else { return .none }
       if let input { showEnqueued(input, in: &state) }
-      return fetchQueuedInputs(server: state.server, sessionID: session.id)
+      return requestPendingWork(.inbox, &state)
 
     case let .pendingInputsRequested(sessionID):
       guard state.session?.id == sessionID else { return .none }
-      return fetchQueuedInputs(server: state.server, sessionID: sessionID)
+      return requestPendingWork(.inbox, &state)
 
     case let .inputCancelled(id):
       if state.pendingNoticeIDs.remove(id) != nil { state.items.removeAll { $0.id == id } }
@@ -168,9 +168,15 @@ extension SessionFeature {
       return .none
 
     case .requestsChanged:
-      // The pending-work poll slows to 12 s once the stream is healthy, so
-      // requests answered elsewhere must not wait for it.
-      return refreshRequests(state)
+      // The pending-work poll is only a safety net once the stream is
+      // healthy, so requests answered elsewhere must not wait for it.
+      return requestPendingWork(.requests, &state)
+
+    case let .pendingWorkDue(kind):
+      return pendingWorkDue(kind, &state)
+
+    case let .pendingWorkCooled(kind, generation):
+      return pendingWorkCooled(kind, generation: generation, &state)
 
     case let .pendingInputsResponse(sessionID, inputs):
       guard state.session?.id == sessionID else { return .none }

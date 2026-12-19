@@ -160,6 +160,40 @@ nonisolated extension OpenCodeClient {
     return parsedItems(for: message)
   }
 
+  @concurrent
+  static func requestTranscriptUpdates(
+    _ server: OpenCodeServer,
+    sessionID: String,
+    since watermark: Int64,
+    limit: Int
+  ) async throws(OpenCodeClientError) -> OpenCodeTranscriptUpdates? {
+    LabMarks.mark("transcript_updates_request", sessionID: sessionID)
+    let data = try await perform(
+      path: "/api/session/\(sessionID)/message",
+      query: [
+        URLQueryItem(name: "updatedSince", value: "\(watermark)"),
+        URLQueryItem(name: "limit", value: "\(limit)"),
+      ],
+      server: server
+    )
+    LabMarks.mark("transcript_updates_bytes(\(data.count))", sessionID: sessionID)
+    return try decodeTranscriptUpdates(data)
+  }
+
+  nonisolated static func decodeTranscriptUpdates(_ data: Data) throws(OpenCodeClientError) -> OpenCodeTranscriptUpdates? {
+    let payload = try decoded(MessagesPayload.self, from: data, describing: "transcript")
+    guard let watermark = payload.watermark else { return nil }
+    return OpenCodeTranscriptUpdates(
+      messages: payload.data.map { message in
+        let context: OpenCodeContextReading? = message.type == "compaction" && message.status == "completed"
+          ? .empty : contextUsage(of: message)
+        return OpenCodeTranscriptUpdates.Message(id: message.id, items: parsedItems(for: message), context: context)
+      },
+      watermark: watermark,
+      hasMore: payload.hasMore ?? false
+    )
+  }
+
   nonisolated static func decodeTranscript(_ data: Data) throws(OpenCodeClientError) -> [OpenCodeTranscriptItem] {
     try decodeTranscriptPage(data).items
   }
@@ -190,7 +224,7 @@ nonisolated extension OpenCodeClient {
   nonisolated static func decodeTranscriptPage(_ data: Data) throws(OpenCodeClientError) -> OpenCodeTranscriptPage {
     let payload = try decoded(MessagesPayload.self, from: data, describing: "transcript")
     let next = payload.cursor?.next
-    TranscriptContextCapture.current?.record(contextUsage(from: payload), nextCursor: next)
+    TranscriptContextCapture.current?.record(contextUsage(from: payload), nextCursor: next, watermark: payload.watermark)
     return OpenCodeTranscriptPage(items: payload.data.reversed().flatMap(parsedItems(for:)), next: next)
   }
 
@@ -681,6 +715,18 @@ nonisolated extension OpenCodeClient {
     let label = kind?.heading(agent: metadata?["agent"]?.string) ?? "Session update"
     return .notice(id: id, text: "\(label) · \(description)", isError: failed, kind: kind)
   }
+}
+
+nonisolated struct OpenCodeTranscriptUpdates: Equatable, Sendable {
+  struct Message: Equatable, Sendable {
+    var id: String
+    var items: [OpenCodeTranscriptItem]
+    var context: OpenCodeContextReading?
+  }
+
+  var messages: [Message]
+  var watermark: Int64
+  var hasMore: Bool
 }
 
 /// The rows each message read so far parsed into, for messages whose content

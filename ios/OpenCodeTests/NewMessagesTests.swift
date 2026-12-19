@@ -572,6 +572,7 @@ struct NewMessagesTests {
     let open = session("open"), other = session("other")
     var state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [open, other], activeSessionIDs: []))
     state.transcriptCache = [other.id: [user("o1")]]
+    state.dirtyCachedTranscriptIDs = [other.id]
     state.sessionDetail = state.makeDetail(for: open, cachedItems: [user("m1")])
     let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
       stub(&$0) { [.userText(id: "o1", text: "o1"), .assistantMarkdown(id: "o2", blocks: OpenCodeMarkdownBlock.blocks(from: "o2"))] }
@@ -769,7 +770,8 @@ struct NewMessagesTests {
   @Test func theDrawerReadsLikelySessionsBeforeATap() async {
     let open = session("open"), other = session("other")
     var state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [open, other], activeSessionIDs: []))
-    state.transcriptCache = [other.id: [user("o1")]]; state.sessionDetail = state.makeDetail(for: open, cachedItems: [user("m1")])
+    state.transcriptCache = [other.id: [user("o1")]]; state.dirtyCachedTranscriptIDs = [other.id]
+    state.sessionDetail = state.makeDetail(for: open, cachedItems: [user("m1")])
     let reads = LockIsolated<[String]>([])
     let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
       $0.date.now = Date(timeIntervalSince1970: 100); $0.continuousClock = ImmediateClock()
@@ -879,7 +881,7 @@ struct NewMessagesTests {
         $0.newMessages = NewMessagesMark(itemID: self.liveID, lastItemID: self.liveID, generation: 1)
       }
       await store.send(.sceneActiveChanged(true)) {
-        $0.isSceneActive = true; $0.isBackgrounded = false; $0.pendingWorkPollSeconds = 12
+        $0.isSceneActive = true; $0.isBackgrounded = false; $0.pendingWorkPollSeconds = 120
         $0.missedEvents = .init(itemID: "m2", messageID: "m2", refreshID: 1)
       }
       await store.receive(\.pendingInputsResponse)

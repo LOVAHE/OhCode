@@ -35,6 +35,7 @@ struct ShellGlyph: View {
   var isPaused = false
   @Environment(\.accessibilityReduceMotion) private var reducedMotion
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.appIsActive) private var appIsActive
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.displayScale) private var displayScale
   @State private var isVisible = false
@@ -56,11 +57,11 @@ struct ShellGlyph: View {
   var body: some View {
     let model = ShellGlyphModels.shared.model(for: key ?? "shell|" + shellIDs.joined(separator: ","))
     let still = reducedMotion || lowPower
-    let active = !isPaused && isVisible && scenePhase == .active && !still
+    let active = !isPaused && isVisible && scenePhase == .active && appIsActive && !still
     let _ = (restChecks, outputEnd)
     let paused = !active || model.isResting(at: Date.timeIntervalSinceReferenceDate, shellIDs: shellIDs)
-    // 60 Hz by Kit's choice, Oct 17: looks better than 30; Apple would allow lower
-    TimelineView(.animation(minimumInterval: AmbientRate.foreground.minimumInterval, paused: paused)) { context in
+    // 30 Hz, like the agent orb: the model steps by the real time between frames.
+    TimelineView(.animation(minimumInterval: AgentActivityOrb.frameInterval, paused: paused)) { context in
       let _ = PerfRecording.redraw("ShellGlyph")
       let now = context.date.timeIntervalSinceReferenceDate
       let field = model.advance(to: now, shellIDs: shellIDs, reduceMotion: still)
@@ -290,8 +291,8 @@ final class ShellGlyphModel {
     }
     guard let glyph else { return GyroField(dots: [], glow: 0, weights: [:]) }
     if glyph.state != state { glyph.set(state) }
-    // Resuming from a pause steps on from the held pose, at most 1/30 s.
-    let rawStep = min(1.0 / 30, max(0, now - (last ?? now)))
+    // Resuming from a pause steps on from the held pose by one frame, as the agent orb does.
+    let rawStep = AgentActivityGlyphModel.step(gap: now - (last ?? now))
     pending += AnimationTimeScale.shared.scaledDelta(rawStep)
     stepped = rawStep > 0
     last = now

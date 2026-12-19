@@ -181,9 +181,9 @@ nonisolated final class TranscriptContextCapture: Sendable {
   }
   private let captured = Mutex<Captured?>(nil)
 
-  func record(_ value: OpenCodeContextReading, nextCursor: String?) {
+  func record(_ value: OpenCodeContextReading, nextCursor: String?, watermark: Int64? = nil) {
     captured.withLock {
-      $0 = Captured(reading: value, pageCursor: .init(next: nextCursor))
+      $0 = Captured(reading: value, pageCursor: .init(next: nextCursor, watermark: watermark))
     }
   }
 

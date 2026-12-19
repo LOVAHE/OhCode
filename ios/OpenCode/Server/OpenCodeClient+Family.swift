@@ -1,3 +1,4 @@
+import ComposableArchitecture
 import Foundation
 
 nonisolated extension OpenCodeClient {
@@ -192,42 +193,72 @@ nonisolated extension OpenCodeClient {
     root: OpenCodeSession
   ) async throws(OpenCodeClientError) -> OpenCodeSessionFamily {
     async let active: DataPayload<[String: ActiveSessionPayload]> = request(path: "/api/session/active", server: server)
+    let listings = Dependency(\.childListings).wrappedValue
+    do {
+      let descendants = try await listings.walk(serverID: server.persistenceID, rootID: root.id) {
+        do throws(OpenCodeClientError) {
+          return .success(try await familyDescendants(server, root: root, listings: listings))
+        } catch {
+          return .failure(error)
+        }
+      }.get()
+      let sessions = [root] + descendants
+      let activeIDs = Set(try await active.data.keys)
+      let running = await activeDescendants(server, of: sessions, activeIDs: activeIDs)
+      return OpenCodeSessionFamily(sessions: sessions + running, activeSessionIDs: activeIDs)
+    } catch let error as OpenCodeClientError {
+      throw error
+    } catch {
+      throw OpenCodeClientError(message: "Couldn’t load the session family")
+    }
+  }
+
+  private static func familyDescendants(
+    _ server: OpenCodeServer,
+    root: OpenCodeSession,
+    listings: OpenCodeChildListings
+  ) async throws(OpenCodeClientError) -> [OpenCodeSession] {
+    let key = server.persistenceID
+    @Dependency(\.serverLink) var link
+    let streamIsLive = link.streamSilence(key).map { $0 < HomeConnectionFeature.foregroundSilence } ?? false
     var sessions = [root]
-    var queue = [root.id]
+    var queue = [root]
     var queueIndex = 0
-    var visited = Set(queue)
+    var visited = Set([root.id])
     do {
       while queue.indices.contains(queueIndex), sessions.count < 100 {
+        if listings.batchIsSupported(serverID: key) {
+          let end = min(queueIndex + OpenCodeChildListings.batchLimit, queue.count)
+          let parents = Array(queue[queueIndex..<end])
+          guard let lists = try await batchedChildren(server, of: parents, streamIsLive: streamIsLive, listings: listings) else { continue }
+          queueIndex = end
+          for parent in parents where sessions.count < 100 {
+            for child in lists[parent.id] ?? [] where visited.insert(child.id).inserted {
+              sessions.append(child)
+              queue.append(child)
+            }
+          }
+          continue
+        }
         // Bound child discovery independently of the single active-status
         // request. Commit responses in queue order, not completion order.
         let end = min(queueIndex + 6, queue.count)
         let parents = Array(queue[queueIndex..<end])
         queueIndex = end
-        try await withThrowingTaskGroup(of: (Int, Result<DataPayload<[SessionPayload]>, OpenCodeClientError>).self) { group in
-          for (index, parentID) in parents.enumerated() {
+        try await withThrowingTaskGroup(of: (Int, Result<[OpenCodeSession], OpenCodeClientError>).self) { group in
+          for (index, parent) in parents.enumerated() {
             group.addTask {
-              let result = await capturedRequest(
-                DataPayload<[SessionPayload]>.self,
-                path: "/api/session",
-                query: [
-                  URLQueryItem(name: "parentID", value: parentID),
-                  URLQueryItem(name: "order", value: "desc"),
-                  URLQueryItem(name: "limit", value: "100"),
-                ],
-                server: server
-              )
-              return (index, result)
+              (index, await listedChildren(server, of: parent, streamIsLive: streamIsLive, listings: listings))
             }
           }
-          var completed: [Int: Result<DataPayload<[SessionPayload]>, OpenCodeClientError>] = [:]
+          var completed: [Int: Result<[OpenCodeSession], OpenCodeClientError>] = [:]
           var next = 0
           for try await (index, result) in group {
             completed[index] = result
             while sessions.count < 100, let result = completed.removeValue(forKey: next) {
-              let payload = try result.get()
-              for child in payload.data.map(Self.session(from:)) where visited.insert(child.id).inserted {
+              for child in try result.get() where visited.insert(child.id).inserted {
                 sessions.append(child)
-                queue.append(child.id)
+                queue.append(child)
               }
               next += 1
             }
@@ -241,13 +272,86 @@ nonisolated extension OpenCodeClient {
           }
         }
       }
-      let activeIDs = Set(try await active.data.keys)
-      let running = await activeDescendants(server, of: sessions, activeIDs: activeIDs)
-      return OpenCodeSessionFamily(sessions: sessions + running, activeSessionIDs: activeIDs)
+      return Array(sessions.dropFirst())
     } catch let error as OpenCodeClientError {
       throw error
     } catch {
       throw OpenCodeClientError(message: "Couldn’t load the session family")
+    }
+  }
+
+  private static func batchedChildren(
+    _ server: OpenCodeServer,
+    of parents: [OpenCodeSession],
+    streamIsLive: Bool,
+    listings: OpenCodeChildListings
+  ) async throws(OpenCodeClientError) -> [String: [OpenCodeSession]]? {
+    let key = server.persistenceID
+    var lists: [String: [OpenCodeSession]] = [:]
+    var missing: [OpenCodeSession] = []
+    for parent in parents {
+      if let cached = listings.children(of: parent.id, updatedAt: parent.updatedAt, serverID: key, streamIsLive: streamIsLive) {
+        lists[parent.id] = cached
+      } else {
+        missing.append(parent)
+      }
+    }
+    for chunk in OpenCodeChildListings.requestChunks(missing) {
+      let since = listings.sequence(serverID: key)
+      let response: MeasuredResponse
+      do throws(OpenCodeClientError) {
+        response = try await perform(
+          path: "/api/session/children",
+          query: chunk.map { URLQueryItem(name: "parentID", value: $0.id) } + [URLQueryItem(name: "limit", value: "100")],
+          server: server
+        )
+      } catch {
+        guard OpenCodeChildListings.meansUnsupported(error) else { throw error }
+        listings.noteBatchUnsupported(serverID: key)
+        return nil
+      }
+      let payload: DataPayload<[String: [SessionPayload]]>
+      do throws(OpenCodeClientError) {
+        payload = try decoded(from: response)
+      } catch {
+        guard (try? decoded(DataPayload<[String: [OpenCodeJSONValue]]>.self, from: response.data)) == nil else { throw error }
+        listings.noteBatchUnsupported(serverID: key)
+        return nil
+      }
+      for parent in chunk {
+        let children = (payload.data[parent.id] ?? []).map(Self.session(from:))
+        lists[parent.id] = children
+        listings.store(children, of: parent.id, parentUpdatedAt: parent.updatedAt, since: since, serverID: key)
+      }
+    }
+    return lists
+  }
+
+  private static func listedChildren(
+    _ server: OpenCodeServer,
+    of parent: OpenCodeSession,
+    streamIsLive: Bool,
+    listings: OpenCodeChildListings
+  ) async -> Result<[OpenCodeSession], OpenCodeClientError> {
+    let key = server.persistenceID
+    if let cached = listings.children(of: parent.id, updatedAt: parent.updatedAt, serverID: key, streamIsLive: streamIsLive) {
+      return .success(cached)
+    }
+    let since = listings.sequence(serverID: key)
+    let result = await capturedRequest(
+      DataPayload<[SessionPayload]>.self,
+      path: "/api/session",
+      query: [
+        URLQueryItem(name: "parentID", value: parent.id),
+        URLQueryItem(name: "order", value: "desc"),
+        URLQueryItem(name: "limit", value: "100"),
+      ],
+      server: server
+    )
+    return result.map { payload in
+      let children = payload.data.map(Self.session(from:))
+      listings.store(children, of: parent.id, parentUpdatedAt: parent.updatedAt, since: since, serverID: key)
+      return children
     }
   }
 

@@ -1,4 +1,6 @@
+import ComposableArchitecture
 import Foundation
+import Synchronization
 import Testing
 import XCTest
 @testable import OpenCode
@@ -30,7 +32,7 @@ struct OpenCodeClientFamilyTests {
     let family = try await load.value
     #expect(family.sessions.map(\.id) == ["root"] + children)
     #expect(family.activeSessionIDs == ["child-2", "unrelated"])
-    #expect(fixture.requests.count == 33) // root + 30 leaves + active status + unrelated's parent
+    #expect(fixture.requests.count == 34) // batch probe + root + 30 leaves + active status + unrelated's parent
     #expect(fixture.peakChildRequests == 6)
     #expect(fixture.peakRequests == 7) // six child lookups plus active status
     #expect(fixture.outstandingRequests == 0)
@@ -63,9 +65,9 @@ struct OpenCodeClientFamilyTests {
     #expect(shared.agent == "explore")
     #expect(shared.updatedAt == Date(timeIntervalSince1970: 1))
     let requests = fixture.requests
-    #expect(requests.count == 8)
-    #expect(Set(requests.map(FamilyHTTPFixture.key)) == ["root", "a", "b", "shared", "a-leaf", "b-leaf", "deep", "active"])
-    for request in requests where FamilyHTTPFixture.key(request) != "active" {
+    #expect(requests.count == 9)
+    #expect(Set(requests.map(FamilyHTTPFixture.key)) == ["batch:root", "root", "a", "b", "shared", "a-leaf", "b-leaf", "deep", "active"])
+    for request in requests where FamilyHTTPFixture.key(request) != "active" && !FamilyHTTPFixture.key(request).hasPrefix("batch:") {
       let url = try #require(request.url)
       let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
       #expect(request.httpMethod == "GET")
@@ -81,7 +83,7 @@ struct OpenCodeClientFamilyTests {
     let family = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
     #expect(family.sessions == [fixture.root])
     #expect(family.activeSessionIDs.isEmpty)
-    #expect(fixture.requests.count == 2)
+    #expect(fixture.requests.count == 3)
   }
 
   @Test
@@ -91,7 +93,7 @@ struct OpenCodeClientFamilyTests {
     defer { fixture.close() }
     let family = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
     #expect(family.sessions.map(\.id) == ["root"] + children)
-    #expect(fixture.requests.count == 2)
+    #expect(fixture.requests.count == 3)
   }
 
   @Test
@@ -113,7 +115,7 @@ struct OpenCodeClientFamilyTests {
     let family = try await load.value
 
     #expect(family.sessions.map(\.id) == ["root"] + children + ["grandchild-1", "grandchild-2"])
-    #expect(fixture.requests.count == 8) // root + active + bounded speculation
+    #expect(fixture.requests.count == 9) // batch probe + root + active + bounded speculation
     try await fixture.waitForIdle()
     #expect(fixture.outstandingRequests == 0) // four held lookups were cancelled
   }
@@ -220,6 +222,291 @@ struct OpenCodeClientFamilyTests {
     #expect(fixture.outstandingRequests == 0)
   }
 
+  @Test
+  func batchedFamilyListsEachLevelInOneRequest() async throws {
+    let fixture = FamilyHTTPFixture(children: [
+      "root": ["a", "b", "c"],
+      "a": ["a1"],
+      "b": ["b1"],
+      "a1": ["deep"],
+    ], batched: true)
+    defer { fixture.close() }
+    let family = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+
+    #expect(family.sessions.map(\.id) == ["root", "a", "b", "c", "a1", "b1", "deep"])
+    #expect(family.sessions.first { $0.id == "deep" }?.parentID == "a1")
+    #expect(fixture.batchRequests == ["batch:root", "batch:a,b,c", "batch:a1,b1", "batch:deep"])
+    #expect(fixture.perParentRequests.isEmpty)
+    for request in fixture.requests where FamilyHTTPFixture.key(request).hasPrefix("batch:") {
+      let url = try #require(request.url)
+      let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+      #expect(request.httpMethod == "GET")
+      #expect(query.contains(URLQueryItem(name: "limit", value: "100")))
+      #expect(!query.contains { $0.name == "order" || $0.name == "cursor" })
+    }
+  }
+
+  @Test
+  func batchedWalkKeepsTheTraversalCap() async throws {
+    let children = (1...98).map { "child-\($0)" }
+    let fixture = FamilyHTTPFixture(
+      children: ["root": children, "child-1": ["grandchild-1", "grandchild-2"], "child-2": ["past-the-cap"]],
+      batched: true
+    )
+    defer { fixture.close() }
+    let family = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+
+    #expect(family.sessions.map(\.id) == ["root"] + children + ["grandchild-1", "grandchild-2"])
+    #expect(fixture.batchRequests == ["batch:root", "batch:" + children.joined(separator: ",")])
+  }
+
+  @Test
+  func serversWithoutTheBatchRouteFallBackAndAreRemembered() async throws {
+    let fixture = FamilyHTTPFixture(children: ["root": ["a", "b"], "a": ["a1"]])
+    defer { fixture.close() }
+    let (first, second) = try await withDependencies {
+      $0.childListings = OpenCodeChildListings()
+    } operation: {
+      (
+        try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root),
+        try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+      )
+    }
+
+    #expect(first.sessions.map(\.id) == ["root", "a", "b", "a1"])
+    #expect(second.sessions == first.sessions)
+    #expect(fixture.batchRequests == ["batch:root"])
+    #expect(fixture.perParentRequests.sorted() == ["a", "a", "a1", "a1", "b", "b", "root", "root"])
+  }
+
+  @Test(arguments: [400, 405, 501])
+  func otherUnsupportedAnswersFallBackToo(_ status: Int) async throws {
+    let fixture = FamilyHTTPFixture(
+      children: ["root": ["a"]],
+      overrides: ["batch:root": .init(status: status, body: Data())],
+      batched: true
+    )
+    defer { fixture.close() }
+    let family = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+    #expect(family.sessions.map(\.id) == ["root", "a"])
+    #expect(fixture.batchRequests == ["batch:root"])
+    #expect(fixture.perParentRequests.sorted() == ["a", "root"])
+  }
+
+  @Test
+  func aServerReadingTheRouteAsASessionIDFallsBack() async throws {
+    let fixture = FamilyHTTPFixture(
+      children: ["root": ["a"]],
+      overrides: ["batch:root": .session("children", parent: nil)],
+      batched: true
+    )
+    defer { fixture.close() }
+    let family = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+    #expect(family.sessions.map(\.id) == ["root", "a"])
+    #expect(fixture.perParentRequests.sorted() == ["a", "root"])
+  }
+
+  @Test
+  func aMalformedBatchedChildFailsTheRead() async {
+    let fixture = FamilyHTTPFixture(
+      children: ["root": ["a"]],
+      overrides: ["batch:root": .init(body: Data(#"{"data":{"root":[{"id":"broken"}]}}"#.utf8))],
+      batched: true
+    )
+    defer { fixture.close() }
+    await expectFailure("The server response does not match the current OpenCode V2 contract.") {
+      try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+    }
+    #expect(fixture.perParentRequests.isEmpty)
+  }
+
+  @Test
+  func aFailingBatchFailsTheReadWithoutFallingBack() async {
+    let fixture = FamilyHTTPFixture(
+      children: ["root": ["a"]],
+      overrides: ["batch:root": .init(status: 503, body: Data())],
+      batched: true
+    )
+    defer { fixture.close() }
+    await expectFailure("The server returned HTTP 503.") {
+      try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+    }
+    #expect(fixture.perParentRequests.isEmpty)
+  }
+
+  @Test
+  func unchangedParentsAreNotListedAgainWhileTheStreamIsLive() async throws {
+    let fixture = FamilyHTTPFixture(children: ["root": ["a", "b"], "a": ["a1"]], batched: true)
+    defer { fixture.close() }
+    let serverID = fixture.server.persistenceID
+    let listings = OpenCodeChildListings()
+    try await withDependencies {
+      $0.childListings = listings
+      $0.serverLink.streamSilence = { _ in .zero }
+    } operation: {
+      listings.observe(.connected, serverID: serverID)
+      let first = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+      #expect(first.sessions.map(\.id) == ["root", "a", "b", "a1"])
+      #expect(fixture.batchRequests == ["batch:root", "batch:a,b", "batch:a1"])
+
+      let again = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+      #expect(again.sessions == first.sessions)
+      #expect(fixture.batchRequests.count == 3)
+
+      listings.observe(.sessionCreated(sessionID: "a2", parentID: "a"), serverID: serverID)
+      _ = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+      #expect(fixture.batchRequests.dropFirst(3) == ["batch:a"])
+
+      listings.observe(.sessionRenamed(sessionID: "a1", title: "Renamed"), serverID: serverID)
+      _ = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+      #expect(fixture.batchRequests.dropFirst(4) == ["batch:a"])
+
+      var touched = fixture.root
+      touched.updatedAt = Date(timeIntervalSince1970: 5)
+      _ = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, touched)
+      #expect(fixture.batchRequests.dropFirst(5) == ["batch:root"])
+
+      listings.observe(.connected, serverID: serverID)
+      _ = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, touched)
+      #expect(fixture.batchRequests.dropFirst(6) == ["batch:root", "batch:a,b", "batch:a1"])
+    }
+    #expect(fixture.perParentRequests.isEmpty)
+  }
+
+  @Test
+  func listingsAreReadAgainWithoutAnObservedStream() async throws {
+    let fixture = FamilyHTTPFixture(children: ["root": ["a"]], batched: true)
+    defer { fixture.close() }
+    try await withDependencies {
+      $0.childListings = OpenCodeChildListings()
+      $0.serverLink.streamSilence = { _ in .zero }
+    } operation: {
+      _ = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+      _ = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+    }
+    #expect(fixture.batchRequests == ["batch:root", "batch:a", "batch:root", "batch:a"])
+  }
+
+  @Test
+  func listingsAreReadAgainWhenTheStreamWentQuiet() async throws {
+    let fixture = FamilyHTTPFixture(children: ["root": ["a"]], batched: true)
+    defer { fixture.close() }
+    let listings = OpenCodeChildListings()
+    listings.observe(.connected, serverID: fixture.server.persistenceID)
+    try await withDependencies {
+      $0.childListings = listings
+      $0.serverLink.streamSilence = { _ in .seconds(60) }
+    } operation: {
+      _ = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+      _ = try await OpenCodeClient.liveValue.sessionFamily(fixture.server, fixture.root)
+    }
+    #expect(fixture.batchRequests == ["batch:root", "batch:a", "batch:root", "batch:a"])
+  }
+
+  @Test
+  func overlappingReadsShareOneWalk() async throws {
+    let listings = OpenCodeChildListings()
+    let gate = WalkGate()
+    let calls = WalkCounter()
+    let operation: @Sendable () async -> OpenCodeChildListings.WalkResult = {
+      let call = calls.next()
+      await gate.wait()
+      return .success([Self.session("walk-\(call)")])
+    }
+    let first = listings.join(serverID: "server", rootID: "root", operation)
+    let second = listings.join(serverID: "server", rootID: "root", operation)
+    let otherRoot = listings.join(serverID: "server", rootID: "other", operation)
+    gate.open()
+
+    let shared = try await first.value.get()
+    #expect(try await second.value.get() == shared)
+    #expect(try await otherRoot.value.get() != shared)
+    #expect(calls.value == 2)
+  }
+
+  @Test
+  func aChangeArrivingMidWalkStartsAnotherWalk() async throws {
+    let listings = OpenCodeChildListings()
+    let gate = WalkGate()
+    let calls = WalkCounter()
+    let operation: @Sendable () async -> OpenCodeChildListings.WalkResult = {
+      let call = calls.next()
+      await gate.wait()
+      return .success([Self.session("walk-\(call)")])
+    }
+    let first = listings.join(serverID: "server", rootID: "root", operation)
+    listings.observe(.sessionCreated(sessionID: "new", parentID: "root"), serverID: "server")
+    let second = listings.join(serverID: "server", rootID: "root", operation)
+    gate.open()
+
+    #expect(try await first.value.get() != second.value.get())
+    #expect(calls.value == 2)
+  }
+
+  @Test
+  func aFinishedWalkIsNotReused() async throws {
+    let listings = OpenCodeChildListings()
+    let calls = WalkCounter()
+    let operation: @Sendable () async -> OpenCodeChildListings.WalkResult = {
+      let call = calls.next()
+      return .success([Self.session("walk-\(call)")])
+    }
+    let first = await listings.walk(serverID: "server", rootID: "root", operation)
+    let second = await listings.walk(serverID: "server", rootID: "root", operation)
+    #expect(try first.get().map(\.id) == ["walk-1"])
+    #expect(try second.get().map(\.id) == ["walk-2"])
+  }
+
+  @Test
+  func aCancelledReaderLeavesTheSharedWalkToTheOthers() async throws {
+    let listings = OpenCodeChildListings()
+    let gate = WalkGate()
+    let operation: @Sendable () async -> OpenCodeChildListings.WalkResult = {
+      await gate.wait()
+      return Task.isCancelled ? .failure(OpenCodeClientError(message: "cancelled")) : .success([Self.session("walk")])
+    }
+    let first = listings.join(serverID: "server", rootID: "root", operation)
+    let second = listings.join(serverID: "server", rootID: "root", operation)
+    let leaving = Task { await first.value }
+    leaving.cancel()
+    gate.open()
+
+    #expect(try await second.value.get().map(\.id) == ["walk"])
+  }
+
+  @Test
+  func theLastCancelledReaderCancelsTheWalk() async {
+    let listings = OpenCodeChildListings()
+    let operation: @Sendable () async -> OpenCodeChildListings.WalkResult = {
+      try? await Task.sleep(for: .seconds(30))
+      return Task.isCancelled ? .failure(OpenCodeClientError(message: "cancelled")) : .success([])
+    }
+    let ticket = listings.join(serverID: "server", rootID: "root", operation)
+    let reader = Task { await ticket.value }
+    reader.cancel()
+    let result = await reader.value
+    #expect(result == .failure(OpenCodeClientError(message: "cancelled")))
+  }
+
+  @Test
+  func batchRequestsStayWithinTheContractAndTheURLBudget() {
+    let short = (0..<450).map { Self.session("s\($0)") }
+    #expect(OpenCodeChildListings.requestChunks(short).map(\.count) == [200, 200, 50])
+
+    let long = (0..<100).map { Self.session(String(repeating: "x", count: 90) + "\($0)") }
+    let chunks = OpenCodeChildListings.requestChunks(long)
+    #expect(chunks.flatMap { $0 }.map(\.id) == long.map(\.id))
+    #expect(chunks.count == 2)
+    for chunk in chunks {
+      #expect(chunk.reduce(0) { $0 + $1.id.utf8.count + 10 } <= OpenCodeChildListings.batchQueryBudget)
+    }
+    #expect(OpenCodeChildListings.requestChunks([]).isEmpty)
+  }
+
+  nonisolated private static func session(_ id: String) -> OpenCodeSession {
+    OpenCodeSession(id: id, title: id, projectID: "project", directory: "/fixture", updatedAt: .distantPast)
+  }
+
   private func expectFailure(_ message: String, operation: () async throws -> OpenCodeSessionFamily) async {
     do {
       _ = try await operation()
@@ -258,6 +545,8 @@ nonisolated private final class FamilyHTTPFixture: @unchecked Sendable {
   )
 
   private let responses: [String: Response]
+  private let lists: [String: [[String: Any]]]
+  private let batched: Bool
   private let lock = NSLock()
   private var held: Set<String>
   private var started: [URLRequest] = []
@@ -267,9 +556,14 @@ nonisolated private final class FamilyHTTPFixture: @unchecked Sendable {
   private var peakChildren = 0
   private var peakAll = 0
 
-  init(children: [String: [String]], active: [String] = [], held: Set<String> = [], overrides: [String: Response] = [:]) {
+  init(
+    children: [String: [String]], active: [String] = [], held: Set<String> = [],
+    overrides: [String: Response] = [:], batched: Bool = false
+  ) {
     self.held = held
+    self.batched = batched
     var responses: [String: Response] = [:]
+    var lists: [String: [[String: Any]]] = [:]
     for id in Set(["root"] + Array(children.keys) + children.values.flatMap { $0 }) {
       let sessions = (children[id] ?? []).map { child -> [String: Any] in
         [
@@ -278,8 +572,10 @@ nonisolated private final class FamilyHTTPFixture: @unchecked Sendable {
           "model": ["id": "model", "providerID": "provider"], "agent": "explore",
         ]
       }
+      lists[id] = sessions
       responses[id] = Response(body: try! JSONSerialization.data(withJSONObject: ["data": sessions]))
     }
+    self.lists = lists
     responses["active"] = Response(body: try! JSONSerialization.data(withJSONObject: [
       "data": Dictionary(uniqueKeysWithValues: active.map { ($0, ["type": "running"]) }),
     ]))
@@ -296,9 +592,23 @@ nonisolated private final class FamilyHTTPFixture: @unchecked Sendable {
   static func key(_ request: URLRequest) -> String {
     guard let url = request.url else { return "invalid" }
     if url.path == "/api/session/active" { return "active" }
+    let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    if url.path == "/api/session/children" {
+      return "batch:" + items.filter { $0.name == "parentID" }.compactMap(\.value).joined(separator: ",")
+    }
     guard url.path == "/api/session" else { return url.path }
-    return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
-      .first(where: { $0.name == "parentID" })?.value ?? "missing-parent"
+    return items.first(where: { $0.name == "parentID" })?.value ?? "missing-parent"
+  }
+
+  static func batchParents(_ request: URLRequest) -> [String] {
+    let batch = Self.key(request)
+    guard batch.hasPrefix("batch:") else { return [] }
+    return batch.dropFirst("batch:".count).split(separator: ",").map(String.init)
+  }
+
+  var batchRequests: [String] { requests.map(Self.key).filter { $0.hasPrefix("batch:") } }
+  var perParentRequests: [String] {
+    requests.map(Self.key).filter { $0 != "active" && !$0.hasPrefix("batch:") && !$0.hasPrefix("/") }
   }
 
   func start(_ connection: FamilyURLProtocol) {
@@ -320,8 +630,16 @@ nonisolated private final class FamilyHTTPFixture: @unchecked Sendable {
 
   private func finish(_ connection: FamilyURLProtocol) {
     guard remove(connection) else { return }
-    let response = responses[Self.key(connection.request)] ?? Response(status: 404, body: Data())
+    let key = Self.key(connection.request)
+    let response = responses[key] ?? batchResponse(connection.request) ?? Response(status: 404, body: Data())
     connection.respond(response)
+  }
+
+  private func batchResponse(_ request: URLRequest) -> Response? {
+    guard batched, Self.key(request).hasPrefix("batch:") else { return nil }
+    var data: [String: [[String: Any]]] = [:]
+    for parent in Self.batchParents(request) { data[parent] = lists[parent] ?? [] }
+    return Response(body: try! JSONSerialization.data(withJSONObject: ["data": data]))
   }
 
   private func remove(_ connection: FamilyURLProtocol) -> Bool {
@@ -428,5 +746,42 @@ nonisolated private final class FamilyURLProtocol: URLProtocol, @unchecked Senda
       finished = true
       client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
     }
+  }
+}
+
+nonisolated private final class WalkCounter: Sendable {
+  private let count = Mutex(0)
+
+  var value: Int { count.withLock { $0 } }
+
+  func next() -> Int {
+    count.withLock { count in
+      count += 1
+      return count
+    }
+  }
+}
+
+nonisolated private final class WalkGate: Sendable {
+  private let state = Mutex<(isOpen: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
+
+  func wait() async {
+    await withCheckedContinuation { continuation in
+      let isOpen = state.withLock { state -> Bool in
+        if !state.isOpen { state.waiters.append(continuation) }
+        return state.isOpen
+      }
+      if isOpen { continuation.resume() }
+    }
+  }
+
+  func open() {
+    let waiters = state.withLock { state -> [CheckedContinuation<Void, Never>] in
+      state.isOpen = true
+      let waiters = state.waiters
+      state.waiters = []
+      return waiters
+    }
+    for waiter in waiters { waiter.resume() }
   }
 }

@@ -1067,6 +1067,9 @@ struct CatchUpTests {
     }
 
     let refreshedItems: [OpenCodeTranscriptItem] = [.userText(id: "u_refreshed", text: "Refreshed preview")]
+    await store.send(.serverEvent(.messageInvalidated(sessionID: "newer"))) {
+      $0.dirtyCachedTranscriptIDs = ["newer"]
+    }
     await store.send(.drawerRowPressed("newer")) {
       $0.backgroundTranscriptReads = ["newer": .fetching()]
     }

@@ -43,9 +43,9 @@ extension SessionFeatureTests {
 
   /// A settled session on a healthy stream used to ask for its requests and
   /// inbox every 12 s and re-read its transcript every 20–36 s. The stream
-  /// brings those changes, so the timers are only a safety net: one poll a
-  /// minute and one transcript read every two. A run starting goes back to
-  /// the 12 s cadence at once, with a read.
+  /// brings those changes, so the timers are only a safety net: one poll and
+  /// one transcript read every two minutes. A run starting keeps the poll's
+  /// cadence and reads pending work once, at once.
   @Test func aSettledSessionOnAHealthyStreamPollsOnlyAsASafetyNet() async {
     let session = testSession(id: "ses_settled", title: "Settled")
     let clock = TestClock()
@@ -58,56 +58,56 @@ extension SessionFeatureTests {
     let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
       $0.continuousClock = clock
       $0.sessionTimers.watchdog = true
+      $0.sessionTimers.pendingWorkPacing = true
       answerPendingWork(&$0, gate: gate, log: log)
     }
     store.exhaustivity = .off(showSkippedAssertions: false)
     let watchdog = 120 + abs(session.id.hashValue % 25)
 
     await store.send(.requestsConnectionChanged(true))
-    #expect(store.state.pendingWorkPollSeconds == 60)
+    #expect(store.state.pendingWorkPollSeconds == 120)
     #expect(store.state.watchdogSchedule?.interval == .seconds(watchdog))
     #expect(await eventually { self.count("requests", in: log) == 1 && self.count("inbox", in: log) == 1 })
 
-    await clock.advance(by: .seconds(59))
+    await clock.advance(by: .seconds(119))
     #expect(count("requests", in: log) == 1)
     #expect(count("inbox", in: log) == 1)
-    await clock.advance(by: .seconds(1))
-    #expect(await eventually { self.count("requests", in: log) == 2 && self.count("inbox", in: log) == 2 })
-    await clock.advance(by: .seconds(watchdog - 61))
     #expect(count("transcript", in: log) == 0)
-    await clock.advance(by: .seconds(1))
-    #expect(await eventually { self.count("transcript", in: log) == 1 })
-    // Two minutes and more: 3 polls and 1 transcript read, not 11 and 4–6.
-    #expect(count("requests", in: log) == 3)
+    await clock.advance(by: .seconds(watchdog - 119))
+    // Two minutes and more: 2 polls and 1 transcript read, not 11 and 4–6.
+    #expect(await eventually {
+      self.count("requests", in: log) == 2 && self.count("inbox", in: log) == 2 && self.count("transcript", in: log) == 1
+    })
 
     await store.send(.externalRunStateChanged(isRunning: true))
-    #expect(store.state.pendingWorkPollSeconds == 12)
+    #expect(store.state.pendingWorkPollSeconds == 120)
     #expect(store.state.watchdogSchedule?.interval == .seconds(20 + abs(session.id.hashValue % 5)))
-    #expect(await eventually { self.count("requests", in: log) == 4 && self.count("inbox", in: log) == 4 })
+    #expect(await eventually { self.count("requests", in: log) == 3 && self.count("inbox", in: log) == 3 })
     await clock.advance(by: .seconds(12))
-    #expect(await eventually { self.count("requests", in: log) == 5 })
+    #expect(count("requests", in: log) == 3)
+    #expect(count("inbox", in: log) == 3)
     await store.skipInFlightEffects(strict: false)
   }
 
-  /// A pending request or a queued message keeps the 12 s cadence, settled
-  /// or not; an unproven stream keeps 2 s.
-  @Test func pendingWorkKeepsTheActiveCadences() {
+  /// An unproven stream polls pending work every 2 s; a healthy one only as
+  /// a safety net, whatever is going on. The watchdog keeps its cadences.
+  @Test func pendingWorkPollsOnlyAsASafetyNetOnAHealthyStream() {
     var state = makeState(session: testSession(id: "ses_cadence", title: "Cadence"))
     #expect(state.pendingWorkPollCadence == 2)
     #expect(state.watchdogSeconds == 30)
     state.streamIsHealthy = true
-    #expect(state.pendingWorkPollCadence == 60)
+    #expect(state.pendingWorkPollCadence == 120)
     #expect(state.watchdogSeconds == 120)
     state.queuedInputs = [OpenCodePendingInput(id: "in_1", text: "Later", delivery: .queue)]
-    #expect(state.pendingWorkPollCadence == 12)
+    #expect(state.pendingWorkPollCadence == 120)
     #expect(state.watchdogSeconds == 30)
     state.queuedInputs = []
     state.activeFamilySessionIDs = ["ses_child"]
-    #expect(state.pendingWorkPollCadence == 12)
+    #expect(state.pendingWorkPollCadence == 120)
     state.activeFamilySessionIDs = []
     state.isExternallyActive = true
     state.streamSupportsProjection = true
-    #expect(state.pendingWorkPollCadence == 12)
+    #expect(state.pendingWorkPollCadence == 120)
     #expect(state.watchdogSeconds == 20)
     state.streamSupportsProjection = false
     #expect(state.watchdogSeconds == 3)
@@ -153,7 +153,7 @@ extension SessionFeatureTests {
     #expect(await eventually { self.count("requests", in: log) == 2 })
 
     await store.send(.pollingPauseChanged(false))
-    #expect(store.state.pendingWorkPollSeconds == 12)
+    #expect(store.state.pendingWorkPollSeconds == 120)
     #expect(store.state.watchdogSchedule != nil)
     #expect(await eventually {
       self.count("requests", in: log) == 3 && self.count("inbox", in: log) == 2 && self.count("transcript", in: log) == 1
@@ -288,9 +288,10 @@ extension SessionFeatureTests {
   }
 
   /// Home's list can be the first to show a known subagent running. Heard
-  /// through the parent's reducer, that moves its timers to the running
-  /// cadence at once; the subagent's own start, arriving later, keeps it.
-  @Test func aSubagentTheListShowsRunningFirstPutsItsParentOnTheRunningCadence() async {
+  /// through the parent's reducer, that reads the parent's pending work at
+  /// once and keeps its cadence; the subagent's own start, arriving later,
+  /// reads nothing more.
+  @Test func aSubagentTheListShowsRunningFirstReadsItsParentsPendingWork() async {
     let root = testSession(id: "ses_root", title: "Root")
     let child = testSession(id: "ses_kid", title: "Kid", parentID: root.id)
     var home = HomeFeature.State(server: testServer, snapshot: .init(projects: [], sessions: [root], activeSessionIDs: []))
@@ -300,13 +301,14 @@ extension SessionFeatureTests {
     detail.familyRootID = root.id
     detail.hasRenderedFirstContentFrame = true
     detail.streamIsHealthy = true
-    detail.pendingWorkPollSeconds = 60
+    detail.pendingWorkPollSeconds = 120
     home.sessionDetail = detail
-    #expect(detail.pendingWorkPollCadence == 60)
+    #expect(detail.pendingWorkPollCadence == 120)
     let gate = TestClock()
     let log = LockIsolated<[String]>([])
     let store = TestStore(initialState: home) { HomeFeature() } withDependencies: {
       $0.continuousClock = TestClock()
+      $0.sessionTimers.pendingWorkPacing = true
       $0.defaultInMemoryStorage = InMemoryStorage()
       $0.defaultFileStorage = .inMemory
       $0.openCodeClient.homeAttention = { _, _, _ in [] }
@@ -316,11 +318,12 @@ extension SessionFeatureTests {
 
     await store.send(.snapshotRefreshed(.init(projects: [], sessions: [root], activeSessionIDs: [child.id])))
     await store.receive(.sessionDetail(.presented(.activeSessionsRead([child.id]))))
-    #expect(store.state.sessionDetail?.pendingWorkPollSeconds == 12)
-    #expect(await eventually { self.count("requests", in: log) == 1 }, "The new cadence reads at once")
+    #expect(store.state.sessionDetail?.pendingWorkPollSeconds == 120)
+    #expect(await eventually { self.count("requests", in: log) == 1 && self.count("inbox", in: log) == 1 }, "The run's start reads at once")
 
     await store.send(.sessionDetail(.presented(.familyRunStateChanged(sessionID: child.id, isRunning: true))))
-    #expect(store.state.sessionDetail?.pendingWorkPollSeconds == 12)
+    #expect(store.state.sessionDetail?.pendingWorkPollSeconds == 120)
+    #expect(count("requests", in: log) == 1)
     await store.skipInFlightEffects(strict: false)
   }
 
@@ -541,7 +544,7 @@ extension SessionFeatureTests {
     await store.send(.requestsConnectionChanged(true)) {
       $0.requestsConnectionIsAvailable = true
       $0.requestLoadAttempt = .initial
-      $0.pendingWorkPollSeconds = 12
+      $0.pendingWorkPollSeconds = 120
       $0.watchdogSchedule = .init(sessionID: session.id, interval: interval, deadline: start.advanced(by: interval))
       $0.watchdogGeneration = 1
     }
@@ -568,7 +571,7 @@ extension SessionFeatureTests {
     await store.send(.sceneActiveChanged(true)) {
       $0.isSceneActive = true
       $0.isBackgrounded = false
-      $0.pendingWorkPollSeconds = 12
+      $0.pendingWorkPollSeconds = 120
       $0.watchdogSchedule = .init(sessionID: session.id, interval: interval, deadline: start.advanced(by: .seconds(120) + interval))
       $0.watchdogGeneration = 3
     }

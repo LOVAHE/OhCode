@@ -324,6 +324,8 @@ nonisolated extension OpenCodeClient {
   struct MessagesPayload: Decodable, Sendable {
     var data: [MessagePayload]
     var cursor: Cursor?
+    var watermark: Int64?
+    var hasMore: Bool?
     struct Cursor: Decodable, Sendable { var next: String? }
   }
 

@@ -28,6 +28,13 @@ extension HomeFeature {
     )
   }
 
+  func markCachedTranscriptStale(_ state: inout State, sessionID: String) -> Effect<Action> {
+    state.noteDirtyCachedTranscript(sessionID)
+    guard let read = state.backgroundTranscriptReads.removeValue(forKey: sessionID) else { return .none }
+    read.cancel()
+    return .cancel(id: CancelID.cachedTranscript(sessionID))
+  }
+
   /// Drops an in-flight background read for a session without a cached window
   /// so a live event or status/idle transition never lets `sessionTapped` adopt
   /// a snapshot that predates the change.
@@ -38,24 +45,11 @@ extension HomeFeature {
     return .cancel(id: CancelID.cachedTranscript(sessionID))
   }
 
-  /// Re-triggers unresolved active ancestry discovery and drains cached
-  /// sessions whose background refresh was cancelled or skipped while a
-  /// foreground transcript load had the connection.
+  /// Re-triggers unresolved active ancestry discovery once a foreground
+  /// transcript load no longer has the connection to itself.
   func settleForegroundTranscriptLoad(_ state: inout State) -> Effect<Action> {
     guard state.isConnected, !state.isInitialTranscriptInFlight else { return .none }
-    return .merge(
-      resolveActiveAncestry(state),
-      drainDirtyCachedTranscripts(&state)
-    )
-  }
-
-  func drainDirtyCachedTranscripts(_ state: inout State) -> Effect<Action> {
-    guard state.isConnected, !state.isInitialTranscriptInFlight, !state.dirtyCachedTranscriptIDs.isEmpty else { return .none }
-    let dirty = state.dirtyCachedTranscriptIDs
-    state.dirtyCachedTranscriptIDs.removeAll()
-    return .merge(dirty.enumerated().map { index, sessionID in
-      refreshCachedTranscript(&state, sessionID, after: .milliseconds(500 * (index + 1)), force: true)
-    })
+    return resolveActiveAncestry(state)
   }
 
   /// Resolves unknown parent chains for active sessions after the snapshot
@@ -94,44 +88,31 @@ extension HomeFeature {
     .cancellable(id: CancelID.activeAncestry, cancelInFlight: true)
   }
 
-  /// Reads a session's transcript again, outside the open one, so opening it
-  /// shows what's new at once: one read per session at a time. `freshFor`
-  /// skips a session read that recently; `force` replaces a read in flight.
-  /// A read wanted now (the drawer opening, a finger on a row) joins one
-  /// already sent without a delay instead: it's as fresh as a new one, and
-  /// restarting it only throws its head start away. A delayed read follows
-  /// changes, so it still replaces whatever is in flight.
+  /// Reads a session's transcript, outside the open one, when the reader is
+  /// about to choose it (the drawer opening, a finger on a row): one read
+  /// per session at a time. A cached copy is read only once it's stale
+  /// (`noteDirtyCachedTranscript`); nothing reads it on a timer or per live
+  /// event. `freshFor` skips a session read that recently; a read already
+  /// in flight is joined, never restarted.
   func refreshCachedTranscript(
     _ state: inout State,
     _ sessionID: String,
-    after delay: Duration = .zero,
-    freshFor: TimeInterval? = nil,
-    force: Bool = false
+    freshFor: TimeInterval? = nil
   ) -> Effect<Action> {
     guard sessionID != state.topDetail?.session?.id,
           sessionID != state.sessionDetail?.session?.id,
           state.sessions.contains(where: { $0.id == sessionID }),
           !state.recentlyDeletedIDs.contains(sessionID) else { return .none }
+    guard state.transcriptCache[sessionID] == nil || state.dirtyCachedTranscriptIDs.contains(sessionID) else { return .none }
     if let freshFor, let readAt = state.transcriptReadAt[sessionID], now.timeIntervalSince(readAt) < freshFor { return .none }
     // Offline (or reconnecting), a read would only wait out retries; the
-    // reconnect's snapshot drains what's marked here.
-    guard !state.isInitialTranscriptInFlight, state.isConnected else {
-      state.noteDirtyCachedTranscript(sessionID)
-      return .none
-    }
-    state.dirtyCachedTranscriptIDs.removeAll { $0 == sessionID }
-    if let existing = state.backgroundTranscriptReads[sessionID] {
-      guard force, delay > .zero || !existing.isFetching else { return .none }
-      existing.cancel()
-    }
+    // copy stays stale and opening the session reads it.
+    guard !state.isInitialTranscriptInFlight, state.isConnected,
+          state.backgroundTranscriptReads[sessionID] == nil else { return .none }
     let server = state.server
-    let preflight = delay == .zero
-      ? openCodeClient.beginTranscript(server, sessionID, SessionFeature.initialFetchLimit, false)
-      : nil
-    state.backgroundTranscriptReads[sessionID] = delay == .zero ? .fetching(preflight) : .delayed
+    let preflight = openCodeClient.beginTranscript(server, sessionID, SessionFeature.initialFetchLimit, false)
+    state.backgroundTranscriptReads[sessionID] = .fetching(preflight)
     return .run { send in
-      if delay > .zero { try await clock.sleep(for: delay) }
-      guard !Task.isCancelled else { return }
       let items: [OpenCodeTranscriptItem]?
       if let preflight {
         let outcome = await preflight.value(cancelIfUnadopted: true)

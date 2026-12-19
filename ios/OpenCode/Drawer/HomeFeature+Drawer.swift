@@ -15,15 +15,14 @@ extension HomeFeature {
         state.serverSwitchNote = nil
         return .none
       }
-      // The reader is about to choose a session: read the likeliest ones
-      // again now, so the one they open already has what's new.
+      // The reader is about to choose a session: read the likeliest stale
+      // ones again now, so the one they open already has what's new.
       let likely = state.sessionsByPriority().prefix(Self.prefetchCount).map(\.id)
-      // Ahead of any read still waiting out its delay.
-      return .merge(likely.map { refreshCachedTranscript(&state, $0, freshFor: 5, force: true) })
+      return .merge(likely.map { refreshCachedTranscript(&state, $0, freshFor: 5) })
 
     case let .drawerRowPressed(sessionID):
       // The tap usually follows within a few hundred milliseconds.
-      return refreshCachedTranscript(&state, sessionID, freshFor: 2, force: true)
+      return refreshCachedTranscript(&state, sessionID, freshFor: 2)
 
     case let .cachedTranscriptRefreshed(sessionID, items):
       guard state.backgroundTranscriptReads.removeValue(forKey: sessionID) != nil else { return .none }

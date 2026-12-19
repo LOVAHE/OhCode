@@ -80,7 +80,7 @@ struct SessionSwitchTests {
     home.sessionDetail?.items = [user, stale, partial]
     home.sessionDetail = home.makeDetail(for: session("other"), cachedItems: [])
     #expect(home.transcriptCache["root"] == [user, stale, partial])
-    home.backgroundTranscriptReads["root"] = .delayed
+    home.backgroundTranscriptReads["root"] = .fetching()
     let store = TestStore(initialState: home) { HomeFeature() } withDependencies: {
       $0.date.now = Date(timeIntervalSince1970: 100)
     }
@@ -781,7 +781,7 @@ struct SessionSwitchTests {
 
     // 1. Live SSE event invalidates an in-flight uncached touch-down read.
     await store.send(.drawerRowPressed(target.id))
-    #expect(store.state.backgroundTranscriptReads[target.id]?.isFetching == true)
+    #expect(store.state.backgroundTranscriptReads[target.id] != nil)
     await store.send(.serverEvent(.messageInvalidated(sessionID: target.id)))
     #expect(store.state.backgroundTranscriptReads[target.id] == nil)
     #expect(await eventually { cancelledCount.value == 1 })
@@ -789,7 +789,7 @@ struct SessionSwitchTests {
     // 2. Snapshot refresh with updated timestamp invalidates a second uncached read
     // (s1/s2/s3 fill the 3-slot prefetch lookahead so target stays uncached).
     await store.send(.drawerRowPressed(target.id))
-    #expect(store.state.backgroundTranscriptReads[target.id]?.isFetching == true)
+    #expect(store.state.backgroundTranscriptReads[target.id] != nil)
     var updatedTarget = target
     updatedTarget.updatedAt = Date(timeIntervalSince1970: 50)
     await store.send(.snapshotRefreshed(.init(projects: [], sessions: [s1, s2, s3, updatedTarget], activeSessionIDs: [])))
@@ -825,7 +825,7 @@ struct SessionSwitchTests {
     draftHome.sessionDetail?.draftBecameSessionID = created.id
     draftHome.sessionDetail?.initialTranscriptIsFresh = true
     draftHome.sessionDetail?.familyReadAt = Date(timeIntervalSince1970: 100)
-    draftHome.sessionDetail?.pendingWorkPollSeconds = SessionFeature.State.settledPendingWorkSeconds
+    draftHome.sessionDetail?.pendingWorkPollSeconds = SessionFeature.State.safetyPendingWorkSeconds
 
     let draftStore = TestStore(initialState: draftHome) { HomeFeature() } withDependencies: {
       $0.continuousClock = ImmediateClock()

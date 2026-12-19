@@ -310,7 +310,7 @@ extension SessionFeatureTests {
       $0.familySessions[0].directory = "/work/repo"
       $0.requestLoadAttempt = .initial
       $0.requestLoadError = nil
-      $0.pendingWorkPollSeconds = 60
+      $0.pendingWorkPollSeconds = 120
       $0.isLoadingModels = true
     }
     await store.receive(.pendingInputsResponse(sessionID: "ses_1", []))

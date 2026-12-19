@@ -318,8 +318,8 @@ extension HomeFeature {
         guard removed || updatedChanged || idleChanged || activeChanged else { return nil }
         return cancelUncachedBackgroundRead(&state, sessionID: sessionID)
       }
-      // A cached session that changed is read again rather than dropped, so
-      // opening it shows what's new without waiting for the read.
+      // A cached session that changed is marked stale rather than dropped, so
+      // opening it shows the copy at once and then reads what's new.
       let changedCached = state.transcriptCache.keys.filter { sessionID in
         guard let current = currentUpdatedAt[sessionID] else { return false }
         return previousUpdatedAt[sessionID].map { $0 != current } ?? false
@@ -343,8 +343,6 @@ extension HomeFeature {
         || Set(Self.attentionDirectories(state)) != Set(previousAttentionDirectories)
       let attention = needsAttentionRefresh ? refreshAttention(state) : .none
       let ancestry = resolveActiveAncestry(state)
-      // A few at a time, behind the open session's own read.
-      let refreshChanged = drainDirtyCachedTranscripts(&state)
       let prefetch = prefetchTranscripts(state)
       let voiceSnapshot = Effect<Action>.merge(
         .merge(staleUncachedReads),
@@ -369,7 +367,6 @@ extension HomeFeature {
           attention,
           ancestry,
           prefetch,
-          refreshChanged,
           voiceSnapshot,
           detailActivity,
           subagentRuns,
@@ -381,7 +378,7 @@ extension HomeFeature {
           detailReconnected
         )
       }
-    return .merge(attention, ancestry, prefetch, refreshChanged, voiceSnapshot, detailActivity, subagentRuns, searchesServer, detailReconnected)
+    return .merge(attention, ancestry, prefetch, voiceSnapshot, detailActivity, subagentRuns, searchesServer, detailReconnected)
   }
 
   @inline(never)

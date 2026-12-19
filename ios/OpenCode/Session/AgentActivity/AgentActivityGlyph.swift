@@ -8,7 +8,8 @@ extension EnvironmentValues {
 /// Kit's designs per state (`ActivityGyro`), morphing with momentum from one
 /// to the next. The dots and glow are the dot orb's
 /// (`prototypes/ios-kit/dot-orb/layer.js`): a 7 × 7 grid masked to a disc.
-/// It redraws only while something moves or cools; Done and Failed flash,
+/// It redraws at most 30 times a second, only while something moves or cools
+/// and only while it's on screen in the active app; Done and Failed flash,
 /// settle and stop, and Reduce Motion shows each state's still pose.
 struct AgentActivityGlyph: View {
   var source: AgentActivitySource = .running
@@ -18,6 +19,7 @@ struct AgentActivityGlyph: View {
   var isPaused = false
   @Environment(\.accessibilityReduceMotion) private var reducedMotion
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.appIsActive) private var appIsActive
   @Environment(\.transcriptTimelineGate) private var timelineGate
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.displayScale) private var displayScale
@@ -26,7 +28,8 @@ struct AgentActivityGlyph: View {
   @Environment(\.glyphStepTrace) private var glyphStepTrace
   #endif
   @State private var localModel = AgentActivityGlyphModel()
-  /// Bumped when the glyph comes to rest, to pause or slow the timeline.
+  @State private var isVisible = false
+  /// Bumped when the glyph comes to rest or changes state, to pause or slow the timeline.
   @State private var rests = 0
 
   var body: some View {
@@ -39,16 +42,19 @@ struct AgentActivityGlyph: View {
     let current = source.activity(at: now, lab: lab)
     let _ = rests
     let resting = model.rests(in: current)
-    // Done and Failed hold. Under Reduce Motion every state holds a still
-    // pose; a slow tick still notices the next state. Hidden or in the
-    // background it stops; resuming steps on from the held pose (by 1/60 s,
-    // and no step is over 1/30 s), so nothing jumps. Hosted transcript cells read
-    // visibility from `timelineGate` rather than `scenePhase`.
+    // Done and Failed hold, and so does any resting state only a new source
+    // can change. Under Reduce Motion every state holds a still pose; a slow
+    // tick still notices the next state where time or the ledger brings it.
+    // Hidden, off screen or with the app inactive it stops; resuming steps on
+    // from the held pose (by 1/60 s, and no step is over 1/30 s), so nothing
+    // jumps. Hosted transcript cells read visibility from `timelineGate`
+    // rather than `scenePhase`.
     let hostPaused = timelineGate?.isPaused ?? (scenePhase != .active)
-    let paused = isPaused || hostPaused || ((current.isFinal || source.holdsStill) && resting)
+    let settled = resting && (current.isFinal || source.holdsStill || !source.changesUnseen(at: now, lab: lab))
+    let paused = isPaused || hostPaused || !isVisible || !appIsActive || settled
     let still = reducedMotion || source.holdsStill
-    // 60 Hz by Kit's choice, Oct 17: looks better than 30; Apple would allow lower
-    let interval: Double? = still && resting ? 0.5 : AmbientRate.foreground.minimumInterval
+    // 30 Hz: the model steps by the real time between frames, so motion keeps its speed.
+    let interval: Double? = still && resting ? 0.5 : AgentActivityOrb.frameInterval
     TimelineView(.animation(minimumInterval: interval, paused: paused)) { context in
       let _ = PerfRecording.redraw("AgentActivityGlyph.orb")
       let frame = model.advance(
@@ -69,11 +75,16 @@ struct AgentActivityGlyph: View {
       .onChange(of: frame.resting) { _, resting in
         if resting { rests += 1 }
       }
+      .onChange(of: frame.activity) {
+        rests += 1
+      }
     }
     .frame(width: size, height: size)
     .allowsHitTesting(false)
     .accessibilityLabel(current.isFinal ? current.label : "Running")
     .accessibilityValue(current.isFinal ? "" : current.label)
+    .onAppear { isVisible = true }
+    .onDisappear { isVisible = false }
   }
 }
 
@@ -349,6 +360,8 @@ final class AgentActivityGlyphModel {
 /// Draws the orb: its soft radial glow, then each dot with its white-hot
 /// core and a faint halo, in one GPU pass via `ShaderLibrary.activityOrbField`.
 nonisolated enum AgentActivityOrb {
+  static let frameInterval = 1.0 / 30
+
   static func margin(_ size: CGFloat) -> CGFloat { (size * 0.42).rounded() }
   static func diameter(_ size: CGFloat) -> CGFloat { size - (size >= 24 ? 4 : 2) }
 

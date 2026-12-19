@@ -404,7 +404,7 @@ struct SessionFeatureTests {
     await store.send(.contentBatch(sessionID: session.id, events: [.stepStarted(messageID: "msg_1")])) {
       $0.streamIsHealthy = true
       $0.streamSupportsProjection = true
-      $0.pendingWorkPollSeconds = 12
+      $0.pendingWorkPollSeconds = 120
     }
     await store.receive(\.pendingRequestsResponse)
     #expect(reads.value == 2)

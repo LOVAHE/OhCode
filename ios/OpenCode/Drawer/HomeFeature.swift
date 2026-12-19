@@ -238,15 +238,14 @@ struct HomeFeature {
     @ObservationStateIgnored var transcriptCache: [String: [OpenCodeTranscriptItem]] = [:] {
       didSet { syncObservedCatchUpPreview(bumpRevision: true) }
     }
-    /// Background transcript reads (`refreshCachedTranscript`), either waiting
-    /// out a coalescing delay or already on the wire with an optional preflight
-    /// handle that an uncached tap can adopt.
+    /// Background transcript reads (`refreshCachedTranscript`) on the wire,
+    /// with an optional preflight handle that an uncached tap can adopt.
     @ObservationStateIgnored var backgroundTranscriptReads: [String: BackgroundTranscriptRead] = [:]
     static let dirtyCachedTranscriptLimit = 16
-    /// Cached sessions whose background refresh was cancelled or skipped while
-    /// a foreground transcript read had the connection, oldest first and
-    /// bounded to `dirtyCachedTranscriptLimit`. Drained once when foreground
-    /// loading settles.
+    /// Cached sessions whose copy is stale (a live event, an invalidation, a
+    /// changed snapshot, or a cancelled read), oldest first and bounded to
+    /// `dirtyCachedTranscriptLimit`. Nothing reads them on a cadence: opening
+    /// the session reads it, and the drawer warms the likeliest.
     @ObservationStateIgnored var dirtyCachedTranscriptIDs: [String] = []
     @ObservationStateIgnored var transcriptReadAt: [String: Date] = [:]
     /// The copy a session would have opened with before a background read
@@ -644,7 +643,6 @@ struct HomeFeature {
   }
 
   enum BackgroundTranscriptRead: Equatable, Sendable {
-    case delayed
     case fetching(OpenCodeClient.PreflightTranscript? = nil)
 
     var preflight: OpenCodeClient.PreflightTranscript? {
@@ -652,21 +650,11 @@ struct HomeFeature {
       return nil
     }
 
-    var isFetching: Bool {
-      if case .fetching = self { return true }
-      return false
-    }
-
     func cancel() {
       preflight?.cancel()
     }
 
-    static func == (lhs: Self, rhs: Self) -> Bool {
-      switch (lhs, rhs) {
-      case (.delayed, .delayed), (.fetching, .fetching): true
-      case (.delayed, .fetching), (.fetching, .delayed): false
-      }
-    }
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
   }
 
   struct SelectedTranscriptFetch: Equatable, Sendable {
@@ -901,8 +889,6 @@ struct HomeFeature {
   /// How long the event stream stays live after the app leaves the screen,
   /// so a quick trip elsewhere comes back to what arrived meanwhile.
   static let liveUpdatesAfterLeaving: Double = 30
-  /// A cached session's live events, coalesced into one read this late.
-  static let cachedTranscriptRefreshDelay: Duration = .seconds(2)
 
   /// Parent links kept beyond those above running sessions.
   static let parentLinkLimit = 512

@@ -2,7 +2,7 @@ import ComposableArchitecture
 import Foundation
 
 extension SessionFeature {
-  nonisolated enum CancelID: Hashable, Sendable { case universalLink, models, requests, inbox, inboxFetch, promptEcho, requestsRetry, requestsChanged, freshness, watchdog, earlierHistory, familyRefresh, shells, jobs, revert, interrupt(Int), interruptSettle(Int), runEndCheck(Int), strandedSteer(Int), viewReceipt, resyncDelay, resyncMinimum, voiceExit, voiceViewing, autocompleteCatalog, autocompleteCommands, autocompleteFiles, autocompleteSessions, autocompleteAutoRun, autocompleteCommand, autocompleteCommandWait, agents, missingFolderMove, windowReset }
+  nonisolated enum CancelID: Hashable, Sendable { case universalLink, models, requests, inbox, inboxFetch, pendingWorkCooldown(State.PendingWorkKind), promptEcho, requestsRetry, requestsChanged, freshness, watchdog, earlierHistory, familyRefresh, shells, jobs, revert, interrupt(Int), interruptSettle(Int), runEndCheck(Int), strandedSteer(Int), viewReceipt, resyncDelay, resyncMinimum, voiceExit, voiceViewing, autocompleteCatalog, autocompleteCommands, autocompleteFiles, autocompleteSessions, autocompleteAutoRun, autocompleteCommand, autocompleteCommandWait, agents, missingFolderMove, windowReset }
 
   typealias BodyCache = ReducerBodyCache<State, Action, Void>
 
@@ -333,11 +333,13 @@ extension SessionFeature {
     }
 
     // A run starting or settling, a request or a queued message, the
-    // stream's health: running timers move to the cadence that now fits.
+    // stream's health: running timers move to the cadence that now fits, and
+    // a run starting or ending here or in the family reads pending work.
     let newCadence = state.timedReadCadence
     if old.timedReadCadence != newCadence {
       effects.append(.merge(
         old.timedReadCadence.pendingWork != newCadence.pendingWork ? retunePendingWork(&state) : .none,
+        old.timedReadCadence.runs != newCadence.runs ? pendingWorkAfterRunChange(&state) : .none,
         old.timedReadCadence.watchdog != newCadence.watchdog && state.watchdogSchedule != nil ? watchdog(&state) : .none
       ))
     }

@@ -567,10 +567,72 @@ struct AgentRevealAndOrbModelTests {
 
   @MainActor @Test func orbTimeKeepsUpWithLateFramesAndResumesByOneFrame() {
     #expect(AgentActivityGlyphModel.step(gap: 1.0 / 60) == 1.0 / 60)
+    #expect(AgentActivityGlyphModel.step(gap: AgentActivityOrb.frameInterval) == AgentActivityOrb.frameInterval, "A 30 Hz frame keeps its time")
     #expect(AgentActivityGlyphModel.step(gap: 0.05) == 0.05, "A late frame keeps its time")
     #expect(AgentActivityGlyphModel.step(gap: 0.2) == 0.1)
     #expect(AgentActivityGlyphModel.step(gap: 0.3) == 1.0 / 60, "A resume steps on by one frame")
     #expect(AgentActivityGlyphModel.step(gap: -1) == 0)
+  }
+
+  @MainActor @Test func aRestingOrbTicksOnlyWhenTimeOrTheLedgerCanChangeItsState() {
+    let now = 1_000.0
+    func unseen(_ source: AgentActivitySource, lab: AgentActivityOverride? = nil) -> Bool {
+      source.changesUnseen(at: now, lab: lab)
+    }
+    #expect(!unseen(.running))
+    #expect(!unseen(.todo(TodoActivity(status: .pending, key: nil))))
+    #expect(!unseen(.todo(TodoActivity(status: .active, key: nil))))
+    #expect(unseen(.subagent(SubagentActivity(sessionID: "s", phase: .running))))
+    #expect(!unseen(.subagent(SubagentActivity(sessionID: "s", phase: .running, needsInput: true))))
+    #expect(!unseen(.subagent(SubagentActivity(sessionID: nil, phase: .running))))
+    #expect(!unseen(.subagent(SubagentActivity(sessionID: "s", phase: .idle))))
+    #expect(!unseen(.subagent(SubagentActivity(sessionID: "s", phase: .done))))
+    #expect(unseen(.summary(subagents: [SubagentActivity(sessionID: "a", phase: .idle), SubagentActivity(sessionID: "b", phase: .running)], shells: 0)))
+    #expect(!unseen(.summary(subagents: [SubagentActivity(sessionID: "a", phase: .done)], shells: 2)))
+    #expect(unseen(.session(WorkingActivity(startedAt: now - 0.5))), "Starting Up turns into Thinking on the clock")
+    #expect(!unseen(.session(WorkingActivity(startedAt: now - 2))))
+    #expect(!unseen(.session(WorkingActivity())))
+    #expect(!unseen(.session(WorkingActivity(phase: .done, startedAt: now - 0.5))))
+    let showcase = AgentActivityOverride(mode: .showcase, start: now)
+    #expect(unseen(.subagent(SubagentActivity(sessionID: "s", phase: .idle)), lab: showcase))
+    #expect(!unseen(.session(WorkingActivity()), lab: showcase))
+  }
+
+  @Test func theTypewriterRestsOnceTheLineIsTypedAndNothingNewWaits() {
+    var typewriter = ThinkingTypewriter()
+    #expect(typewriter.rests(on: nil))
+    #expect(!typewriter.rests(on: "Reading the parser"))
+    var now = 0.0
+    var steps = 0
+    while !typewriter.rests(on: "Reading the parser"), steps < 100 {
+      let delay = typewriter.step(toward: "Reading the parser", at: now)
+      now += delay
+      steps += 1
+    }
+    #expect(typewriter.text == "Reading the parser")
+    #expect(steps == "Reading the parser".count)
+    #expect(!typewriter.rests(on: "Reading the parser and lexer"), "A longer line keeps typing")
+    #expect(!typewriter.rests(on: "Checking the tests"), "A new line deletes and retypes")
+    _ = typewriter.step(toward: "Checking the tests", at: now + ThinkingTypewriter.hold)
+    #expect(!typewriter.rests(on: "Reading the parser"), "Deleting is under way")
+    _ = typewriter.step(toward: nil, at: now + 2)
+    #expect(typewriter.rests(on: nil))
+    var shown = ThinkingTypewriter()
+    shown.show("Reading the parser")
+    #expect(shown.rests(on: "Reading the parser"))
+  }
+
+  @Test func theLedgerWakesThinkingLineWatchersWhenTheLineChanges() async {
+    let ledger = AgentActivityLedger.shared
+    let id = "ses_line_\(UUID().uuidString)"
+    var changes = ledger.thinkingLineChanges(id).makeAsyncIterator()
+    ledger.record(.contentBatch(sessionID: id, events: [.reasoningDelta(messageID: "m", ordinal: 0, delta: "Reading the parser.")]))
+    #expect(await changes.next() != nil)
+    #expect(ledger.thinkingLine(id) == "Reading the parser.")
+    ledger.record(.contentBatch(sessionID: id, events: [.textDelta(messageID: "m", ordinal: 1, delta: "hi")]))
+    ledger.record(.executionEnded(sessionID: id))
+    #expect(await changes.next() != nil)
+    #expect(ledger.thinkingLine(id) == nil)
   }
 
   @MainActor @Test func aResumedOrbDoesNotReplayWhatArrivedWhileItWasPaused() {

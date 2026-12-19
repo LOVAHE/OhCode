@@ -12,6 +12,10 @@ nonisolated enum ThinkingLine {
     AgentActivityLedger.shared.thinkingLine(sessionID)
   }
 
+  static func changes(_ sessionID: String) -> AsyncStream<Void> {
+    AgentActivityLedger.shared.thinkingLineChanges(sessionID)
+  }
+
   static func latest(in buffer: String) -> String? {
     var complete: String?
     var current = ""
@@ -71,6 +75,11 @@ nonisolated struct ThinkingTypewriter: Equatable, Sendable {
   private var heldAt: TimeInterval?
 
   var text: String { String(line.prefix(typed)) }
+
+  func rests(on target: String?) -> Bool {
+    guard let target else { return line.isEmpty }
+    return !isDeleting && line == target && typed == line.count
+  }
 
   mutating func show(_ target: String?) {
     line = target ?? ""
@@ -134,6 +143,7 @@ struct ThinkingLineText: View {
   var fallback: String
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.appIsActive) private var appIsActive
   @Environment(\.transcriptTimelineGate) private var timelineGate
   @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
   @State private var typewriter = ThinkingTypewriter()
@@ -145,7 +155,7 @@ struct ThinkingLineText: View {
   }
 
   var body: some View {
-    let isActive = !(timelineGate?.isPaused ?? (scenePhase != .active))
+    let isActive = !(timelineGate?.isPaused ?? (scenePhase != .active)) && appIsActive
     let animates = !reduceMotion && !lowPower
     let shown = typewriter.text
     Text(typewriter.line.isEmpty ? fallback : (shown.isEmpty ? " " : shown))
@@ -160,25 +170,33 @@ struct ThinkingLineText: View {
       }
       .task(id: Drive(sessionID: sessionID, animates: animates, isActive: isActive)) {
         guard isActive else { return }
+        let changes = ThinkingLine.changes(sessionID)
         if typewriter.line.isEmpty, let target = ThinkingLine.current(sessionID) {
           var seen = typewriter
           seen.show(target)
           typewriter = seen
         }
-        while !Task.isCancelled {
-          let target = ThinkingLine.current(sessionID)
-          var next = typewriter
-          let delay: TimeInterval
-          if animates {
-            delay = next.step(toward: target, at: Date.timeIntervalSinceReferenceDate)
-          } else {
-            next.show(target)
-            delay = 1
-          }
-          if next != typewriter { typewriter = next }
-          PerfRecording.redraw("ThinkingLine.typewriter", kind: "task")
-          try? await Task.sleep(for: .seconds(delay))
+        await typeLine(animates: animates)
+        for await _ in changes {
+          await typeLine(animates: animates)
         }
       }
+  }
+
+  private func typeLine(animates: Bool) async {
+    while !Task.isCancelled {
+      let target = ThinkingLine.current(sessionID)
+      var next = typewriter
+      var delay = 0.0
+      if animates {
+        delay = next.step(toward: target, at: Date.timeIntervalSinceReferenceDate)
+      } else {
+        next.show(target)
+      }
+      if next != typewriter { typewriter = next }
+      PerfRecording.redraw("ThinkingLine.typewriter", kind: "task")
+      if next.rests(on: target) { return }
+      try? await Task.sleep(for: .seconds(delay))
+    }
   }
 }

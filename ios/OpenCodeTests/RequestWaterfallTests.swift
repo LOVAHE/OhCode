@@ -79,12 +79,15 @@ struct RequestWaterfallTests {
 
   // MARK: The drawer's reads
 
-  private func drawerState(cached: Bool = true) -> HomeFeature.State {
+  private func drawerState(cached: Bool = true, stale: Bool = true) -> HomeFeature.State {
     let open = session("open", updated: 30), other = session("other", updated: 20)
     var state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [open, other], activeSessionIDs: []))
     state.connectionStatus = .connected
     state.sessionDetail = state.makeDetail(for: open, cachedItems: [.userText(id: "m1", text: "Open")])
-    if cached { state.transcriptCache["other"] = [.userText(id: "o1", text: "Other")] }
+    if cached {
+      state.transcriptCache["other"] = [.userText(id: "o1", text: "Other")]
+      if stale { state.dirtyCachedTranscriptIDs = ["other"] }
+    }
     return state
   }
 
@@ -116,43 +119,95 @@ struct RequestWaterfallTests {
     #expect(reads.started.value == ["other"])
   }
 
-  /// A read still waiting out its delay (live events' 2 s pause) is replaced
-  /// by the press with one now, as before.
-  @Test func pressingARowStillReplacesADelayedRead() async {
-    let reads = HeldReads()
+  @Test func liveEventsMarkACachedCopyStaleWithoutReadingIt() async {
+    let reads = LockIsolated<[String]>([])
     let clock = TestClock()
-    let store = TestStore(initialState: drawerState()) { HomeFeature() } withDependencies: {
+    let store = TestStore(initialState: drawerState(stale: false)) { HomeFeature() } withDependencies: {
       $0.date.now = Date(timeIntervalSince1970: 100)
       $0.continuousClock = clock
       $0.openCodeClient.transcript = { _, id, _ in
-        await reads.hold(id)
+        reads.withValue { $0.append(id) }
+        return [.userText(id: "o1", text: "Other"), .userText(id: "o2", text: "New")]
+      }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    for index in 0..<10 {
+      await store.send(.serverEvent(.contentBatch(
+        sessionID: "other", events: [.textDelta(messageID: "m", ordinal: 0, delta: "\(index)")]
+      )))
+      await clock.advance(by: .seconds(16))
+    }
+    for _ in 0..<20 { await Task.yield() }
+    #expect(reads.value.isEmpty)
+    #expect(store.state.backgroundTranscriptReads.isEmpty)
+    #expect(store.state.dirtyCachedTranscriptIDs == ["other"])
+    #expect(store.state.transcriptCache["other"]?.map(\.id) == ["o1"])
+
+    await store.send(.drawerRowPressed("other"))
+    await store.receive(\.cachedTranscriptRefreshed, timeout: .seconds(1))
+    #expect(reads.value == ["other"])
+    #expect(store.state.dirtyCachedTranscriptIDs.isEmpty)
+    #expect(store.state.transcriptCache["other"]?.map(\.id) == ["o1", "o2"])
+  }
+
+  @Test func theDrawerLeavesAFreshCachedCopyUnread() async {
+    let reads = LockIsolated<[String]>([])
+    let store = TestStore(initialState: drawerState(stale: false)) { HomeFeature() } withDependencies: {
+      $0.date.now = Date(timeIntervalSince1970: 100)
+      $0.continuousClock = ImmediateClock()
+      $0.openCodeClient.transcript = { _, id, _ in
+        reads.withValue { $0.append(id) }
         return []
       }
     }
     store.exhaustivity = .off(showSkippedAssertions: false)
 
-    await store.send(.serverEvent(.contentBatch(sessionID: "other", events: [.textDelta(messageID: "m", ordinal: 0, delta: "A")])))
-    #expect(store.state.backgroundTranscriptReads == ["other": .delayed])
+    await store.send(.sessionDrawerArrived(isOpen: true))
     await store.send(.drawerRowPressed("other"))
-    #expect(store.state.backgroundTranscriptReads == ["other": .fetching()])
-    #expect(await eventually { reads.count("other") == 1 })
-    await clock.advance(by: HomeFeature.cachedTranscriptRefreshDelay)
     for _ in 0..<20 { await Task.yield() }
-    #expect(reads.count("other") == 1, "The delayed read was replaced, not run as well")
+    #expect(reads.value.isEmpty)
+    #expect(store.state.backgroundTranscriptReads.isEmpty)
+    await store.skipInFlightEffects()
+  }
+
+  @Test func aSnapshotShowingACachedSessionChangedMarksItStaleWithoutReadingIt() async {
+    let reads = LockIsolated<[String]>([])
+    let clock = TestClock()
+    let store = TestStore(initialState: drawerState(stale: false)) { HomeFeature() } withDependencies: {
+      $0.date.now = Date(timeIntervalSince1970: 100)
+      $0.continuousClock = clock
+      $0.openCodeClient.homeAttention = { _, _, _ in [] }
+      $0.openCodeClient.transcript = { _, id, _ in
+        reads.withValue { $0.append(id) }
+        return []
+      }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    let changed = OpenCodeHomeSnapshot(
+      projects: [], sessions: [session("open", updated: 30), session("other", updated: 25)], activeSessionIDs: []
+    )
+    await store.send(.snapshotRefreshed(changed))
+    await clock.advance(by: .seconds(30))
+    for _ in 0..<20 { await Task.yield() }
+    #expect(!reads.value.contains("other"))
+    #expect(store.state.dirtyCachedTranscriptIDs == ["other"])
+    #expect(store.state.backgroundTranscriptReads.isEmpty)
     await store.skipInFlightEffects()
   }
 
   /// A message invalidated off screen marks a cached copy dirty, so it's
   /// read again before it's trusted.
   @Test func anInvalidatedCopyIsMarkedDirty() async {
-    let store = TestStore(initialState: drawerState()) { HomeFeature() }
+    let store = TestStore(initialState: drawerState(stale: false)) { HomeFeature() }
     store.exhaustivity = .off(showSkippedAssertions: false)
     await store.send(.serverEvent(.messageInvalidated(sessionID: "other")))
     #expect(store.state.dirtyCachedTranscriptIDs == ["other"])
   }
 
-  /// Offline, the drawer marks what it would read and reads none of it, for
-  /// the reconnect's snapshot to drain.
+  /// Offline, the drawer reads none of what it would: the copy stays stale
+  /// until the session is opened or the drawer opens again online.
   @Test func speculativeReadsWaitForTheServer() async {
     let reads = LockIsolated<[String]>([])
     var state = drawerState()

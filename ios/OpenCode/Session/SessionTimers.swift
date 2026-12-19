@@ -2,7 +2,7 @@ import ComposableArchitecture
 import Foundation
 
 /// Background timers `SessionFeature` starts on its own. Live sessions run all
-/// three; reducer tests opt into the ones they exercise so unrelated tests do
+/// of them; reducer tests opt into the ones they exercise so unrelated tests do
 /// not inherit background loops.
 nonisolated struct SessionTimers: Equatable, Sendable {
   var watchdog = true
@@ -10,11 +10,12 @@ nonisolated struct SessionTimers: Equatable, Sendable {
   var requestRetry = true
   /// A reader back at the end lets go of the history they paged through.
   var windowReset = true
+  var pendingWorkPacing = true
 }
 
 nonisolated extension SessionTimers: DependencyKey {
   static let liveValue = Self()
-  static let testValue = Self(watchdog: false, runEndCheck: false, requestRetry: false, windowReset: false)
+  static let testValue = Self(watchdog: false, runEndCheck: false, requestRetry: false, windowReset: false, pendingWorkPacing: false)
 }
 
 nonisolated extension DependencyValues {

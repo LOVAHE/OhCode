@@ -63,6 +63,8 @@ nonisolated struct SubagentActivity: Equatable, Sendable {
   var counts: AgentActivityCounts {
     sessionID.flatMap { AgentActivityLedger.shared.record($0)?.counts } ?? AgentActivityCounts()
   }
+
+  var followsLedger: Bool { phase == .running && !needsInput && sessionID != nil }
 }
 
 /// The main session's run, as the orb beside its Working line shows it:
@@ -469,6 +471,19 @@ nonisolated enum AgentActivitySource: Equatable, Sendable {
     }
   }
 
+  @MainActor
+  func changesUnseen(at now: TimeInterval, lab: AgentActivityOverride?) -> Bool {
+    if lab != nil, followsLab { return true }
+    switch self {
+    case .running, .lab, .todo: return false
+    case let .session(working):
+      guard working.phase == .running, !working.needsInput, let startedAt = working.startedAt else { return false }
+      return now - startedAt < WorkingActivity.startup
+    case let .subagent(subagent): return subagent.followsLedger
+    case let .summary(subagents, _): return subagents.contains(where: \.followsLedger)
+    }
+  }
+
   private var followsLab: Bool {
     switch self {
     case .subagent, .summary, .lab: true
@@ -507,10 +522,24 @@ nonisolated final class AgentActivityLedger: Sendable {
   }
 
   private let records = Mutex<[String: Record]>([:])
+  private let lineWatchers = Mutex<[String: [UUID: AsyncStream<Void>.Continuation]]>([:])
 
   func record(_ sessionID: String) -> Record? { records.withLock { $0[sessionID] } }
 
   func thinkingLine(_ sessionID: String) -> String? { records.withLock { $0[sessionID]?.thinkingLine } }
+
+  func thinkingLineChanges(_ sessionID: String) -> AsyncStream<Void> {
+    let (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    let id = UUID()
+    continuation.onTermination = { [weak self] _ in
+      self?.lineWatchers.withLock { watchers in
+        watchers[sessionID]?[id] = nil
+        if watchers[sessionID]?.isEmpty == true { watchers[sessionID] = nil }
+      }
+    }
+    lineWatchers.withLock { $0[sessionID, default: [:]][id] = continuation }
+    return stream
+  }
 
   func record(_ event: OpenCodeServerEvent, at now: TimeInterval = Date.timeIntervalSinceReferenceDate) {
     switch event {
@@ -558,8 +587,9 @@ nonisolated final class AgentActivityLedger: Sendable {
   }
 
   private func update(_ sessionID: String, _ now: TimeInterval, _ change: (inout Record) -> Void) {
-    records.withLock { records in
+    let lineChanged: Bool = records.withLock { records in
       var record = records[sessionID] ?? Record(activityAt: now)
+      let line = record.thinkingLine
       record.activityAt = now
       change(&record)
       records[sessionID] = record
@@ -567,7 +597,11 @@ nonisolated final class AgentActivityLedger: Sendable {
       if records.count > 256, let stale = records.min(by: { $0.value.activityAt < $1.value.activityAt })?.key {
         records[stale] = nil
       }
+      return record.thinkingLine != line
     }
+    guard lineChanged else { return }
+    let watchers = lineWatchers.withLock { $0[sessionID].map { Array($0.values) } ?? [] }
+    for watcher in watchers { watcher.yield(()) }
   }
 }
 

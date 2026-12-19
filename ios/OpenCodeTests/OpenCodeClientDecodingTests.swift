@@ -1136,6 +1136,10 @@ nonisolated private final class DelayedAncestryProtocol: URLProtocol, @unchecked
       respond(url: url, body: #"{"data":[]}"#)
       return
     }
+    if path == "/api/session/children" {
+      respond(url: url, statusCode: 404, body: "{}")
+      return
+    }
     if path == "/api/session/active" {
       let activeIDs = Self.lock.withLock { Self.hosts[host]?.familyActiveIDs ?? [] }
       let entries = activeIDs.map { "\"\($0)\":{\"type\":\"busy\"}" }.joined(separator: ",")

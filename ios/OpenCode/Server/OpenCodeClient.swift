@@ -42,6 +42,7 @@ nonisolated struct OpenCodeClient: Sendable {
   /// One authoritative message projection. Durable stream boundaries use
   /// this instead of downloading the complete working transcript window.
   var message: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ messageID: String) async throws(OpenCodeClientError) -> [OpenCodeTranscriptItem]
+  var transcriptUpdates: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ watermark: Int64, _ limit: Int) async throws(OpenCodeClientError) -> OpenCodeTranscriptUpdates? = { _, _, _, _ in nil }
   /// `text` is what the user typed; `files` are uploaded path references the
   /// client folds into the model-visible text the way desktop does.
   var sendPrompt: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ text: String, _ attachments: [OpenCodeOutgoingAttachment], _ files: [OpenCodeFileReference], _ messageID: String, _ delivery: OpenCodeDelivery) async throws(OpenCodeClientError) -> Void
@@ -203,6 +204,7 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
     transcript: requestTranscript,
     beginTranscript: startPreflightTranscript,
     message: requestMessage,
+    transcriptUpdates: requestTranscriptUpdates,
     sendPrompt: requestSendPrompt,
     sendDeliveredPrompt: requestSendDeliveredPrompt,
     assistantReply: { server, sessionID, afterMessageID throws(OpenCodeClientError) in
@@ -291,6 +293,7 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
     let testImages = DecodedImageCache()
     var client = liveValue
     client.beginTranscript = { _, _, _, _ in nil }
+    client.transcriptUpdates = { _, _, _, _ in nil }
     client.activeSessionParents = { _, _, _ in [:] }
     client.contextUsage = { _, _ in .inconclusive }
     client.uploadMedia = nil

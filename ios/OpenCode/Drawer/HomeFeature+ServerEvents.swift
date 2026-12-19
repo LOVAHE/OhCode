@@ -83,11 +83,9 @@ extension HomeFeature {
 
     case let .contentBatch(sessionID, events):
       noteSessionActivityStep(&state, sessionID: sessionID, events: events)
-      // A cached session's copy follows its live events, one read per pause;
-      // an uncached speculative read predates the live event and is dropped.
-      let refresh = state.transcriptCache[sessionID] == nil
-        ? cancelUncachedBackgroundRead(&state, sessionID: sessionID)
-        : refreshCachedTranscript(&state, sessionID, after: Self.cachedTranscriptRefreshDelay, force: true)
+      // A cached session's copy goes stale until it's opened; a background
+      // read on its way predates the live event and is dropped.
+      let refresh = markCachedTranscriptStale(&state, sessionID: sessionID)
       let notify = Effect<Action>.merge(notifyVoiceContentBatch(state, sessionID: sessionID, events: events), refresh)
       // Like the TUI's subagent footer, a new step means the session runs,
       // even when its start came before this stream connected. (An open

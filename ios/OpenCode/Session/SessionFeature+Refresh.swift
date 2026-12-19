@@ -6,6 +6,36 @@ extension SessionFeature.State {
     var sessionID: String
     var idle: Int64
   }
+
+  nonisolated struct TranscriptWatermark: Equatable, Sendable {
+    var serverID: String
+    var sessionID: String
+    var revertMessageID: String?
+    var value: Int64
+  }
+
+  mutating func noteTranscriptWatermark(_ value: Int64?) {
+    guard let value, let session = self.session else {
+      transcriptWatermark = nil
+      return
+    }
+    transcriptWatermark = TranscriptWatermark(
+      serverID: server.persistenceID, sessionID: session.id, revertMessageID: session.revertMessageID, value: value
+    )
+  }
+
+  func updatesWatermark(for reason: SessionFeature.RefreshReason) -> Int64? {
+    switch reason {
+    case .invalidation, .settlement: break
+    default: return nil
+    }
+    guard missedEvents == nil, initialTranscriptIsFresh, let session = self.session,
+          let watermark = transcriptWatermark,
+          watermark.serverID == server.persistenceID,
+          watermark.sessionID == session.id,
+          watermark.revertMessageID == session.revertMessageID else { return nil }
+    return watermark.value
+  }
 }
 
 extension SessionFeature {
@@ -108,32 +138,12 @@ extension SessionFeature {
     return silence < HomeConnectionFeature.foregroundSilence
   }
 
-  private func stopWatchdog(_ state: inout State) -> Effect<Action> {
+  func stopWatchdog(_ state: inout State) -> Effect<Action> {
     if state.watchdogSchedule != nil {
       state.watchdogSchedule = nil
       state.watchdogGeneration &+= 1
     }
     return .cancel(id: CancelID.watchdog)
-  }
-
-  /// Stops every timed read of the server: the pending-work polls and the
-  /// watchdog. Requests that answer the person (replies, sends) carry on.
-  func quietServerPolling(_ state: inout State) -> Effect<Action> {
-    state.pendingWorkPollSeconds = nil
-    return .merge(
-      [CancelID.requests, .inbox, .inboxFetch, .requestsRetry, .requestsChanged].map { Effect.cancel(id: $0) } + [stopWatchdog(&state)]
-    )
-  }
-
-  /// Back in front (or uncovered) with the server reachable: polls and the
-  /// watchdog start again at once, and a request read that was owed its
-  /// retry gets it.
-  func resumeServerPolling(_ state: inout State) -> Effect<Action> {
-    guard state.pollsServer, state.session != nil else { return .none }
-    let watchdog = watchdog(&state)
-    guard state.hasRenderedFirstContentFrame else { return watchdog }
-    let owesRetry = state.requestFailureAwaitingReconnect && state.requestLoadAttempt == nil
-    return .merge(watchdog, owesRetry ? startPendingWork(&state, attempt: .reconnect) : pollPendingWork(&state))
   }
 
   private func sleepWatchdog(_ schedule: WatchdogSchedule, generation: Int) -> Effect<Action> {
@@ -143,140 +153,6 @@ extension SessionFeature {
       await send(.watchdogElapsed(generation: generation))
     }
     .cancellable(id: CancelID.watchdog, cancelInFlight: true)
-  }
-
-  /// Permission/question prompts and queued input are both ephemeral server
-  /// state that a dropped event stream would desync, so one timer re-reads
-  /// both while the session is open. (Re)starting it reads at once and
-  /// adopts the cadence the session warrants (`pendingWorkPollCadence`).
-  /// Nothing reads while the server isn't answering; in the background (a
-  /// reconnect during a call) or under a cover it reads once, and the return
-  /// or the uncover starts the timer. Each loop waits for its own read
-  /// before the next tick, so a slow server isn't asked again over it.
-  func pollPendingWork(_ state: inout State) -> Effect<Action> {
-    guard let session = state.session, state.requestsConnectionIsAvailable else {
-      state.pendingWorkPollSeconds = nil
-      return .none
-    }
-    let seconds = state.pendingWorkPollCadence
-    let repeats = state.pollsServer
-    state.pendingWorkPollSeconds = repeats ? seconds : nil
-    let server = state.server
-    let family = state.familySessions.map(\.id)
-    let extraDirectories = Self.activeChildDirectories(in: state, rootDirectory: session.directory)
-    // Tests that drive the watchdog's TestClock drive these sleeps too.
-    let clock = watchdogClock ?? AnyClock(ContinuousClock())
-    let requests = Effect<Action>.run { send in
-      while !Task.isCancelled {
-        await readPendingRequests(server: server, session: session, family: family, extraDirectories: extraDirectories, send: send)
-        guard repeats else { return }
-        try await clock.sleep(for: .seconds(seconds))
-      }
-    }
-    .cancellable(id: CancelID.requests, cancelInFlight: true)
-    let inbox = Effect<Action>.run { send in
-      while !Task.isCancelled {
-        await readQueuedInputs(server: server, sessionID: session.id, send: send)
-        guard repeats else { return }
-        try await clock.sleep(for: .seconds(seconds))
-      }
-    }
-    .cancellable(id: CancelID.inbox, cancelInFlight: true)
-    return .merge(requests, inbox)
-  }
-
-  func fetchQueuedInputs(server: OpenCodeServer, sessionID: String) -> Effect<Action> {
-    .run { send in await readQueuedInputs(server: server, sessionID: sessionID, send: send) }
-      .cancellable(id: CancelID.inboxFetch, cancelInFlight: true)
-  }
-
-  private func readQueuedInputs(server: OpenCodeServer, sessionID: String, send: Send<Action>) async {
-    if let inputs = try? await openCodeClient.pendingInputs(server, sessionID) {
-      guard !Task.isCancelled else { return }
-      await send(.pendingInputsResponse(sessionID: sessionID, inputs))
-    }
-  }
-
-  func startPendingWork(_ state: inout State, attempt: State.RequestLoadAttempt) -> Effect<Action> {
-    guard state.session != nil else { return .none }
-    state.requestLoadAttempt = attempt
-    state.requestLoadError = nil
-    state.requestArrivalsAreLive = false
-    return pollPendingWork(&state)
-  }
-
-  /// A running poll keeps the cadence it started with; restart it when the
-  /// session warrants another (the stream's health, a run starting or
-  /// settling). `timedReadCadence`'s watch calls this.
-  func retunePendingWork(_ state: inout State) -> Effect<Action> {
-    guard let running = state.pendingWorkPollSeconds, running != state.pendingWorkPollCadence else { return .none }
-    return pollPendingWork(&state)
-  }
-
-  /// The stream connected (again): what it may have missed while it was down
-  /// is read now, as `requestsConnectionChanged(true)` does after an outage.
-  /// A poll on the settled cadence restarts, which reads at once; any other
-  /// retunes as the stream's health warrants.
-  func pendingWorkAfterStreamConnected(_ state: inout State) -> Effect<Action> {
-    state.pendingWorkPollSeconds == State.settledPendingWorkSeconds ? pollPendingWork(&state) : retunePendingWork(&state)
-  }
-
-  private static func activeChildDirectories(in state: State, rootDirectory: String) -> [String] {
-    let hotIDs = state.activeFamilySessionIDs.union(state.waitingSessionIDs)
-    var seen: Set<String> = [rootDirectory]
-    var result: [String] = []
-    for member in state.familySessions where hotIDs.contains(member.id) {
-      if !member.directory.isEmpty, seen.insert(member.directory).inserted {
-        result.append(member.directory)
-      }
-    }
-    for dir in state.formRequests.compactMap(\.locationDirectory) where !dir.isEmpty {
-      if seen.insert(dir).inserted {
-        result.append(dir)
-      }
-    }
-    return result
-  }
-
-  func refreshRequests(_ state: State) -> Effect<Action> {
-    guard let session = state.session else { return .none }
-    let server = state.server
-    let family = state.familySessions.map(\.id)
-    let extraDirectories = Self.activeChildDirectories(in: state, rootDirectory: session.directory)
-    return .run { send in await readPendingRequests(server: server, session: session, family: family, extraDirectories: extraDirectories, send: send) }
-      .cancellable(id: CancelID.requestsChanged, cancelInFlight: true)
-  }
-
-  /// Reads the requests pending anywhere in the selected session's family,
-  /// including active subagents running in a secondary worktree directory.
-  private func readPendingRequests(
-    server: OpenCodeServer,
-    session: OpenCodeSession,
-    family: [String],
-    extraDirectories: [String] = [],
-    send: Send<Action>
-  ) async {
-    do throws(OpenCodeClientError) {
-      var requests = try await openCodeClient.familyPendingRequests(server, family, session.directory)
-      for dir in extraDirectories {
-        let extra: OpenCodePendingRequests
-        do throws(OpenCodeClientError) {
-          extra = try await openCodeClient.familyPendingRequests(server, family, dir)
-        } catch {
-          if error.isLocationMissing { continue }
-          throw error
-        }
-        for perm in extra.permissions where !requests.permissions.contains(where: { $0.id == perm.id }) {
-          requests.permissions.append(perm)
-        }
-        for form in extra.forms where !requests.forms.contains(where: { $0.id == form.id }) {
-          requests.forms.append(form)
-        }
-      }
-      await send(.pendingRequestsResponse(sessionID: session.id, .success(requests)))
-    } catch {
-      await send(.pendingRequestsResponse(sessionID: session.id, .failure(error)))
-    }
   }
 
   /// Sends the read receipt for an idle watermark the visible screen has just
@@ -321,6 +197,7 @@ extension SessionFeature {
 
   private enum RefreshTarget: Sendable {
     case message(String)
+    case updates(Int64)
     case page(OpenCodeClient.PreflightTranscript?)
   }
 
@@ -367,6 +244,42 @@ extension SessionFeature {
         pageCursor: nil,
         contextStepMessageID: contextStepMessageID
       )
+    case let .updates(watermark):
+      do { try await clock.sleep(for: .milliseconds(200)) }
+      catch { return nil }
+      async let sessionRead: OpenCodeSession? = try? await client.getSession(server, session.id)
+      guard let updates = try await client.transcriptUpdates(server, session.id, watermark, Self.initialFetchLimit),
+            !updates.hasMore else {
+        let loaded = try await client.transcriptWithContextUsageAndCursor(server, session.id, Self.initialFetchLimit)
+        let read = await sessionRead
+        return .init(
+          observed: read ?? session,
+          items: loaded.items,
+          scope: .page,
+          context: loaded.context,
+          observedIsRead: read != nil,
+          pageCursor: loaded.pageCursor,
+          contextStepMessageID: contextStepMessageID
+        )
+      }
+      let context: OpenCodeContextReading
+      if let step = contextStepMessageID, let own = updates.messages.last(where: { $0.id == step })?.context {
+        context = own
+      } else if contextStepMessageID != nil || updates.messages.contains(where: { $0.context == .empty }) {
+        context = (try? await client.contextUsage(server, session.id)) ?? .inconclusive
+      } else {
+        context = .inconclusive
+      }
+      let read = await sessionRead
+      return .init(
+        observed: read ?? session,
+        items: updates.messages.flatMap(\.items),
+        scope: .updates(watermark: updates.watermark, messageIDs: updates.messages.map(\.id)),
+        context: context,
+        observedIsRead: read != nil,
+        pageCursor: nil,
+        contextStepMessageID: contextStepMessageID
+      )
     case let .page(preflight):
       let read: OpenCodeSession?
       let items: [OpenCodeTranscriptItem]
@@ -404,12 +317,15 @@ extension SessionFeature {
     requestID: Int,
     reason: RefreshReason,
     messageIsInWindow: Bool,
+    updatesWatermark: Int64?,
     contextStepMessageID: String?
   ) -> Effect<Action> {
     let client = openCodeClient
     let clock = clock
     let target: RefreshTarget = if let messageID = reason.messageID, messageIsInWindow {
       .message(messageID)
+    } else if let updatesWatermark {
+      .updates(updatesWatermark)
     } else {
       .page(client.beginTranscript(server, session.id, Self.initialFetchLimit, true))
     }
@@ -503,6 +419,7 @@ extension SessionFeature {
     let preserveProjection = preserveProjection ?? (state.isRunning || state.refresh?.followup == .runState)
     if !preserveProjection { state.resetLiveProjection() }
     LabMarks.mark("session_data", sessionID: state.session?.id)
+    if let pageCursor { state.noteTranscriptWatermark(pageCursor.watermark) }
     state.initialTranscriptRequestIsExternal = false
     state.isLoading = false
     state.loadError = nil
@@ -649,5 +566,79 @@ extension SessionFeature {
     }
     state.retainRenderedWindowStart(previousFirstID: previousFirstID)
     state.pinBrowsingWindowIfNeeded()
+  }
+
+  private enum UpdatePlacement {
+    case replace
+    case before(String)
+    case append
+  }
+
+  func applyAuthoritativeUpdates(
+    _ items: [OpenCodeTranscriptItem],
+    messageIDs: [String],
+    to state: inout State,
+    preserveProjection: Bool
+  ) -> Bool {
+    let clientMessageIDs = state.optimisticPromptIDs.union(state.echoedPromptIDs).union(state.failedSends.ids)
+    let pendingNoticeIDs = state.pendingNoticeIDs
+    func isServerRow(_ item: OpenCodeTranscriptItem) -> Bool {
+      !item.id.hasPrefix("info-") && !pendingNoticeIDs.contains(item.id)
+        && !clientMessageIDs.contains(Self.messageID(for: item))
+    }
+    let oldestHeld = state.items.first(where: isServerRow).map(Self.messageID(for:))
+    let newestHeld = state.items.last(where: isServerRow).map(Self.messageID(for:))
+    let held = messageIDs.map { Self.containsMessage($0, in: state.items) }
+    var plan: [(id: String, rows: [OpenCodeTranscriptItem], placement: UpdatePlacement)] = []
+    var anchored = false
+    for (index, id) in messageIDs.enumerated() {
+      let rows = items.filter(MessageRows(id).contains)
+      if held[index] {
+        plan.append((id, rows, .replace))
+        anchored = true
+        continue
+      }
+      guard !rows.isEmpty else { continue }
+      let isOrdered = id.hasPrefix("msg_")
+      if isOrdered, let oldestHeld, oldestHeld.hasPrefix("msg_"), id < oldestHeld { continue }
+      if let next = messageIDs.indices.dropFirst(index + 1).first(where: { held[$0] }) {
+        plan.append((id, rows, .before(messageIDs[next])))
+      } else if anchored || newestHeld == nil
+                  || (isOrdered && newestHeld.map { $0.hasPrefix("msg_") && id > $0 } == true) {
+        plan.append((id, rows, .append))
+        anchored = true
+      } else {
+        return false
+      }
+    }
+    guard !plan.isEmpty else { return true }
+    let optimisticPromptIDs = state.optimisticPromptIDs
+    for step in plan {
+      switch step.placement {
+      case .replace:
+        applyAuthoritativeMessage(step.rows, messageID: step.id, to: &state, preserveProjection: preserveProjection)
+      case let .before(nextID):
+        let previousFirstID = state.firstVisibleItemID
+        let anchor = MessageRows(nextID)
+        let index = state.items.firstIndex(where: anchor.contains) ?? state.items.endIndex
+        state.items.insert(contentsOf: step.rows, at: index)
+        state.retainRenderedWindowStart(previousFirstID: previousFirstID)
+      case .append:
+        let previousFirstID = state.firstVisibleItemID
+        let end = state.items.lastIndex { item in
+          !item.id.hasPrefix("info-")
+            && TranscriptEntry.promptID(for: item).map(optimisticPromptIDs.contains) != true
+        }.map { $0 + 1 } ?? state.items.startIndex
+        state.items.insert(contentsOf: step.rows, at: end)
+        state.retainRenderedWindowStart(previousFirstID: previousFirstID)
+      }
+      if case .replace = step.placement { continue }
+      LabMarks.mark("session_data", sessionID: state.session?.id)
+      reconcilePromptEchoes(in: step.rows, state: &state)
+      state.syncShellToolStatuses()
+    }
+    state.pinBrowsingWindowIfNeeded()
+    settleFailedSends(Self.promptIDs(in: items), in: &state)
+    return true
   }
 }

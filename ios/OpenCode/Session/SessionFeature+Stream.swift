@@ -369,6 +369,7 @@ extension SessionFeature {
           messageIsInWindow: state.missedEvents == nil && reason.messageID.map {
             Self.containsMessage($0, in: state.items)
           } ?? false,
+          updatesWatermark: state.updatesWatermark(for: reason),
           contextStepMessageID: state.contextStepMessageID
         )
       )
@@ -421,6 +422,12 @@ extension SessionFeature {
         let watchedMessage: MessageRows? = if case let .message(messageID) = refresh.scope,
           state.watchesTranscript, state.newMessagesBaseline != nil { MessageRows(messageID) } else { nil }
         let messageRowsBefore = watchedMessage.map { rows in Set(state.items.lazy.filter(rows.contains).map(\.id)) } ?? []
+        let watchesUpdates: Bool = if case .updates = refresh.scope {
+          state.watchesTranscript && state.newMessagesBaseline != nil
+        } else { false }
+        let updatedRowIDs = watchesUpdates ? Set(refresh.items.map(\.id)) : []
+        let updatedRowsBefore = Self.ids(updatedRowIDs, in: state.items)
+        var updatesOwePage = false
         switch refresh.scope {
         case .page:
           let closesMissedEvents = state.missedEvents.map { requestID > $0.refreshID } ?? false
@@ -430,7 +437,15 @@ extension SessionFeature {
           )
         case let .message(messageID):
           applyAuthoritativeMessage(refresh.items, messageID: messageID, to: &state, preserveProjection: preserveProjection)
+        case let .updates(watermark, messageIDs):
+          let placed = applyAuthoritativeUpdates(
+            refresh.items, messageIDs: messageIDs, to: &state, preserveProjection: preserveProjection
+          )
+          state.noteTranscriptWatermark(placed ? watermark : nil)
+          updatesOwePage = !placed || state.missedEvents != nil
         }
+        if inFlight.revertChanged { state.transcriptWatermark = nil }
+        let updatedRowsAdded = Self.ids(updatedRowIDs, in: state.items).subtracting(updatedRowsBefore)
         state.refreshFailed = false
         // A carried row already contains the events received during this
         // read. Replay only onto replaced/missing parts; otherwise a tool's
@@ -473,6 +488,9 @@ extension SessionFeature {
           let added = state.items.lazy.filter(watchedMessage.contains).map(\.id).filter { !messageRowsBefore.contains($0) }
           for id in added { state.noteWatched(itemID: id) }
           for id in replayedRows { state.noteWatched(itemID: id) }
+        } else if watchesUpdates {
+          for id in updatedRowsAdded { state.noteWatched(itemID: id) }
+          for id in replayedRows { state.noteWatched(itemID: id) }
         }
         if state.newMessages != nil { state.clearNewMessagesAfterOwnPrompt() }
         var observed = refresh.observed
@@ -497,6 +515,7 @@ extension SessionFeature {
           .send(.acceptedTranscriptUpdated(sessionID: sessionID, items: state.cacheableItems)),
           acknowledgeViewed(refresh.observed, in: &state),
           followup,
+          updatesOwePage && inFlight.followup == nil ? .send(.refreshRequested(.invalidation)) : .none,
           !state.hasRenderedFirstContentFrame && state.items.isEmpty ? .send(.firstContentFrameRendered) : .none
         )
       }

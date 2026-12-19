@@ -500,7 +500,7 @@ extension SessionFeatureTests {
     var initial = makeState(session: root, cachedItems: [.userText(id: "msg_1", text: "Hello")])
     initial.hasRenderedFirstContentFrame = true
     initial.streamIsHealthy = true
-    initial.pendingWorkPollSeconds = 12
+    initial.pendingWorkPollSeconds = 120
     initial.familySessions = [root, child]
     initial.activeFamilySessionIDs = [child.id]
 
@@ -522,8 +522,8 @@ extension SessionFeatureTests {
       }
     }
 
-    // Unchanged family session IDs (the subagent still running): the 12 s
-    // poll isn't restarted.
+    // Unchanged family session IDs (the subagent still running): the poll
+    // isn't restarted.
     await store.send(.familyResponse(.success(.init(sessions: [root, child], activeSessionIDs: [child.id])))) {
       $0.familyReadAt = now
     }
@@ -782,7 +782,7 @@ extension SessionFeatureTests {
     await store.receive(.familyResponse(.success(.init(sessions: [root, child], activeSessionIDs: [])))) {
       $0.familyReadAt = now
       $0.activeFamilySessionIDs = []
-      $0.pendingWorkPollSeconds = 60
+      $0.pendingWorkPollSeconds = 120
     }
     await store.receive(.shellsResponse(sessionID: root.id, .success([]))) {
       $0.shells = []
@@ -795,7 +795,7 @@ extension SessionFeatureTests {
 
     #expect(store.state.activeSubagents.isEmpty)
     #expect(store.state.backgroundShells.isEmpty)
-    #expect(store.state.pendingWorkPollSeconds == 60, "Settled on a healthy stream: the safety net")
+    #expect(store.state.pendingWorkPollSeconds == 120, "On a healthy stream: the safety net")
     #expect(familyCalls.value == 1)
     #expect(shellCalls.value == 1)
     #expect(pendingRequestCalls.value == 1)

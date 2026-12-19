@@ -195,7 +195,7 @@ extension SessionFeature {
         state.completedRequestIDs.insert(id)
         state.pruneRequests(removing: { $0.id == id }, keepingSelection: state.respondingRequestIDs)
       }
-      return refreshRequests(state)
+      return requestPendingWork(.requests, &state)
 
     default:
       passes = true

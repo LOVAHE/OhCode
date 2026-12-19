@@ -18,11 +18,13 @@ extension SessionFeature {
 
     struct PageCursor: Equatable, Sendable {
       var next: String?
+      var watermark: Int64? = nil
     }
 
     enum Scope: Equatable, Sendable {
       case page
       case message(String)
+      case updates(watermark: Int64, messageIDs: [String])
     }
   }
 
