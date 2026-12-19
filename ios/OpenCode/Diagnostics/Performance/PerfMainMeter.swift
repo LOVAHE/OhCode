@@ -35,7 +35,7 @@ nonisolated final class PerfMainMeter: @unchecked Sendable {
 
   private let startNs: UInt64
   private let state = Mutex(State())
-  private let names = Mutex<[UnsafeRawPointer: String]>([:])
+  private let names = Mutex<[Int: String]>([:])
   private let deliver: @Sendable (PerfSecond) -> Void
   private let stall: @Sendable (_ atMs: Double, _ durationMs: Double, _ screen: String) -> Void
   private let isBackground: @Sendable () -> Bool
@@ -232,7 +232,7 @@ nonisolated final class PerfMainMeter: @unchecked Sendable {
 
   private func sourceName(_ source: StaticString) -> String {
     guard source.hasPointerRepresentation else { return source.description }
-    let key = UnsafeRawPointer(source.utf8Start)
+    let key = Int(bitPattern: source.utf8Start)
     if let cached = names.withLock({ $0[key] }) { return cached }
     let name = source.description
     names.withLock { $0[key] = name }
