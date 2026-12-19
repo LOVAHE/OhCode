@@ -99,6 +99,7 @@ extension SessionView {
     case let .setHoldGuides(shown):
       dictationHoldVisuals.showsGuides = shown
     case let .setBackgroundWorkPanel(shown):
+      if shown { backgroundWorkSection = .work }
       withAnimation(BackgroundWorkMotion.morph(opening: shown, reduceMotion: reducedMotion)) {
         showsBackgroundWork = shown
       }

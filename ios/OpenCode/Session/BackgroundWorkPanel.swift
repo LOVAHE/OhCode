@@ -2,18 +2,27 @@ import ComposableArchitecture
 import SwiftUI
 import UIKit
 
-/// The background-activity capsule's bounds, so the panel can grow out of it.
+/// The bounds the panel grows out of: the background-activity capsule, the
+/// todo pill, and the composer pill rows it widens across.
 private struct BackgroundActivityAnchorKey: PreferenceKey {
-  static let defaultValue: Anchor<CGRect>? = nil
-  static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-    value = value ?? nextValue()
+  static let defaultValue: [String: Anchor<CGRect>] = [:]
+  static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+    value.merge(nextValue()) { current, _ in current }
   }
 }
 
 extension View {
   /// Marks the capsule the background-work panel anchors to.
   func backgroundActivityAnchor() -> some View {
-    anchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0 }
+    transformAnchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0["capsule"] = $1 }
+  }
+
+  func todoPillAnchor() -> some View {
+    transformAnchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0["todo"] = $1 }
+  }
+
+  func composerPillRowsAnchor() -> some View {
+    transformAnchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0["rows"] = $1 }
   }
 
   /// The background-work panel above the composer and the shell output sheet.
@@ -21,10 +30,13 @@ extension View {
   /// level picker) stands over the capsule's place, so it hides like the pills.
   /// `transcript`: a vertical drag on the capsule scrolls it.
   func backgroundWork(
-    store: StoreOf<SessionFeature>, isPresented: Binding<Bool>, isCovered: Bool = false,
+    store: StoreOf<SessionFeature>, isPresented: Binding<Bool>,
+    section: Binding<BackgroundWorkSection> = .constant(.work), isCovered: Bool = false,
     transcript: SessionScrollEdgeBridge? = nil, onToggle: @escaping () -> Void = {}
   ) -> some View {
-    modifier(BackgroundWorkPresentation(store: store, isPresented: isPresented, isCovered: isCovered, transcript: transcript, onToggle: onToggle))
+    modifier(BackgroundWorkPresentation(
+      store: store, isPresented: isPresented, section: section, isCovered: isCovered, transcript: transcript, onToggle: onToggle
+    ))
   }
 }
 
@@ -59,201 +71,22 @@ extension View {
   }
 }
 
-/// The background-work capsule's place in the composer pill row: its size,
-/// invisible. The capsule itself is drawn, and tapped, in the presentation's
-/// glass container above, where its glass can morph into the panel's.
-struct BackgroundWorkCapsuleSpace: View {
-  let agents: Int
-  let shells: Int
-  var scripts = 0
-
-  var body: some View {
-    BackgroundWorkCapsuleLabel(agents: agents, shells: shells, scripts: scripts) { Color.clear.frame(height: 18) }
-      .environment(\.isRollingNumberSizingOnly, true)
-      .padding(.vertical, BackgroundWorkMotion.capsuleInset)
-      .hidden()
-      .accessibilityHidden(true)
-  }
-}
-
-/// The capsule's glyph and counts, laid out like a composer pill's.
-struct BackgroundWorkCapsuleLabel<Leading: View>: View {
-  let agents: Int
-  let shells: Int
-  var scripts = 0
-  @ViewBuilder let leading: Leading
-
-  var body: some View {
-    HStack(spacing: ComposerTunables.pillGlyphGap.value) {
-      leading
-        .font(.subheadline)
-        .frame(width: Self.glyphWidth(agents: agents, shells: shells))
-        .accessibilityHidden(true)
-      BackgroundWorkCounts(agents: agents, shells: shells, scripts: scripts)
-        .offset(y: BackgroundWorkTunables.countNudge.value)
-    }
-    // The glyph's ink as far from the glass's leading edge as from its top
-    // and bottom, concentric with the capsule's end (OC-477).
-    .padding(.leading, BackgroundWorkTunables.glyphLeading.value)
-    .padding(.trailing, ComposerTunables.pillTrailing.value)
-    .frame(minHeight: 34)
-  }
-
-  /// One 18 pt disc, or the orb and the shell disc side by side.
-  static func glyphWidth(agents: Int, shells: Int) -> CGFloat {
-    agents > 0 && shells > 0 ? 36 + BackgroundWorkTunables.pairGap.value : 18
-  }
-}
-
-/// “1 subagent · 2 shells”, animated where it stands as the counts change:
-/// digits roll, a plural’s “s”, a group, or the dot between groups opens or
-/// closes its own width on the glass’s spring while it fades and blurs, and
-/// the rest slides over with the glass. Nothing is inserted or removed, so
-/// nothing appears ahead of the words around it or slides across another.
-/// Under Reduce Motion the words cross-fade. Never compressed.
-struct BackgroundWorkCounts: View {
-  let agents: Int
-  let shells: Int
-  let scripts: Int
-  /// What a group last counted, shown while it closes.
-  @State private var lastAgents: Int
-  @State private var lastShells: Int
-  @State private var lastScripts: Int
-  @Environment(\.accessibilityReduceMotion) private var reducedMotion
-
-  init(agents: Int, shells: Int, scripts: Int = 0) {
-    self.agents = agents
-    self.shells = shells
-    self.scripts = scripts
-    _lastAgents = State(initialValue: max(1, agents))
-    _lastShells = State(initialValue: max(1, shells))
-    _lastScripts = State(initialValue: max(1, scripts))
-  }
-
-  var body: some View {
-    Group {
-      if reducedMotion {
-        Text(BackgroundWorkPanel.summary(agents: agents, shells: shells, scripts: scripts))
-          .contentTransition(.opacity)
-      } else {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-          group(agents > 0 ? agents : lastAgents, "subagent").opens(agents > 0)
-          Text(verbatim: " · ").opens(agents > 0 && scripts > 0)
-          group(scripts > 0 ? scripts : lastScripts, "script").opens(scripts > 0)
-          Text(verbatim: " · ").opens(shells > 0 && (agents > 0 || scripts > 0))
-          group(shells > 0 ? shells : lastShells, "shell").opens(shells > 0)
-        }
-      }
-    }
-    // Tabular digits: a rolling count keeps its width, so its noun holds still.
-    .font(.subheadline.weight(.medium).monospacedDigit())
-    .lineLimit(1)
-    .fixedSize()
-    .onChange(of: agents) { _, count in if count > 0 { lastAgents = count } }
-    .onChange(of: shells) { _, count in if count > 0 { lastShells = count } }
-    .onChange(of: scripts) { _, count in if count > 0 { lastScripts = count } }
-  }
-
-  private func group(_ count: Int, _ noun: String) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 0) {
-      RollingNumber(
-        count,
-        font: .textStyle(.subheadline, weight: .medium, monospacedDigits: true)
-      )
-      Text(verbatim: " " + noun)
-      Text(verbatim: "s").opens(count != 1)
-    }
-    // Moves as one, its digit included: a view whose content transitions
-    // otherwise draws at its new place at once.
-    .geometryGroup()
-  }
-}
-
-/// Opens to its own width or closes to none, clipped to it, fading and
-/// blurring as it goes: quickly out, so what the clip crosses is already
-/// faint, and in a little behind the opening.
-private struct Opening: ViewModifier {
-  let isOpen: Bool
-
-  func body(content: Content) -> some View {
-    content
-      .fixedSize()
-      .animation(Motion.swap.animation(isOpen ? .enter : .exit, reduceMotion: false)) {
-        $0.blur(radius: isOpen ? 0 : 3).opacity(isOpen ? 1 : 0)
-      }
-      .frame(width: isOpen ? nil : 0, alignment: .leading)
-      // Only the width clips, never the line's blur or descenders, and on
-      // the move its edge is soft; at rest, open, nothing fades.
-      .mask(alignment: .leading) {
-        HStack(spacing: 0) {
-          Rectangle()
-          LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-            .frame(width: isOpen ? 0 : 12)
-        }
-        .padding(.vertical, -10)
-      }
-      .accessibilityHidden(!isOpen)
-  }
-}
-
-extension View {
-  fileprivate func opens(_ isOpen: Bool) -> some View {
-    modifier(Opening(isOpen: isOpen))
-  }
-}
-
-/// The capsule's glyph: its most telling subagent's orb, the shell glyph
-/// driven by its shells' combined output, or both side by side. Both are the
-/// same disc, placed alike (Kit, Oct 19: "so they're both circles"). Scripts
-/// alone show the plain busy orb, as the desktop's chip does; their rows keep `</>`.
-struct BackgroundWorkGlyph: View {
-  let agents: [OpenCodeSession]
-  let shells: [OpenCodeShell]
-  var hasScripts = false
-  let waiting: Set<String>
-  let probe: ShellGlyphProbe?
-  /// The session isn't drawn (`DrawnProbe`): both hold still and the shell probe stops.
-  var isPaused = false
-
-  var body: some View {
-    // Swapped in place as subagents come and go, like the words beside it.
-    HStack(spacing: BackgroundWorkTunables.pairGap.value) {
-      if !agents.isEmpty {
-        AgentActivityGlyph(source: .summary(agents: agents, shells: [], waiting: waiting), isPaused: isPaused)
-          .motionSwapTransition()
-      } else if shells.isEmpty, hasScripts {
-        AgentActivityGlyph(source: .running, isPaused: isPaused)
-          .motionSwapTransition()
-      }
-      if !shells.isEmpty {
-        ShellGlyph(
-          shellIDs: shells.map(\.id), key: "capsule|" + shells.map(\.id).joined(separator: ","),
-          probe: probe, isPaused: isPaused
-        )
-        .motionSwapTransition()
-      }
-    }
-    // The disc's dot field sits a little high in its frame: dropped, it is
-    // concentric with the capsule's end (OC-477).
-    .offset(y: BackgroundWorkTunables.orbGlyphNudgeY.value)
-  }
-
-}
-
 private struct BackgroundWorkPresentation: ViewModifier {
   @Bindable var store: StoreOf<SessionFeature>
   @Binding var isPresented: Bool
+  @Binding var section: BackgroundWorkSection
   let isCovered: Bool
   let transcript: SessionScrollEdgeBridge?
   /// Before the capsule toggles the panel (the composer gives up focus).
   let onToggle: () -> Void
 
   init(
-    store: StoreOf<SessionFeature>, isPresented: Binding<Bool>, isCovered: Bool,
+    store: StoreOf<SessionFeature>, isPresented: Binding<Bool>, section: Binding<BackgroundWorkSection>, isCovered: Bool,
     transcript: SessionScrollEdgeBridge?, onToggle: @escaping () -> Void
   ) {
     _store = Bindable(store)
     _isPresented = isPresented
+    _section = section
     self.isCovered = isCovered
     self.transcript = transcript
     self.onToggle = onToggle
@@ -268,6 +101,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
   /// The rows' height, measured while the capsule shows, so the panel's
   /// glass is laid out at its real height before it morphs.
   @State private var contentHeight: CGFloat?
+  @State private var todoContentHeight: CGFloat?
   @State private var retained = Retained()
   /// The session whose work the glass shows.
   @State private var glassSession: String?
@@ -295,9 +129,12 @@ private struct BackgroundWorkPresentation: ViewModifier {
   final class Retained {
     nonisolated deinit {}  // swiftlang/swift#88036; see ConnectionMonitor
     var capsule: CGRect?
+    var todo: CGRect?
+    var pillRows: CGRect?
     var agents: [OpenCodeSession] = []
     var shells: [OpenCodeShell] = []
     var scripts: [BackgroundScript] = []
+    var todos: [TodoProgressItem] = []
   }
 
   #if DEBUG
@@ -323,14 +160,22 @@ private struct BackgroundWorkPresentation: ViewModifier {
     let hasWork = !active.agents.isEmpty || !active.shells.isEmpty || !active.scripts.isEmpty
     content
       .environment(\.backgroundWorkCoversPills, stage == .panel)
-      .overlayPreferenceValue(BackgroundActivityAnchorKey.self) { anchor in
+      .overlayPreferenceValue(BackgroundActivityAnchorKey.self) { anchors in
         GeometryReader { proxy in
-          surface(live: anchor.map { proxy[$0] }, active: active, hasWork: hasWork, drag: currentDrag, in: proxy)
+          surface(
+            live: anchors["capsule"].map { proxy[$0] },
+            todo: anchors["todo"].map { proxy[$0] }, pillRows: anchors["rows"].map { proxy[$0] },
+            active: active, hasWork: hasWork, drag: currentDrag, in: proxy
+          )
         }
       }
       .onChange(of: isPresented) { _, presented in
         if presented {
           guard stage != .panel else { return }
+          guard section == .work || store.showsTodoProgress else {
+            isPresented = false
+            return
+          }
           #if DEBUG
           trace.begin(
             "open", from: traced.pill, region: traced.pill.union(traced.panel),
@@ -379,13 +224,18 @@ private struct BackgroundWorkPresentation: ViewModifier {
       .onChange(of: hasWork) { _, hasWork in
         if hasWork {
           // Work returning mid-fade starts a capsule at rest.
-          motion += 1
-          if !isPresented {
-            stage = .closed
-            dragController.reset()
+          if section == .work {
+            motion += 1
+            if !isPresented {
+              stage = .closed
+              dragController.reset()
+            }
           }
           capsuleMounted = true
           withAnimation(Motion.microIn.animation(reduceMotion: reducedMotion)) { capsuleShown = true }
+        } else if section == .todo, isPresented || stage != .closed {
+          capsuleShown = false
+          capsuleMounted = false
         } else if isPresented {
           // The binding's change closes it.
           isPresented = false
@@ -395,6 +245,9 @@ private struct BackgroundWorkPresentation: ViewModifier {
         } else {
           dismissCapsule()
         }
+      }
+      .onChange(of: store.showsTodoProgress) { _, shows in
+        if !shows, section == .todo, isPresented { isPresented = false }
       }
       // Opening taps, closing is quiet, like the attachment menu.
       .haptic(.tap, trigger: isPresented) { _, open in open }
@@ -443,29 +296,53 @@ private struct BackgroundWorkPresentation: ViewModifier {
     return live ?? (stage == .closed && !capsuleMounted ? nil : retained.capsule)
   }
 
+  private typealias TodoRoot = (pill: CGRect, rows: CGRect)
+
+  private func todoRoot(_ live: CGRect?, rows liveRows: CGRect?) -> TodoRoot? {
+    if let live { retained.todo = live }
+    if let liveRows { retained.pillRows = liveRows }
+    let kept = section == .todo && stage != .closed
+    guard let pill = live ?? (kept ? retained.todo : nil), let rows = liveRows ?? retained.pillRows else { return nil }
+    return (pill, rows)
+  }
+
   private typealias ActiveRows = (agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript])
 
   @ViewBuilder
-  private func surface(live: CGRect?, active: ActiveRows, hasWork: Bool, drag: BackgroundWorkDrag, in proxy: GeometryProxy) -> some View {
+  private func surface(
+    live: CGRect?, todo liveTodo: CGRect?, pillRows: CGRect?, active: ActiveRows, hasWork: Bool, drag: BackgroundWorkDrag, in proxy: GeometryProxy
+  ) -> some View {
     let capsule = capsule(live)
+    let todo = todoRoot(liveTodo, rows: pillRows)
     let isPanel = stage == .panel
-    if capsule != nil || capsuleMounted {
+    let dims = isPanel && section == .work
+    if capsule != nil || capsuleMounted || todo != nil {
     ZStack(alignment: .topLeading) {
       Color.black.opacity(colorScheme == .dark ? 0.32 : 0.1)
-        .opacity(isPanel ? 1 : 0)
-        .animation(Motion.dim.animation(isPanel ? .enter : .exit, reduceMotion: reducedMotion), value: isPanel)
+        .opacity(dims ? 1 : 0)
+        .animation(Motion.dim.animation(dims ? .enter : .exit, reduceMotion: reducedMotion), value: dims)
         .ignoresSafeArea()
         .contentShape(.rect)
         .onTapGesture { isPresented = false }
-        .allowsHitTesting(isPanel && isPresented)
+        .allowsHitTesting(dims && isPresented)
         .accessibilityHidden(true)
+      if section == .todo, let todo {
+        Color.clear
+          .frame(width: proxy.size.width, height: max(0, todo.pill.maxY + proxy.safeAreaInsets.top))
+          .contentShape(.rect)
+          .offset(y: -proxy.safeAreaInsets.top)
+          .onTapGesture { isPresented = false }
+          .allowsHitTesting(isPanel && isPresented)
+          .accessibilityHidden(true)
+      }
       // Kept while the capsule's glass leaves with the work, so it goes
       // inside the container, never with it.
       GlassEffectContainer {
         ZStack(alignment: .topLeading) {
-          if let capsule {
-            glass(capsule: capsule, live: live != nil, active: active, hasWork: hasWork, isPanel: isPanel, drag: drag, in: proxy)
-          }
+          glass(
+            capsule: capsule, live: live != nil, todo: todo, todoLive: liveTodo != nil,
+            active: active, hasWork: hasWork, isPanel: isPanel, drag: drag, in: proxy
+          )
         }
         .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
       }
@@ -478,40 +355,80 @@ private struct BackgroundWorkPresentation: ViewModifier {
     }
   }
 
-  @ViewBuilder
-  private func glass(capsule: CGRect, live: Bool, active: ActiveRows, hasWork: Bool, isPanel: Bool, drag: BackgroundWorkDrag, in proxy: GeometryProxy) -> some View {
-    let pill = capsule.insetBy(dx: 0, dy: BackgroundWorkMotion.capsuleInset)
-    let (agents, shells, scripts) = rows(active)
+  private struct PanelFrames {
+    let pill: CGRect
+    let panel: CGRect
+    let maxHeight: CGFloat
+  }
+
+  private var sectionHeight: CGFloat? {
+    section == .todo ? todoContentHeight : contentHeight
+  }
+
+  private func panelFrames(
+    capsule: CGRect?, todo: TodoRoot?, agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript],
+    todos: [TodoProgressItem], in proxy: GeometryProxy
+  ) -> PanelFrames? {
+    guard let root = section == .todo ? todo?.pill : capsule else { return nil }
+    let pill = root.insetBy(dx: 0, dy: BackgroundWorkMotion.capsuleInset)
     let maxHeight = max(160, pill.maxY - proxy.safeAreaInsets.top - 72)
-    let height = max(pill.height, min(contentHeight ?? BackgroundWorkPanel.estimatedHeight(agents: agents, shells: shells, scripts: scripts), maxHeight))
+    let estimate = section == .todo
+      ? BackgroundWorkPanel.estimatedHeight(agents: [], shells: [], todos: todos)
+      : BackgroundWorkPanel.estimatedHeight(agents: agents, shells: shells, scripts: scripts)
+    let height = max(pill.height, min(sectionHeight ?? estimate, maxHeight))
     // Rooted on the capsule: its bottom and leading edges are the
-    // capsule's, and it widens across the composer's column and up.
-    let panel = CGRect(
-      x: pill.minX, y: pill.maxY - height,
-      width: max(pill.width, proxy.size.width - 2 * pill.minX), height: height
-    )
+    // capsule's, and it widens across the composer's column and up. From
+    // the todo pill, it spans the pill rows.
+    let leading = section == .todo ? todo?.rows.minX ?? pill.minX : pill.minX
+    let width = section == .todo ? todo?.rows.width ?? pill.width : proxy.size.width - 2 * pill.minX
+    let panel = CGRect(x: leading, y: pill.maxY - height, width: max(pill.width, width), height: height)
+    return PanelFrames(pill: pill, panel: panel, maxHeight: maxHeight)
+  }
+
+  @ViewBuilder
+  private func glass(
+    capsule: CGRect?, live: Bool, todo: TodoRoot?, todoLive: Bool, active: ActiveRows, hasWork: Bool, isPanel: Bool,
+    drag: BackgroundWorkDrag, in proxy: GeometryProxy
+  ) -> some View {
+    let (agents, shells, scripts) = rows(active)
+    let todos = todoRows()
     let origin = proxy.frame(in: .global).origin
-    #if DEBUG
-    let _ = (traced.pill = pill.offsetBy(dx: origin.x, dy: origin.y), traced.panel = panel.offsetBy(dx: origin.x, dy: origin.y))
-    #endif
-    // The panel's own gate stays mounted: a closing panel's leaving copy
-    // can outlive the close (a fling holds off its removal), and with its
-    // drag gesture it took every drag over the transcript (p547). Gated
-    // here, live, it takes nothing from the moment any close begins.
-    ZStack(alignment: .topLeading) {
-      if isPanel {
-        panelGlass(agents: agents, shells: shells, scripts: scripts, panel: panel, pill: pill, maxHeight: maxHeight, drag: drag, origin: origin)
+    if let frames = panelFrames(capsule: capsule, todo: todo, agents: agents, shells: shells, scripts: scripts, todos: todos, in: proxy) {
+      let showsTodos = section == .todo
+      #if DEBUG
+      let _ = (traced.pill = frames.pill.offsetBy(dx: origin.x, dy: origin.y), traced.panel = frames.panel.offsetBy(dx: origin.x, dy: origin.y))
+      #endif
+      // The panel's own gate stays mounted: a closing panel's leaving copy
+      // can outlive the close (a fling holds off its removal), and with its
+      // drag gesture it took every drag over the transcript (p547). Gated
+      // here, live, it takes nothing from the moment any close begins.
+      ZStack(alignment: .topLeading) {
+        if isPanel {
+          panelGlass(
+            agents: showsTodos ? [] : agents, shells: showsTodos ? [] : shells, scripts: showsTodos ? [] : scripts,
+            todos: showsTodos ? todos : [], panel: frames.panel, pill: frames.pill,
+            maxHeight: frames.maxHeight, drag: drag, origin: origin
+          )
+        }
       }
+      .allowsHitTesting(isPanel && isPresented)
     }
-    .allowsHitTesting(isPanel && isPresented)
-    if !isPanel, capsuleShown {
+    if !isPanel, capsuleShown, let capsule {
       capsuleButton(capsule: capsule, agents: agents, shells: shells, scripts: scripts, hasWork: hasWork, in: proxy)
     }
-    if !isPanel, live {
+    if !isPanel, live, let capsule {
       // Measured while the capsule shows, out of sight and touch, so
       // opening lays the panel out at its real height at once.
-      rowsView(agents: agents, shells: shells, scripts: scripts, maxHeight: maxHeight, isLive: false, isScrollable: false)
-        .frame(width: panel.width)
+      rowsView(agents: agents, shells: shells, scripts: scripts, todos: [], maxHeight: 0, isLive: false, isScrollable: false)
+        .frame(width: max(capsule.width, proxy.size.width - 2 * capsule.minX))
+        .fixedSize(horizontal: false, vertical: true)
+        .hidden()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+    if !isPanel, todoLive, let todo {
+      rowsView(agents: [], shells: [], scripts: [], todos: todos, maxHeight: 0, isLive: false, isScrollable: false)
+        .frame(width: todo.rows.width)
         .fixedSize(horizontal: false, vertical: true)
         .hidden()
         .allowsHitTesting(false)
@@ -535,6 +452,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
     let room = max(capsule.width, proxy.size.width - capsule.minX)
     return Button {
       onToggle()
+      section = .work
       isPresented.toggle()
     } label: {
       BackgroundWorkCapsuleLabel(agents: agents.count, shells: shells.count, scripts: scripts.count) {
@@ -550,8 +468,9 @@ private struct BackgroundWorkPresentation: ViewModifier {
       .clipShape(shape)
       .glassEffect(.regular.interactive(), in: shape)
       .glassEffectID("background-work", in: glassNamespace)
-      // Arriving or leaving with the work, it materializes in place.
-      .glassEffectTransition(reducedMotion || !hasWork ? .materialize : .matchedGeometry)
+      // Arriving or leaving with the work, or under the todo list's panel,
+      // it materializes in place.
+      .glassEffectTransition(reducedMotion || !hasWork || section == .todo ? .materialize : .matchedGeometry)
       .padding(.vertical, BackgroundWorkMotion.capsuleInset)
       // Touches only: a VoiceOver shape here left the capsule unhittable
       // once a call's captions closed over it.
@@ -577,6 +496,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
     agents: [OpenCodeSession],
     shells: [OpenCodeShell],
     scripts: [BackgroundScript],
+    todos: [TodoProgressItem],
     panel: CGRect,
     pill: CGRect,
     maxHeight: CGFloat,
@@ -585,7 +505,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
   ) -> some View {
     let (placed, scale) = drag.placed(panel: panel, pill: pill, reduceMotion: reducedMotion)
     let shape = RoundedRectangle(cornerRadius: GlassGeometry.radius(BackgroundWorkMotion.panelRadius, height: placed.height), style: .continuous)
-    let isScrollable = (contentHeight ?? 0) > maxHeight + 0.5
+    let isScrollable = (sectionHeight ?? 0) > maxHeight + 0.5
     #if DEBUG
     let _ = (traced.placed = placed.offsetBy(dx: origin.x, dy: origin.y))
     #endif
@@ -601,7 +521,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
       }
     // The orbs and shell glyphs run from the morph's first frame, both ways:
     // only accessibility waits for the glass to land.
-    return rowsView(agents: agents, shells: shells, scripts: scripts, maxHeight: maxHeight, isLive: isDrawn, isScrollable: isScrollable)
+    return rowsView(agents: agents, shells: shells, scripts: scripts, todos: todos, maxHeight: maxHeight, isLive: isDrawn, isScrollable: isScrollable)
       #if DEBUG
       .environment(\.glyphStepTrace, GlassMorphTrace.isEnabled ? "rows" : nil)
       #endif
@@ -611,8 +531,9 @@ private struct BackgroundWorkPresentation: ViewModifier {
       .clipShape(shape)
       .glassEffect(.regular, in: shape)
       .glassEffectID("background-work", in: glassNamespace)
-      // With no capsule left to land in, the panel's glass leaves in place.
-      .glassEffectTransition(reducedMotion || !store.hasBackgroundWork || isCovered ? .materialize : .matchedGeometry)
+      // With no capsule left to land in, or grown out of the todo pill,
+      // the panel's glass comes and goes in place.
+      .glassEffectTransition(reducedMotion || section == .todo || !store.hasBackgroundWork || isCovered ? .materialize : .matchedGeometry)
       .contentShape(shape)
       // High priority when not scrolling so a drag that starts on a row
       // never also opens it; simultaneous when scrollable so a scrolled list
@@ -623,7 +544,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
       // posts its frames every frame, and that work lands on the main
       // thread mid-morph.
       .accessibilityElement(children: .contain)
-      .accessibilityAddTraits(settled ? .isModal : [])
+      .accessibilityAddTraits(settled && section == .work ? .isModal : [])
       .accessibilityAction(.escape) { isPresented = false }
       .accessibilityIdentifier(settled ? "background-work-panel" : "")
       .accessibilityHidden(!settled || isCovered)
@@ -653,7 +574,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
 
   private func finishDrag(velocity: CGFloat, remainingDistance: CGFloat? = nil) {
     dragController.end(velocity: velocity) { releaseVelocity in
-      let remaining = remainingDistance ?? max(40, (contentHeight ?? 180) - dragController.drag.offset)
+      let remaining = remainingDistance ?? max(40, (sectionHeight ?? 180) - dragController.drag.offset)
       #if DEBUG
       let startRect = traced.placed != .zero ? traced.placed : traced.panel
       trace.begin(
@@ -670,6 +591,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
     agents: [OpenCodeSession],
     shells: [OpenCodeShell],
     scripts: [BackgroundScript],
+    todos: [TodoProgressItem],
     maxHeight: CGFloat,
     isLive: Bool,
     isScrollable: Bool
@@ -679,6 +601,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
       waitingSessionIDs: store.waitingSessionIDs,
       shells: shells,
       scripts: scripts,
+      todos: todos,
       probe: store.shellGlyphProbe,
       maxHeight: maxHeight,
       isLive: isLive,
@@ -686,7 +609,9 @@ private struct BackgroundWorkPresentation: ViewModifier {
       onScrollOffset: { offset in
         scrollOffset = offset
       },
-      onContentHeight: measured,
+      onContentHeight: { height in
+        measured(height, todo: !todos.isEmpty)
+      },
       onOpenSubagent: { id in
         guard !dragController.drag.isDragging else { return }
         isPresented = false
@@ -711,12 +636,14 @@ private struct BackgroundWorkPresentation: ViewModifier {
 
   /// The rows' height. Open, a change (work starting or ending) moves the
   /// panel's top on the glass's spring.
-  private func measured(_ height: CGFloat) {
-    guard height != contentHeight else { return }
-    if stage == .panel {
-      withAnimation(Motion.layout.animation(height > (contentHeight ?? 0) ? .enter : .exit, reduceMotion: reducedMotion)) { contentHeight = height }
+  private func measured(_ height: CGFloat, todo: Bool) {
+    let current = todo ? todoContentHeight : contentHeight
+    guard height != current else { return }
+    let apply = { if todo { todoContentHeight = height } else { contentHeight = height } }
+    if stage == .panel, todo == (section == .todo) {
+      withAnimation(Motion.layout.animation(height > (current ?? 0) ? .enter : .exit, reduceMotion: reducedMotion)) { apply() }
     } else {
-      contentHeight = height
+      apply()
     }
   }
 
@@ -760,6 +687,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
     if GlassMorphTrace.isEnabled, stage != .closed { stageLog.append("reset") }
     #endif
     contentHeight = nil
+    todoContentHeight = nil
     settleClosedImmediately()
     retained = Retained()
     glassSession = nil
@@ -775,6 +703,15 @@ private struct BackgroundWorkPresentation: ViewModifier {
       return (agents, shells, scripts)
     }
     return stage == .closed && !capsuleMounted ? ([], [], []) : (retained.agents, retained.shells, retained.scripts)
+  }
+
+  private func todoRows() -> [TodoProgressItem] {
+    let items = store.todoProgress
+    guard items.isEmpty else {
+      retained.todos = items
+      return items
+    }
+    return section == .todo && stage != .closed ? retained.todos : []
   }
 
   /// The work ended with the capsule at rest: its glass dematerializes in
@@ -800,7 +737,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
     settled = false
     motion += 1
     let current = motion
-    guard store.hasBackgroundWork else {
+    guard section == .todo ? store.showsTodoProgress : store.hasBackgroundWork else {
       #if DEBUG
       if GlassMorphTrace.isEnabled { stageLog.append("fade") }
       #endif
@@ -809,7 +746,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
       // running in the leaving views, which can hold off their removal.
       withAnimation(Motion.microOut.animation(reduceMotion: reducedMotion), completionCriteria: .logicallyComplete) {
         stage = .capsule
-        capsuleShown = false
+        if section == .work { capsuleShown = false }
       } completion: {
         guard current == motion, !isPresented, stage == .capsule else { return }
         stage = .closed
@@ -846,6 +783,7 @@ struct BackgroundWorkPanel: View {
   var waitingSessionIDs: Set<String> = []
   let shells: [OpenCodeShell]
   var scripts: [BackgroundScript] = []
+  var todos: [TodoProgressItem] = []
   var probe: ShellGlyphProbe? = nil
   let maxHeight: CGFloat
   /// The orbs, shell glyphs and clocks run. The hidden copy measured while
@@ -875,9 +813,12 @@ struct BackgroundWorkPanel: View {
   }
 
   /// Before the first measurement: rows, headers, and padding.
-  static func estimatedHeight(agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript] = []) -> CGFloat {
+  static func estimatedHeight(
+    agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript] = [], todos: [TodoProgressItem] = []
+  ) -> CGFloat {
     CGFloat(agents.count + shells.count + scripts.count) * 48
       + (agents.isEmpty ? 0 : 30) + (shells.isEmpty ? 0 : 30) + (scripts.isEmpty ? 0 : 30) + 20
+      + (todos.isEmpty ? 0 : 30 + TodoProgressSection.estimatedHeight(todos))
   }
 
   var body: some View {
@@ -966,6 +907,13 @@ struct BackgroundWorkPanel: View {
           }
         }
       }
+      if !todos.isEmpty && !(agents.isEmpty && scripts.isEmpty && shells.isEmpty) {
+        Divider().padding(.horizontal, 20).padding(.vertical, 6)
+      }
+      if !todos.isEmpty {
+        sectionHeader(TodoProgressSection.title(todos))
+        TodoProgressSection(items: todos)
+      }
     }
     .padding(.vertical, 10)
   }
@@ -981,7 +929,7 @@ struct BackgroundWorkPanel: View {
   }
 }
 
-private struct BackgroundWorkRow<Leading: View>: View {
+struct BackgroundWorkRow<Leading: View>: View {
   let title: String
   /// The row's own identifier, on its open button (or its content).
   let identifier: String
@@ -990,6 +938,9 @@ private struct BackgroundWorkRow<Leading: View>: View {
   var truncatesTail = false
   var startedAt: Date? = nil
   var isLive = true
+  var isDimmed = false
+  var isStruck = false
+  var accessibilityValue = ""
   let accessibilityHint: String
   /// Nil: the row has nowhere to open.
   let onTap: (() -> Void)?
@@ -1014,6 +965,7 @@ private struct BackgroundWorkRow<Leading: View>: View {
         content
           .accessibilityElement(children: .ignore)
           .accessibilityLabel(title)
+          .accessibilityValue(accessibilityValue)
           .modifier(StopAction(onStop: isStopping ? nil : onStop))
           .accessibilityIdentifier(identifier)
       }
@@ -1053,6 +1005,8 @@ private struct BackgroundWorkRow<Leading: View>: View {
         .accessibilityHidden(true)
       Text(title)
         .font(isCommand ? TranscriptMetrics.codeFont : .body)
+        .foregroundStyle(isDimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.foreground))
+        .strikethrough(isStruck)
         .lineLimit(1)
         .truncationMode(isCommand && !truncatesTail ? .middle : .tail)
         .frame(maxWidth: .infinity, alignment: .leading)

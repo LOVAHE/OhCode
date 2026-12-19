@@ -62,8 +62,7 @@ struct SessionView: View {
   @State var showsBackgroundWork = false
   /// The queued-messages sheet zooms out of the pill that opens it.
   @Namespace var queuedMessagesZoom
-  @State var showsTodoSheet = false
-  @Namespace var todoZoom
+  @State var backgroundWorkSection = BackgroundWorkSection.work
   @State var imageImporter = ComposerImageImporter()
   @State var fileImporter = ComposerFileImporter()
   @State var showsFileImporter = false
@@ -512,7 +511,10 @@ struct SessionView: View {
     #if DEBUG
     .overlay(alignment: .topLeading) { debugGlassTraceOverlay }
     #endif
-    .backgroundWork(store: store, isPresented: $showsBackgroundWork, isCovered: composerPanelCovers, transcript: scrollEdgeBridge) {
+    .backgroundWork(
+      store: store, isPresented: $showsBackgroundWork, section: $backgroundWorkSection,
+      isCovered: composerPanelCovers, transcript: scrollEdgeBridge
+    ) {
       modelListFocusRestore.cancel()
       endTextFocus()
       // The capsule draws above the menu's dismiss area: tapping it closes the menu.

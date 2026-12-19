@@ -26,6 +26,7 @@ extension SessionView {
     let horizontalMargin = onCatchUpOpen == nil ? ComposerTunables.horizontalMargin.value : CatchUpMetrics.composerClearance.left
     return VStack(spacing: pillGap) {
       composerPills
+        .composerPillRowsAnchor()
         .hiddenUnderComposerPanel(composerPanelCovers)
       if let error = store.settledRequestLoadError {
         ComposerBanner(
@@ -130,7 +131,6 @@ extension SessionView {
       // area widens to the same small margin at its sides.
       .modifier(ComposerKeyboardSpacing(sides: (composerSideMargin, composerKeyboardSideMargin), safeBottom: composerSafeBottom))
       .sheet(isPresented: $showsQueuedMessages) { queuedMessagesSheet }
-      .sheet(isPresented: $showsTodoSheet) { todoSheet }
   }
 
   private var composerPills: some View {
@@ -196,7 +196,7 @@ extension SessionView {
       photoSheetShown: photoSheet.isShown,
       recentPeekShown: recentPeek.isShown,
       plusCameraExpanded: plusCamera.expanded,
-      showsBackgroundWork: showsBackgroundWork,
+      showsBackgroundWork: showsBackgroundWork && backgroundWorkSection == .work,
       autocompleteShown: autocompleteController.isShown,
       requestPanelTracking: requestPanelGesture.isTracking,
       requestPanelBottom: docksRequest ? attachmentMenuAnchors.composer.minY : nil,
