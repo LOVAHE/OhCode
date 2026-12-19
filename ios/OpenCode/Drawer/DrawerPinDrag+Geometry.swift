@@ -153,13 +153,15 @@ extension DrawerPinDrag {
   func projectHeaderOffset(from j: Int, to r: Int) -> CGFloat {
     guard !projectHeaderAnchors.isEmpty else { return 0 }
     let span = r >= j ? projectHeaderSpan(after: j, through: r) : -projectHeaderSpan(after: r, through: j)
-    let landsAbove = projectHeaderAnchors.contains { $0.value == r && $0.key != draggedProjectGroup }
-    return span - (landsAbove ? cachedProjectHeaderHeight : 0)
+    let atSlot = projectHeaderAnchors.filter { $0.value == r }
+    let landsBelow = draggedProjectGroup.map { atSlot[$0] != nil } ?? false
+    return span - (landsBelow ? 0 : CGFloat(atSlot.count) * cachedProjectHeaderHeight)
   }
 
   private func projectHeaderPrecedesInsertion(_ key: String) -> Bool {
     guard let j = projectHeaderAnchors[key] else { return false }
-    return j < recentInsertionIndex || (j == recentInsertionIndex && key == draggedProjectGroup)
+    guard j == recentInsertionIndex else { return j < recentInsertionIndex }
+    return draggedProjectGroup.map { projectHeaderAnchors[$0] == j } ?? false
   }
 
   private func projectHeaderPrecedesDragged(_ key: String) -> Bool {

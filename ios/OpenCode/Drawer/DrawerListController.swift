@@ -40,6 +40,8 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
   private var model = DrawerListModel()
   private var hasApplied = false
   private var liftedID: String?
+  private var collapsedCache: (server: String, keys: Set<String>)?
+  private var animatesCollapse = false
 
   private nonisolated struct Dirty: OptionSet, Sendable {
     let rawValue: Int
@@ -364,7 +366,8 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
       let state = store.state
       let model = DrawerListModel.build(
         state: state, inputs: inputs, liftedID: lifted,
-        catchUpMounted: mounted.catchUp, whatsNewMounted: mounted.whatsNew
+        catchUpMounted: mounted.catchUp, whatsNewMounted: mounted.whatsNew,
+        collapsedProjects: collapsedProjects(server: state.server.persistenceID)
       )
       return (model, model.shortcutInputs(isSettingsShown: state.isSettingsShown, isDrawerVisible: inputs.isDrawerVisible && !revealing))
     } onChange: { [weak self] in self?.changed(.store) }
@@ -402,7 +405,9 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     }
     let projectHeaderRegistration = UICollectionView.CellRegistration<DrawerListProjectHeaderCell, String> { [weak self] cell, _, key in
       guard let self, let header = self.model.projectHeaders[key] else { return }
-      cell.configure(key: key, header: header, style: self.model.style)
+      cell.configure(key: key, header: header, style: self.model.style, reducedMotion: self.inputs.reducedMotion) { [weak self] in
+        self?.toggleProject(key)
+      }
     }
     let ghostRegistration = UICollectionView.CellRegistration<DrawerListGhostCell, Int> { [weak self] cell, _, index in
       guard let self else { return }
@@ -619,21 +624,27 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
       return
     }
     if !reconfigure.isEmpty { snapshot.reconfigureItems(reconfigure) }
+    let togglesProject = animatesCollapse && hasApplied && structural && previous.serverID == next.serverID
+      && view.window != nil && pinDrag.activeSessionID == nil && !pinDrag.isDisplayLinkRunning
+    animatesCollapse = false
     // Pin, Unpin, Move Up/Down outside a drag, and live Recents session
     // changes while the drawer is open travel smoothly on `Motion.layout`
     // (cross-dissolving under Reduce Motion). A drag lands its own.
-    switch Self.transition(
-      previous: previous.transitionStructure,
-      next: next.transitionStructure,
-      hasApplied: hasApplied,
-      isDrawerVisible: inputs.isDrawerVisible,
-      isRevealing: isRevealing,
-      hasServerSwap: inputs.serverSwap != nil,
-      reducedMotion: inputs.reducedMotion,
-      pinDragActive: pinDrag.activeSessionID != nil || pinDrag.isDisplayLinkRunning,
-      windowAttached: view.window != nil,
-      animationsEnabled: UIView.areAnimationsEnabled
-    ) {
+    let transition: DrawerListTransition = togglesProject
+      ? (inputs.reducedMotion ? .reducedCrossDissolve : .animate)
+      : Self.transition(
+        previous: previous.transitionStructure,
+        next: next.transitionStructure,
+        hasApplied: hasApplied,
+        isDrawerVisible: inputs.isDrawerVisible,
+        isRevealing: isRevealing,
+        hasServerSwap: inputs.serverSwap != nil,
+        reducedMotion: inputs.reducedMotion,
+        pinDragActive: pinDrag.activeSessionID != nil || pinDrag.isDisplayLinkRunning,
+        windowAttached: view.window != nil,
+        animationsEnabled: UIView.areAnimationsEnabled
+      )
+    switch transition {
     case .serverSwap:
       swapRows(from: previous.serverID, snapshot)
     case .swapCrossDissolve:
@@ -800,6 +811,27 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     for case let cell as DrawerListSessionCell in collectionView.visibleCells {
       cell.applyReveal(offset: offset, progress: progress)
     }
+  }
+
+  // MARK: Project groups
+
+  private func collapsedProjects(server: String) -> Set<String> {
+    if let cached = collapsedCache, cached.server == server { return cached.keys }
+    let keys = DrawerProjectCollapse.projects(server: server)
+    collapsedCache = (server, keys)
+    return keys
+  }
+
+  private func toggleProject(_ key: String) {
+    let server = store.state.server.persistenceID
+    var keys = collapsedProjects(server: server)
+    let collapse = !keys.contains(key)
+    if collapse { keys.insert(key) } else { keys.remove(key) }
+    collapsedCache = (server, keys)
+    DrawerProjectCollapse.set(key, collapsed: collapse, server: server)
+    animatesCollapse = true
+    dirty.insert(.store)
+    flush()
   }
 
   // MARK: Pin drag

@@ -103,10 +103,14 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
 
   private let label = UILabel()
   private let glyph = UIImageView()
+  private let count = UILabel()
+  private let chevron = UIImageView()
   private let marker = DrawerSectionHeaderTag.MarkerView()
   private var style = DrawerListStyle()
   private var header = DrawerProjectHeader(title: "", colorKey: nil)
   private var font = UIFont.preferredFont(forTextStyle: .footnote)
+  private var reducedMotion = false
+  private var onToggle: (() -> Void)?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -120,8 +124,16 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
     label.numberOfLines = 1
     label.lineBreakMode = .byTruncatingTail
     contentView.addSubview(label)
+    count.numberOfLines = 1
+    count.isAccessibilityElement = false
+    contentView.addSubview(count)
+    chevron.image = UIImage(systemName: "chevron.down")
+    chevron.contentMode = .center
+    chevron.isAccessibilityElement = false
+    contentView.addSubview(chevron)
     isAccessibilityElement = true
-    accessibilityTraits = .header
+    accessibilityTraits = [.header, .button]
+    addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
     registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self]) { (cell: Self, _) in
       cell.applyFont()
     }
@@ -129,13 +141,48 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
 
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-  func configure(key: String, header: DrawerProjectHeader, style: DrawerListStyle) {
+  func configure(
+    key: String,
+    header: DrawerProjectHeader,
+    style: DrawerListStyle,
+    reducedMotion: Bool,
+    toggle: @escaping () -> Void
+  ) {
     self.style = style
     self.header = header
+    self.reducedMotion = reducedMotion
+    onToggle = toggle
     marker.kind = .project(key)
     accessibilityLabel = header.title
     accessibilityIdentifier = "drawer-section-project-\(key)"
+    applyCollapsed()
     applyFont()
+  }
+
+  override func accessibilityActivate() -> Bool {
+    toggle()
+    return true
+  }
+
+  @objc private func tapped() {
+    toggle()
+  }
+
+  private func toggle() {
+    guard let onToggle else { return }
+    header.collapsed.toggle()
+    Motion.layout.animate(reduceMotion: reducedMotion) {
+      self.applyCollapsed()
+    }
+    onToggle()
+  }
+
+  private func applyCollapsed() {
+    accessibilityValue = header.collapsed ? String(localized: "Collapsed") : String(localized: "Expanded")
+    let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+    let angle: CGFloat = header.collapsed ? (rtl ? CGFloat.pi / 2 : -CGFloat.pi / 2) : 0
+    let transform = angle == 0 ? CGAffineTransform.identity : CGAffineTransform(rotationAngle: angle)
+    if chevron.transform != transform { chevron.transform = transform }
   }
 
   private func applyFont() {
@@ -144,6 +191,17 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
     glyph.preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: font, scale: .small)
     glyph.tintColor = color
     label.attributedText = NSAttributedString(string: header.title, attributes: [.font: font, .foregroundColor: color])
+    let quiet = UIColor.tertiaryLabel
+    chevron.preferredSymbolConfiguration = UIImage.SymbolConfiguration(font: font, scale: .small)
+    chevron.tintColor = quiet
+    let shown = header.collapsed && header.hiddenCount > 0
+    count.isHidden = !shown
+    count.attributedText = shown
+      ? NSAttributedString(
+        string: header.hiddenCount.formatted(),
+        attributes: [.font: DrawerListFonts.monospacedDigits(font), .foregroundColor: quiet]
+      )
+      : nil
     setNeedsLayout()
   }
 
@@ -166,25 +224,42 @@ final class DrawerListProjectHeaderCell: UICollectionViewCell {
     let bounds = contentView.bounds
     marker.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
     let leading = style.rowEdge + style.textInset
-    let width = max(0, bounds.width - leading - style.rowEdge)
+    let trailing = style.rowEdge + style.trailingInset
+    let width = max(0, bounds.width - leading - trailing)
     let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
     let lineHeight = ceil(font.lineHeight)
     let midY = bounds.height - Self.below - lineHeight / 2
     let icon = glyph.intrinsicContentSize
     let iconWidth = ceil(max(icon.width, 0))
     let iconHeight = ceil(max(icon.height, 0))
-    let textWidth = max(0, width - iconWidth - Self.glyphGap)
+    let arrow = chevron.intrinsicContentSize
+    let arrowSide = ceil(max(arrow.width, arrow.height, 0))
+    let countSize: CGSize = count.isHidden ? .zero : count.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+    let countWidth = ceil(countSize.width)
+    let countHeight = ceil(countSize.height)
+    let trailingWidth = arrowSide + (countWidth > 0 ? countWidth + Self.glyphGap : 0)
+    let textWidth = max(0, width - iconWidth - Self.glyphGap - trailingWidth - Self.glyphGap)
     let textHeight = ceil(label.sizeThatFits(CGSize(width: textWidth, height: .greatestFiniteMagnitude)).height)
+    let arrowFrame: CGRect
+    let countFrame: CGRect
     if rtl {
       let maxX = bounds.width - leading
       glyph.frame = CGRect(x: maxX - iconWidth, y: midY - iconHeight / 2, width: iconWidth, height: iconHeight)
       label.frame = CGRect(x: maxX - iconWidth - Self.glyphGap - textWidth, y: midY - textHeight / 2, width: textWidth, height: textHeight)
       label.textAlignment = .right
+      arrowFrame = CGRect(x: trailing, y: midY - arrowSide / 2, width: arrowSide, height: arrowSide)
+      countFrame = CGRect(x: trailing + arrowSide + Self.glyphGap, y: midY - countHeight / 2, width: countWidth, height: countHeight)
     } else {
       glyph.frame = CGRect(x: leading, y: midY - iconHeight / 2, width: iconWidth, height: iconHeight)
       label.frame = CGRect(x: leading + iconWidth + Self.glyphGap, y: midY - textHeight / 2, width: textWidth, height: textHeight)
       label.textAlignment = .left
+      let maxX = bounds.width - trailing
+      arrowFrame = CGRect(x: maxX - arrowSide, y: midY - arrowSide / 2, width: arrowSide, height: arrowSide)
+      countFrame = CGRect(x: maxX - arrowSide - Self.glyphGap - countWidth, y: midY - countHeight / 2, width: countWidth, height: countHeight)
     }
+    chevron.bounds = CGRect(origin: .zero, size: arrowFrame.size)
+    chevron.center = CGPoint(x: arrowFrame.midX, y: arrowFrame.midY)
+    count.frame = countFrame
   }
 }
 

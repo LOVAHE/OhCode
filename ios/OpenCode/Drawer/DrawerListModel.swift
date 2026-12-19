@@ -97,6 +97,8 @@ struct DrawerListRow: Equatable {
 struct DrawerProjectHeader: Equatable {
   var title: String
   var colorKey: String?
+  var collapsed = false
+  var hiddenCount = 0
 
   var tint: UIColor? {
     switch colorKey?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
@@ -114,6 +116,23 @@ struct DrawerProjectHeader: Equatable {
     case "brown": .systemBrown
     default: nil
     }
+  }
+}
+
+enum DrawerProjectCollapse {
+  static let defaultsKey = "drawer.collapsedProjects"
+
+  static func projects(server: String, defaults: UserDefaults = .standard) -> Set<String> {
+    let prefix = server + "|"
+    let stored = defaults.stringArray(forKey: defaultsKey) ?? []
+    return Set(stored.compactMap { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil })
+  }
+
+  static func set(_ project: String, collapsed: Bool, server: String, defaults: UserDefaults = .standard) {
+    let key = server + "|" + project
+    var stored = (defaults.stringArray(forKey: defaultsKey) ?? []).filter { $0 != key }
+    if collapsed { stored.append(key) }
+    defaults.set(stored, forKey: defaultsKey)
   }
 }
 
@@ -292,7 +311,8 @@ extension DrawerListModel {
     inputs: DrawerListInputs,
     liftedID: String?,
     catchUpMounted: Bool,
-    whatsNewMounted: Bool
+    whatsNewMounted: Bool,
+    collapsedProjects: Set<String> = []
   ) -> DrawerListModel {
     var model = DrawerListModel()
     let style = inputs.style
@@ -385,14 +405,21 @@ extension DrawerListModel {
       let unique = recents.filter { model.rows[$0.id] == nil }
       if state.search.isEmpty, let groups = projectGroups(unique, projects: projects) {
         for group in groups {
-          model.projectHeaders[group.key] = group.header
+          let collapsed = collapsedProjects.contains(group.key)
+          var header = group.header
+          header.collapsed = collapsed
           recentItems.append(.header(.project(group.key)))
           for session in group.sessions where model.rows[session.id] == nil {
+            model.sessionGroups[session.id] = group.key
+            guard !collapsed || inputs.selectedSessionID == session.id else {
+              header.hiddenCount += 1
+              continue
+            }
             let title = strippedTitle(session.title, names: group.names)
             model.rows[session.id] = row(session, pinned: false, groupedTitle: title)
-            model.sessionGroups[session.id] = group.key
             recentItems.append(.session(session.id))
           }
+          model.projectHeaders[group.key] = header
         }
         for session in pinned {
           model.sessionGroups[session.id] = projects.resolved(for: session).id
