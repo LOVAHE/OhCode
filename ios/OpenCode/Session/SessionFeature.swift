@@ -107,6 +107,7 @@ struct SessionFeature {
     var liveText: [String: String] = [:]
     var projectedMessageIDs: Set<String> = []
     var lastProjectedMessageID: String?
+    @ObservationStateIgnored var missedEvents: MissedEvents?
     var resync: ResyncState?
     var refreshFailed = false
     var loadError: String?

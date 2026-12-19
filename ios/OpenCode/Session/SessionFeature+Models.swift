@@ -278,6 +278,8 @@ extension SessionFeature {
       state.refreshFailed = false
       state.initialTranscriptIsFresh = false
       state.resetLiveProjection()
+      state.missedEvents = nil
+      state.noteMissedEvents()
       state.lastSentItemID = nil
       // Its cached rows are the ones the reader had on screen there (left,
       // or popped back from): what the read brings past them is new.

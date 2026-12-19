@@ -878,12 +878,15 @@ struct NewMessagesTests {
         $0.items.append(live); $0.newMessagesGeneration = 1
         $0.newMessages = NewMessagesMark(itemID: self.liveID, lastItemID: self.liveID, generation: 1)
       }
-      await store.send(.sceneActiveChanged(true)) { $0.isSceneActive = true; $0.isBackgrounded = false; $0.pendingWorkPollSeconds = 12 }
+      await store.send(.sceneActiveChanged(true)) {
+        $0.isSceneActive = true; $0.isBackgrounded = false; $0.pendingWorkPollSeconds = 12
+        $0.missedEvents = .init(itemID: "m2", messageID: "m2", refreshID: 1)
+      }
       await store.receive(\.pendingInputsResponse)
       await store.send(pageRead([m1, m2, live])) {
         $0.refresh = nil; $0.initialTranscriptIsFresh = true; $0.newMessagesBaseline = nil
       }
-      await store.receive(.acceptedTranscriptUpdated(sessionID: "ses_live", items: [m1, m2, live]))
+      await store.receive(.acceptedTranscriptUpdated(sessionID: "ses_live", items: [m1, m2]))
       await store.skipInFlightEffects(strict: false)
     }
   }

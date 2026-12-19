@@ -232,16 +232,19 @@ extension SessionFeature {
       // row protection until reconciliation can echo them or the run ends.
       // A text row streamed before the gap keeps its words: `.textDelta`
       // leaves a row it has no accumulator for until `.textEnded`.
+      state.noteMissedEvents()
       state.liveText.removeAll(keepingCapacity: true)
       state.lastProjectedMessageID = nil
       // Shell events are ephemeral: an exit may have been missed. The
       // reconnect's re-list replaces every listed shell.
       for index in state.shells.indices { state.shells[index].isListed = true }
       let shells = Effect<Action>.merge(refreshShells(&state), refreshJobs(&state))
-      // A resume read that beat the socket handshake is already the REST
+      // A page read that beat the socket handshake is already the REST
       // hydration for this epoch. Do not cancel it and start the same bytes
       // again; subsequent events are buffered against that in-flight read.
-      if state.refresh != nil { return .merge(models, retune, shells, watchdog(&state)) }
+      if let refresh = state.refresh, refresh.reason.messageID == nil {
+        return .merge(models, retune, shells, watchdog(&state))
+      }
       return .merge(models, .send(.refreshRequested(.reconnect)), retune, shells, watchdog(&state))
 
     case let .contentBatch(sessionID, events):
@@ -364,7 +367,7 @@ extension SessionFeature {
           session: session,
           requestID: requestID,
           reason: reason,
-          messageIsInWindow: reason.messageID.map {
+          messageIsInWindow: state.missedEvents == nil && reason.messageID.map {
             Self.containsMessage($0, in: state.items)
           } ?? false,
           readsContext: state.contextNeedsRead
@@ -421,7 +424,11 @@ extension SessionFeature {
         let messageRowsBefore = watchedMessage.map { rows in Set(state.items.lazy.filter(rows.contains).map(\.id)) } ?? []
         switch refresh.scope {
         case .page:
-          applyAuthoritative(refresh.items, pageCursor: refresh.pageCursor, to: &state, preserveProjection: preserveProjection)
+          let closesMissedEvents = state.missedEvents.map { requestID > $0.refreshID } ?? false
+          applyAuthoritative(
+            refresh.items, pageCursor: refresh.pageCursor, to: &state, preserveProjection: preserveProjection,
+            closesMissedEvents: closesMissedEvents
+          )
         case let .message(messageID):
           applyAuthoritativeMessage(refresh.items, messageID: messageID, to: &state, preserveProjection: preserveProjection)
         }
@@ -503,6 +510,7 @@ extension SessionFeature {
       if state.watchesTranscript { state.absorbFittingNewMessages() }
       guard returning else { return .none }
       startOutboxIfNeeded(state)
+      if wasBackgrounded { state.noteMissedEvents() }
       // Polls stopped for the background, not for a glance at Control Center.
       let polls = wasBackgrounded ? resumeServerPolling(&state) : .none
       // Reads wait out the background: a Stop the server took reads on

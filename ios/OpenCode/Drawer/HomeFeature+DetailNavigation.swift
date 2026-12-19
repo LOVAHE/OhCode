@@ -38,7 +38,10 @@ extension HomeFeature.State {
     voice?.retarget(to: session, reason: transition.reason, endedAt: now())
     finishDetailTransition(&detail, activeVoice: voice, keepsIdentity: transition.keepsIdentity)
     restorePersistedDraft(into: &detail)
-    if cachedItems != nil { touchCachedTranscript(for: session) }
+    if cachedItems != nil {
+      detail.noteMissedEvents()
+      touchCachedTranscript(for: session)
+    }
     return detail
   }
 
@@ -206,6 +209,7 @@ extension HomeFeature.State {
     // snapshot's does, so its parked draft comes back as the message.
     if detail.wantsRequestDock, !detail.isAnsweringRequest { detail.beginAnswering() }
     restorePersistedDraft(into: &detail)
+    detail.noteMissedEvents()
     subagentStack.append(detail)
     markTopScreen()
     absorbSharedDrafts()

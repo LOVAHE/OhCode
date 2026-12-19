@@ -366,6 +366,7 @@ struct SelectedTranscriptCancellationTests {
       $0.setSeenWatermark(SessionSeenWatermark(itemID: "h0", viewedMilliseconds: 1_000), for: "home")
       $0.sessionDetail?.refresh = nil
       $0.sessionDetail?.initialTranscriptIsFresh = true
+      $0.sessionDetail?.missedEvents = nil
       $0.sessionDetail?.items = refreshedItems
       $0.dirtyCachedTranscriptIDs = []
       $0.backgroundTranscriptReads = ["other": .delayed]
@@ -827,6 +828,7 @@ struct SelectedTranscriptCancellationTests {
       $0.setSeenWatermark(SessionSeenWatermark(itemID: "h0", viewedMilliseconds: 1_000), for: "home")
       $0.sessionDetail?.refresh = nil
       $0.sessionDetail?.initialTranscriptIsFresh = true
+      $0.sessionDetail?.missedEvents = nil
       $0.dirtyCachedTranscriptIDs = []
       $0.backgroundTranscriptReads = Dictionary(uniqueKeysWithValues: expectedDirty.map { ($0, .delayed) })
     }
@@ -1026,6 +1028,7 @@ struct SelectedTranscriptCancellationTests {
       $0.setSeenWatermark(SessionSeenWatermark(itemID: "h0", viewedMilliseconds: 1_000), for: "home")
       $0.sessionDetail?.refresh = nil
       $0.sessionDetail?.initialTranscriptIsFresh = true
+      $0.sessionDetail?.missedEvents = nil
     }
     await store.receive(.sessionDetail(.presented(.acceptedTranscriptUpdated(sessionID: "home", items: homeFresh))))
     #expect(!store.state.isInitialTranscriptInFlight)

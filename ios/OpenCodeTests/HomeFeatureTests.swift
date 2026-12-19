@@ -1074,6 +1074,7 @@ struct HomeFeatureTests {
       $0.detailGeneration = 2
       $0.sessionDetail = SessionFeature.State(server: server, session: session, cachedItems: items, navigationID: 2)
       $0.sessionDetail?.newMessagesBaseline = ["m1"]
+      $0.sessionDetail?.missedEvents = .init(itemID: "m1", messageID: "m1", refreshID: 0)
     }
     #expect(store.state.sessionDetail?.isLoading == false)
     #expect(store.state.sessionDetail?.items == items)
@@ -1237,6 +1238,7 @@ struct HomeFeatureTests {
       $0.detailGeneration = 2
       $0.sessionDetail = SessionFeature.State(server: server, session: session, cachedItems: items, isRunning: true, navigationID: 2)
       $0.sessionDetail?.newMessagesBaseline = ["m_cached"]; $0.sessionDetail?.requestsConnectionIsAvailable = false
+      $0.sessionDetail?.missedEvents = .init(itemID: "m_cached", messageID: "m_cached", refreshID: 0)
       $0.$sessionReadDates.withLock { $0[key] = session.updatedAt }
       $0.$lastViewedSessionIDs.withLock { $0[server.persistenceID] = session.id }
     }

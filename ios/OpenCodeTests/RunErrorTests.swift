@@ -936,6 +936,7 @@ struct RunErrorTests {
       $0.undoSnapshot = expectedSnapshot
       $0.historyGeneration = 2
       $0.earlierHistoryGeneration = 2
+      $0.missedEvents = .init(itemID: "msg_reply-text-0", messageID: "msg_reply", refreshID: 1)
       $0.refresh = nil
       $0.requestLoadAttempt = .initial
     }

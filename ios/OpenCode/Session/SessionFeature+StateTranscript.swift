@@ -58,8 +58,53 @@ extension SessionFeature.State {
     /// The transcript as the server confirmed it, for caches: no message
     /// still in flight or failed, so a relaunch never shows one as sent.
     /// Failed ones come back from `UndeliveredPrompts` with their failure.
+    /// Nothing past `missedEvents` either, until a page read joins it.
     var cacheableItems: [OpenCodeTranscriptItem] {
-      items(excluding: optimisticPromptIDs.union(failedSends.ids))
+      let confirmed = items(excluding: optimisticPromptIDs.union(failedSends.ids))
+      guard let end = missedEventsIndex(in: confirmed), end < confirmed.count - 1 else { return confirmed }
+      return Array(confirmed[...end])
+    }
+
+    nonisolated struct MissedEvents: Equatable, Sendable {
+      var itemID: String
+      var messageID: String
+      var refreshID: Int
+    }
+
+    mutating func noteMissedEvents() {
+      let readsBefore = max(nextRefreshID, refresh?.id ?? 0)
+      if missedEvents != nil {
+        if missedEvents?.refreshID != readsBefore { missedEvents?.refreshID = readsBefore }
+      } else if let row = lastSettledServerRow(in: items) {
+        missedEvents = MissedEvents(itemID: row.id, messageID: SessionFeature.messageID(for: row), refreshID: readsBefore)
+      }
+    }
+
+    func missedEventsIndex(in rows: [OpenCodeTranscriptItem]) -> Int? {
+      guard let missedEvents else { return nil }
+      return rows.lastIndex { $0.id == missedEvents.itemID }
+        ?? rows.lastIndex(where: SessionFeature.MessageRows(missedEvents.messageID).contains)
+    }
+
+    func lastSettledServerRow(in rows: [OpenCodeTranscriptItem]) -> OpenCodeTranscriptItem? {
+      let clientMessageIDs = optimisticPromptIDs.union(echoedPromptIDs).union(failedSends.ids)
+      return rows.last { item in
+        if case let .tool(_, call) = item, call.status == .streaming { return false }
+        return !item.isInProgressText && !item.id.hasPrefix("info-") && liveText[item.id] == nil
+          && !pendingNoticeIDs.contains(item.id) && !clientMessageIDs.contains(SessionFeature.messageID(for: item))
+      }
+    }
+
+    mutating func joinMissedEvents(through window: [OpenCodeTranscriptItem], closes: Bool) {
+      guard let missed = missedEvents else { return }
+      if closes {
+        missedEvents = nil
+        return
+      }
+      guard let row = lastSettledServerRow(in: window),
+            let reached = items.lastIndex(where: { $0.id == row.id }),
+            reached > missedEventsIndex(in: items) ?? -1 else { return }
+      missedEvents = MissedEvents(itemID: row.id, messageID: SessionFeature.messageID(for: row), refreshID: missed.refreshID)
     }
 
     /// Without failed sends' bubbles, which `restoreFailedSends` brings back.

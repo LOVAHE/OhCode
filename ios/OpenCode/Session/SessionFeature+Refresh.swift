@@ -103,7 +103,7 @@ extension SessionFeature {
   }
 
   private func streamCarriesContent(_ state: State) -> Bool {
-    guard state.streamIsHealthy, state.isSettled || state.streamSupportsProjection,
+    guard state.missedEvents == nil, state.streamIsHealthy, state.isSettled || state.streamSupportsProjection,
           let silence = serverLink.streamSilence(state.server.persistenceID) else { return false }
     return silence < HomeConnectionFeature.foregroundSilence
   }
@@ -425,10 +425,14 @@ extension SessionFeature {
     _ items: [OpenCodeTranscriptItem],
     pageCursor: AuthoritativeRefresh.PageCursor? = nil,
     to state: inout State,
-    preserveProjection: Bool
+    preserveProjection: Bool,
+    closesMissedEvents: Bool = false
   ) {
     state.initialTranscriptIsFresh = true
-    acceptWindow(items, pageCursor: pageCursor, into: &state, preserveProjection: preserveProjection)
+    acceptWindow(
+      items, pageCursor: pageCursor, into: &state,
+      preserveProjection: preserveProjection, closesMissedEvents: closesMissedEvents
+    )
     // Events received before this request began may describe an unfinished
     // value absent from the REST projection. Reapply by semantic part ID.
     for (id, text) in state.liveText { upsertLiveText(id: id, text: text, streaming: true, in: &state) }
@@ -439,7 +443,8 @@ extension SessionFeature {
     _ items: [OpenCodeTranscriptItem],
     pageCursor: AuthoritativeRefresh.PageCursor? = nil,
     into state: inout State,
-    preserveProjection: Bool? = nil
+    preserveProjection: Bool? = nil,
+    closesMissedEvents: Bool = false
   ) {
     // A newest window can pass a pending prompt using assistant messages
     // alone. Keep that prompt in paged history rather than appending its
@@ -457,12 +462,15 @@ extension SessionFeature {
       !item.isInProgressText && !item.id.hasPrefix("info-") && !pendingNoticeIDs.contains(item.id)
         && (nonDurableIDs.isEmpty || !nonDurableIDs.contains(Self.messageID(for: item)))
     }
+    let cut = heldRowsCutAtGap(by: windowItemIDs, in: state)
+    let dropsUnjoinedRows = cut != nil
+    let held = cut ?? state.items
     // From the top until a durable row outside the window: in a long
     // session that's the first row, not every row.
     var hasDurableRows = false
     var allDurableRowsInWindow = true
     var scanned = 0
-    for item in state.items {
+    for item in held {
       scanned += 1
       guard isDurable(item) else { continue }
       hasDurableRows = true
@@ -473,7 +481,7 @@ extension SessionFeature {
     }
     // The window's first row is near the end: looked for from there.
     let firstFetchedIsDurable = items.first.map { first in
-      state.items.reversed().contains { scanned += 1; return $0.id == first.id && isDurable($0) }
+      held.reversed().contains { scanned += 1; return $0.id == first.id && isDurable($0) }
     } ?? false
     TranscriptScan.record(scanned)
     let preserveProjection = preserveProjection ?? (state.isRunning || state.refresh?.followup == .runState)
@@ -482,10 +490,10 @@ extension SessionFeature {
     state.initialTranscriptRequestIsExternal = false
     state.isLoading = false
     state.loadError = nil
-    if hasDurableRows, !items.isEmpty, !firstFetchedIsDurable {
+    if dropsUnjoinedRows || (hasDurableRows && !items.isEmpty && !firstFetchedIsDurable) {
       // Reaching the oldest message once doesn't mean future refreshes can't
       // skip an interval. Reopen the cursor chain so browsing fills that gap.
-      if !allDurableRowsInWindow || state.earlierHistory != .unknownEdge {
+      if dropsUnjoinedRows || !allDurableRowsInWindow || state.earlierHistory != .unknownEdge {
         state.earlierHistoryGeneration += 1
       }
       state.earlierHistory = .unknownEdge
@@ -494,7 +502,7 @@ extension SessionFeature {
     }
     let previousFirstID = state.firstVisibleItemID
     let merged = Self.mergeTranscript(
-      fetched: items, into: state.items,
+      fetched: items, into: held,
       preserveInProgressText: preserveProjection,
       optimisticPromptIDs: state.optimisticPromptIDs,
       projectedMessageIDs: preserveProjection ? state.projectedMessageIDs : [],
@@ -517,10 +525,24 @@ extension SessionFeature {
       state.items = merged
       state.syncShellToolStatuses()
     }
+    state.joinMissedEvents(through: items, closes: closesMissedEvents)
     state.retainRenderedWindowStart(previousFirstID: previousFirstID)
     state.pinBrowsingWindowIfNeeded()
     settleFailedSends(Self.promptIDs(in: items), in: &state)
     if let revision = PerfTimeline.snapshotApplied(state.session?.id) { state.perfSnapshotRevision = revision }
+  }
+
+  private func heldRowsCutAtGap(by windowItemIDs: Set<String>, in state: State) -> [OpenCodeTranscriptItem]? {
+    guard !windowItemIDs.isEmpty, let end = state.missedEventsIndex(in: state.items) else { return nil }
+    var scanned = 0
+    let joins = state.items[...end].reversed().contains { scanned += 1; return windowItemIDs.contains($0.id) }
+    TranscriptScan.record(scanned)
+    guard !joins else { return nil }
+    let clientMessageIDs = state.optimisticPromptIDs.union(state.echoedPromptIDs).union(state.failedSends.ids)
+    let pendingNoticeIDs = state.pendingNoticeIDs
+    return state.items[...end].filter { item in
+      item.id.hasPrefix("info-") || pendingNoticeIDs.contains(item.id) || clientMessageIDs.contains(Self.messageID(for: item))
+    } + Array(state.items[(end + 1)...])
   }
 
   /// A send reported as failed reached the server after all: its failed
