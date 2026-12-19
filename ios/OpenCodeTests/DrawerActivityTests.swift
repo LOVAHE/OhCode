@@ -291,6 +291,42 @@ struct DrawerActivityTests {
     await store.skipInFlightEffects()
   }
 
+  @Test func subagentsEndingSecondsApartShareOneSnapshot() async {
+    let root = session("ses_root")
+    var state = HomeFeature.State(server: server, snapshot: .init(
+      projects: [], sessions: [root], activeSessionIDs: ["ses_a", "ses_b"],
+      activeSessionParents: ["ses_a": root.id, "ses_b": root.id]
+    ))
+    state.sessionDetail = nil
+    let attempts = LockIsolated(0)
+    let clock = TestClock()
+    let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
+      $0.continuousClock = clock
+      $0.openCodeClient.homeSnapshot = { _ throws(OpenCodeClientError) in
+        attempts.withValue { $0 += 1 }
+        return .init(projects: [], sessions: [root], activeSessionIDs: [])
+      }
+      $0.openCodeClient.homeAttention = { _, _, _ in [] }
+      $0.openCodeClient.transcript = { _, _, _ in [] }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.serverEvent(.executionEnded(sessionID: "ses_a")))
+    await clock.advance(by: .seconds(1))
+    await store.send(.serverEvent(.executionEnded(sessionID: "ses_b")))
+    await clock.advance(by: .milliseconds(2_500))
+    #expect(attempts.value == 0)
+    await clock.advance(by: .milliseconds(500))
+    await store.receive(\.snapshotRefreshed)
+    #expect(attempts.value == 1)
+
+    await store.send(.serverEvent(.executionEnded(sessionID: root.id)))
+    await clock.advance(by: .milliseconds(250))
+    await store.receive(\.snapshotRefreshed)
+    #expect(attempts.value == 2)
+    await store.skipInFlightEffects()
+  }
+
   @Test(arguments: [10.0, 300.0])
   func aRelaunchShowsCachedRunningStateOnlyWhileItIsFresh(age: TimeInterval) throws {
     let now = Date(timeIntervalSince1970: 1_800_000_000)

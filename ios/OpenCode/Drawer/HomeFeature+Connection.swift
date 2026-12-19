@@ -429,14 +429,16 @@ extension HomeFeature {
     return .none
   }
 
-  /// Debounced and serialized: event bursts (subagent swarms finishing)
-  /// coalesce into one fetch, and cancel-in-flight guarantees an older
+  static let subagentEndRefreshDelay: Duration = .seconds(3)
+
+  /// Debounced and serialized: event bursts coalesce into one fetch `delay`
+  /// after the last of them, and cancel-in-flight guarantees an older
   /// response can never land after a newer one and resurrect stale state.
   /// Execution events from here until the response are re-applied over it.
-  func refreshSnapshot(_ state: inout State) -> Effect<Action> {
+  func refreshSnapshot(_ state: inout State, after delay: Duration = .milliseconds(250)) -> Effect<Action> {
     let server = state.server
     return .run { send in
-      try await clock.sleep(for: .milliseconds(250))
+      try await clock.sleep(for: delay)
       do {
         LabMarks.mark("home_snapshot_request")
         let snapshot = try await openCodeClient.homeSnapshot(server)

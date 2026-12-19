@@ -225,15 +225,19 @@ extension HomeFeature {
         notifyVoiceExecutionEnded(&state, sessionID: sessionID),
         forwardToSubagents(state, .familyRunStateChanged(sessionID: sessionID, isRunning: false), where: receivesRunState)
       )
-      // Refetch for updatedAt/ordering; if the finished run belongs to
-      // the open session, stop its working indicator and pull the reply.
+      // Refetch for updatedAt/ordering, later for a subagent so a swarm's
+      // ends share one fetch; if the finished run belongs to the open
+      // session, stop its working indicator and pull the reply at once.
       // Unlisted members too, as for a start.
+      let refresh = parents[sessionID] == nil
+        ? refreshSnapshot(&state)
+        : refreshSnapshot(&state, after: Self.subagentEndRefreshDelay)
       guard let detail = state.sessionDetail, detail.session != nil else {
-        return .merge(cancelStale, refreshSnapshot(&state), notifyVoice)
+        return .merge(cancelStale, refresh, notifyVoice)
       }
       return .merge(
         cancelStale,
-        refreshSnapshot(&state),
+        refresh,
         receivesRunState(detail)
           ? .send(.sessionDetail(.presented(.familyRunStateChanged(sessionID: sessionID, isRunning: false))))
           : .none,
