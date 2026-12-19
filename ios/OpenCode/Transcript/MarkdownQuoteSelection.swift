@@ -1,3 +1,4 @@
+import Dependencies
 import SwiftUI
 
 /// Always equal: a surface's handler always does the same thing (quote into
@@ -13,6 +14,16 @@ struct CopyTextHandler: Equatable {
   var copy: (String) -> Void = { _ in }
 
   static func == (lhs: Self, rhs: Self) -> Bool { true }
+}
+
+@MainActor
+enum CopyTextActions {
+  static func copy(_ text: String) {
+    @Dependency(\.haptics) var haptics
+    @Dependency(\.pasteboard) var pasteboard
+    haptics.play(.tap)
+    Task { await pasteboard.setString(text) }
+  }
 }
 
 extension EnvironmentValues {

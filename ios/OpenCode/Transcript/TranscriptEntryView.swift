@@ -254,6 +254,9 @@ struct TranscriptEntryView: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    .environment(\.copyText, CopyTextHandler { [send] text in
+      send(.copyTextTapped(text))
+    })
     // Only a disclosure's own fade and arriving text animate inside a row.
     .transaction { if !$0.isDisclosure, !$0.isArrival { $0.animation = nil } }
   }
@@ -397,9 +400,6 @@ struct TranscriptEntryView: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .environment(\.quoteText, QuoteTextHandler { [send] text in
         send(.quoteTextTapped(text))
-      })
-      .environment(\.copyText, CopyTextHandler { [send] text in
-        send(.copyTextTapped(text))
       })
 
     case let .tool(id, call):

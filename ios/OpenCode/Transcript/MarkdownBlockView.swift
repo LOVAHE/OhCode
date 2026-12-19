@@ -126,7 +126,7 @@ struct MarkdownBlockView: View {
           ArrivingText(text: code.text, arrivals: grown, knownLength: knownLength, lineSpacing: codeLeading, hasSessionChips: false) {
             $0.font(TranscriptMetrics.codeFont).lineSpacing(codeLeading).foregroundStyle(ThemePalette.text)
           }
-          .padding(.trailing, copyText == nil ? 0 : CodeBlockCopyControls<EmptyView>.reservedWidth)
+          .padding(.trailing, CodeBlockCopyControls<EmptyView>.reservedWidth)
         }
       }
       .transcriptDragSource(
@@ -273,16 +273,7 @@ private struct CodeBlockCopyControls<Content: View>: View {
   @ViewBuilder var content: () -> Content
   @State private var copied = false
 
-  @ViewBuilder
   var body: some View {
-    if handler == nil {
-      content()
-    } else {
-      controls
-    }
-  }
-
-  private var controls: some View {
     content()
       .overlay(alignment: .topTrailing) {
         Button(action: copy) {
@@ -312,8 +303,8 @@ private struct CodeBlockCopyControls<Content: View>: View {
   }
 
   private func copy() {
-    guard !source.isEmpty, let handler else { return }
-    handler.copy(source)
+    guard !source.isEmpty else { return }
+    if let handler { handler.copy(source) } else { CopyTextActions.copy(source) }
     copied = true
   }
 }
