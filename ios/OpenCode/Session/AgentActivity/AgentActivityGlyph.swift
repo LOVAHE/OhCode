@@ -34,24 +34,25 @@ struct AgentActivityGlyph: View {
       source.animationKey.map { AgentActivityGlyphModels.shared.model(for: scope + "|" + $0) }
     } ?? localModel
     let lab = AgentActivityLab.shared.override
-    let identity = source.identityKey.map(AgentActivityIdentity.init(key:))
+    let identity = source.fixedIdentity ?? source.identityKey.map(AgentActivityIdentity.init(key:))
     let now = Date.timeIntervalSinceReferenceDate
     let current = source.activity(at: now, lab: lab)
     let _ = rests
     let resting = model.rests(in: current)
     // Done and Failed hold. Under Reduce Motion every state holds a still
     // pose; a slow tick still notices the next state. Hidden or in the
-    // background it stops; resuming steps on from the held pose (each step
-    // is at most 1/30 s), so nothing jumps. Hosted transcript cells read
+    // background it stops; resuming steps on from the held pose (by 1/60 s,
+    // and no step is over 1/30 s), so nothing jumps. Hosted transcript cells read
     // visibility from `timelineGate` rather than `scenePhase`.
     let hostPaused = timelineGate?.isPaused ?? (scenePhase != .active)
-    let paused = isPaused || hostPaused || (current.isFinal && resting)
+    let paused = isPaused || hostPaused || ((current.isFinal || source.holdsStill) && resting)
+    let still = reducedMotion || source.holdsStill
     // 60 Hz by Kit's choice, Oct 17: looks better than 30; Apple would allow lower
-    let interval: Double? = reducedMotion && resting ? 0.5 : AmbientRate.foreground.minimumInterval
+    let interval: Double? = still && resting ? 0.5 : AmbientRate.foreground.minimumInterval
     TimelineView(.animation(minimumInterval: interval, paused: paused)) { context in
       let _ = PerfRecording.redraw("AgentActivityGlyph.orb")
       let frame = model.advance(
-        to: context.date.timeIntervalSinceReferenceDate, source: source, lab: lab, reduceMotion: reducedMotion
+        to: context.date.timeIntervalSinceReferenceDate, source: source, lab: lab, reduceMotion: still
       )
       #if DEBUG
       let _ = frame.stepped && !paused ? glyphStepTrace.map(GlyphAdvanceProbe.stepped) : nil
@@ -89,8 +90,19 @@ extension AgentActivitySource {
     case let .subagent(agent): agent.sessionID.map { "subagent|" + $0 }
     case .summary: "summary"
     case let .session(working): "working|" + (working.key ?? "")
+    case let .todo(todo): todo.key.map { "todo|" + $0 }
     case .running, .lab: nil
     }
+  }
+
+  fileprivate var fixedIdentity: AgentActivityIdentity? {
+    guard case let .todo(todo) = self, todo.status == .active else { return nil }
+    return AgentActivityIdentity(hue: TodoActivity.hue)
+  }
+
+  fileprivate var holdsStill: Bool {
+    guard case let .todo(todo) = self else { return false }
+    return todo.holdsStill
   }
 
   fileprivate var identityKey: String? {
@@ -100,7 +112,7 @@ extension AgentActivitySource {
     case .summary:
       let keys = hueKeys
       return keys.count == 1 ? keys[0] : nil
-    case .running, .lab: return nil
+    case .running, .lab, .todo: return nil
     }
   }
 
@@ -113,7 +125,7 @@ extension AgentActivitySource {
     switch self {
     case let .subagent(agent): agent.sessionID.map(AgentActivityIdentity.phase(for:))
     case let .summary(subagents, _): AgentActivityIdentity.phase(fusing: Set(subagents.compactMap(\.sessionID)).sorted())
-    case .running, .session, .lab: nil
+    case .running, .session, .lab, .todo: nil
     }
   }
 
@@ -121,8 +133,22 @@ extension AgentActivitySource {
     switch self {
     case let .subagent(agent): agent.showsIdentity ? agent.sessionID.map(AgentActivityIdentity.motion(for:)) : nil
     case .summary: AgentActivityIdentity.motion(fusing: hueKeys)
-    case .running, .session, .lab: nil
+    case .running, .session, .lab, .todo: nil
     }
+  }
+}
+
+nonisolated struct AgentActivityKickGate: Equatable, Sendable {
+  var spacing: Double
+  var last = -Double.infinity
+  var owed = false
+
+  mutating func fire(_ arrived: Int, at clock: Double) -> Bool {
+    if arrived > 0 { owed = true }
+    guard owed, clock - last >= spacing else { return false }
+    owed = false
+    last = clock
+    return true
   }
 }
 
@@ -174,6 +200,11 @@ final class AgentActivityGlyphModel {
   }
 
   static let hueSpeed = Gyro.TAU / 24
+  static let resumeGap = 0.25
+
+  static func step(gap: TimeInterval) -> TimeInterval {
+    gap > resumeGap ? 1.0 / 60 : min(max(0, gap), 0.1)
+  }
 
   private var gyro: ActivityGyro?
   private var reduceMotion = false
@@ -191,6 +222,9 @@ final class AgentActivityGlyphModel {
   private var failing = false
   private var cells = (rotation: 0.0, plain: GyroCell.seven, mirrored: GyroCell.seven.map { $0.turned(0, mirrored: true) })
   private var easing = false
+  private var clock = 0.0
+  private var toolKicks = AgentActivityKickGate(spacing: 0.6)
+  private var outputKicks = AgentActivityKickGate(spacing: 0.2)
 
   /// Showing `activity` and still.
   func rests(in activity: AgentActivity) -> Bool { gyro?.op == activity && gyro?.isResting == true && !easing }
@@ -210,11 +244,9 @@ final class AgentActivityGlyphModel {
       last = now
     }
     guard let gyro else { return Frame() }
+    let gap = max(0, now - (last ?? now))
+    let resumed = gap > Self.resumeGap
     if changed {
-      if let phase, let old = self.phase {
-        let ahead = (phase - old).truncatingRemainder(dividingBy: .pi)
-        gyro.turn(by: ahead < 0 ? ahead + .pi : ahead)
-      }
       if case .summary = source { self.counts = counts }
       self.phase = phase
       self.source = source
@@ -239,13 +271,14 @@ final class AgentActivityGlyphModel {
       }
     }
     if gyro.op != activity { gyro.set(activity) }
-    let new = counts.since(self.counts)
+    // What arrived during a pause has passed; live events kick at most once per gate's spacing.
+    let new = resumed ? AgentActivityCounts() : counts.since(self.counts)
     self.counts = counts
-    // A burst after a pause arrives a few at a time, as it would have live.
-    for _ in 0..<min(new.tool, 3) { gyro.event(.tool) }
-    for _ in 0..<min(new.output, 3) { gyro.event(.output) }
+    if resumed { toolKicks.owed = false; outputKicks.owed = false }
+    if toolKicks.fire(new.tool, at: clock) { gyro.event(.tool) }
+    if outputKicks.fire(new.output, at: clock) { gyro.event(.output) }
     // The Working line's finale plays faster, in steps no longer than usual.
-    let rawDt = min(1 / 30, max(0, now - (last ?? now))) * source.rate
+    let rawDt = Self.step(gap: gap) * source.rate
     let dt = AnimationTimeScale.shared.scaledDelta(rawDt)
     last = now
     speed.step(dt)
@@ -259,6 +292,7 @@ final class AgentActivityGlyphModel {
       )
     }
     let run = dt * max(0, speed.value)
+    clock += run
     var remaining = run
     while remaining > 1e-6 {
       let step = min(1 / 30, remaining)

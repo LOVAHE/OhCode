@@ -26,6 +26,7 @@ extension SessionView {
     let horizontalMargin = onCatchUpOpen == nil ? ComposerTunables.horizontalMargin.value : CatchUpMetrics.composerClearance.left
     return VStack(spacing: pillGap) {
       composerPills
+        .backgroundWorkColumnAnchor()
         .hiddenUnderComposerPanel(composerPanelCovers)
       if let error = store.settledRequestLoadError {
         ComposerBanner(
@@ -220,35 +221,33 @@ extension SessionView {
     let callStatus = callCapsuleStatus
     if hasWork || hasQueued || hasTodo || callStatus != nil {
       ComposerPillRows(
-        hasActivity: hasWork || hasTodo,
+        hasActivity: hasWork,
         hasCall: callStatus != nil,
-        hasQueued: hasQueued,
-        activity: {
-          HStack(spacing: 8) {
-            if hasWork { backgroundActivity }
-            if hasTodo { todoActivity }
-          }
-        },
-        activityProbe: {
-          HStack(spacing: 8) {
-            if hasWork {
-              BackgroundWorkCapsuleSpace(
-                agents: store.activeSubagents.count, shells: store.backgroundShells.count, scripts: store.backgroundScripts.count
-              )
-            }
-            if hasTodo { BackgroundWorkCapsuleSpace(content: .todoProgress(store.todoProgress)) }
-          }
-        },
+        hasQueued: hasQueued || hasTodo,
+        activity: { backgroundActivity },
+        activityProbe: { BackgroundWorkCapsuleSpace(
+          agents: store.activeSubagents.count, shells: store.backgroundShells.count, scripts: store.backgroundScripts.count
+        ) },
         call: {
           if let callStatus {
             VoiceCallStatusCapsule(status: callStatus) { callStore?.send($0.action) }
             .motionMicroTransition()
           }
         },
-        queued: { queuedActivity },
+        queued: {
+          HStack(spacing: 8) {
+            if hasTodo { todoActivity }
+            if hasQueued { queuedActivity }
+          }
+        },
         queuedProbe: {
-          ComposerPillLabel(title: "\(queuedMessages.count) queued", rolls: true) { Image(systemName: "text.bubble") }
-            .environment(\.isRollingNumberSizingOnly, true)
+          HStack(spacing: 8) {
+            if hasTodo { BackgroundWorkCapsuleSpace(content: .todoProgress(store.todoProgress)) }
+            if hasQueued {
+              ComposerPillLabel(title: "\(queuedMessages.count) queued", rolls: true) { Image(systemName: "text.bubble") }
+                .environment(\.isRollingNumberSizingOnly, true)
+            }
+          }
         },
         rowJump: { jumpToLatestButton(isShown: showsPillJump, collapsesSlot: $0) },
         floatingJump: {

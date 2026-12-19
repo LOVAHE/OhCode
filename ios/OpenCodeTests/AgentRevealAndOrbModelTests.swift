@@ -564,6 +564,52 @@ struct AgentRevealAndOrbModelTests {
     #expect(still[89] != lights(.subagent(plain), reduceMotion: true)[89], "Turned to its heading even so")
   }
 
+  @MainActor @Test func orbTimeKeepsUpWithLateFramesAndResumesByOneFrame() {
+    #expect(AgentActivityGlyphModel.step(gap: 1.0 / 60) == 1.0 / 60)
+    #expect(AgentActivityGlyphModel.step(gap: 0.05) == 0.05, "A late frame keeps its time")
+    #expect(AgentActivityGlyphModel.step(gap: 0.2) == 0.1)
+    #expect(AgentActivityGlyphModel.step(gap: 0.3) == 1.0 / 60, "A resume steps on by one frame")
+    #expect(AgentActivityGlyphModel.step(gap: -1) == 0)
+  }
+
+  @MainActor @Test func aResumedOrbDoesNotReplayWhatArrivedWhileItWasPaused() {
+    let ledger = AgentActivityLedger.shared
+    let id = "ses_resume_\(UUID().uuidString)"
+    let tool = OpenCodeServerEvent.contentBatch(sessionID: id, events: [.toolCalled(messageID: "m", toolID: "t", input: .null)])
+    let t = Date.timeIntervalSinceReferenceDate
+    let source = AgentActivitySource.subagent(SubagentActivity(sessionID: id, phase: .running))
+    ledger.record(tool, at: t - 0.1)
+    let paused = AgentActivityGlyphModel()
+    _ = paused.advance(to: t, source: source, lab: nil, reduceMotion: false)
+    for _ in 0..<3 { ledger.record(tool, at: t + 4.5) }
+    let fresh = AgentActivityGlyphModel()
+    _ = fresh.advance(to: t + 5 - 1.0 / 60, source: source, lab: nil, reduceMotion: false)
+    var resumed: [Double] = [], reference: [Double] = []
+    for frame in 0..<30 {
+      let now = t + 5 + Double(frame) / 60
+      let a = paused.advance(to: now, source: source, lab: nil, reduceMotion: false)
+      let b = fresh.advance(to: now, source: source, lab: nil, reduceMotion: false)
+      #expect(a.activity == .tool && b.activity == .tool)
+      resumed = a.field?.dots.map(\.light) ?? []
+      reference = b.field?.dots.map(\.light) ?? []
+    }
+    #expect(resumed.count == reference.count && zip(resumed, reference).allSatisfy { abs($0 - $1) < 1e-3 }, "No burst of kicks on resume")
+  }
+
+  @Test func eventKicksAreSpacedOnTheOrbsClock() {
+    var output = AgentActivityKickGate(spacing: 0.2)
+    #expect(output.fire(3, at: 0), "A burst kicks once")
+    #expect(!output.fire(5, at: 0.1))
+    #expect(!output.fire(0, at: 0.15))
+    #expect(output.fire(0, at: 0.2), "What arrived in between kicks once the spacing has passed")
+    #expect(!output.fire(0, at: 0.6), "Nothing owed")
+    #expect(output.fire(1, at: 0.6))
+
+    var tool = AgentActivityKickGate(spacing: 0.6)
+    let kicks = stride(from: 0.0, to: 3.0, by: 1.0 / 60).filter { tool.fire(2, at: $0) }.count
+    #expect(kicks == 5, "Steady tool calls kick at most once per 0.6 s")
+  }
+
   // MARK: GPU shader parity
 
   @Test func metalOrbAndShellShaderMatchesReferenceAcrossAllStatesAppearancesAndSizes() {

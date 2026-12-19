@@ -2,10 +2,16 @@ import ComposableArchitecture
 import SwiftUI
 import UIKit
 
-/// Each background-work capsule's bounds, so the panel can grow out of it.
+private enum BackgroundActivityAnchorID: Hashable {
+  case capsule(BackgroundWorkSection)
+  case column
+}
+
+/// Each background-work capsule's bounds, so the panel can grow out of it,
+/// and the composer pill rows' column it spans.
 private struct BackgroundActivityAnchorKey: PreferenceKey {
-  static let defaultValue: [BackgroundWorkSection: Anchor<CGRect>] = [:]
-  static func reduce(value: inout [BackgroundWorkSection: Anchor<CGRect>], nextValue: () -> [BackgroundWorkSection: Anchor<CGRect>]) {
+  static let defaultValue: [BackgroundActivityAnchorID: Anchor<CGRect>] = [:]
+  static func reduce(value: inout [BackgroundActivityAnchorID: Anchor<CGRect>], nextValue: () -> [BackgroundActivityAnchorID: Anchor<CGRect>]) {
     value.merge(nextValue()) { current, _ in current }
   }
 }
@@ -14,7 +20,12 @@ extension View {
   /// Marks the capsule the background-work panel anchors to: the running
   /// work's, or the todo list's.
   func backgroundActivityAnchor(_ section: BackgroundWorkSection = .work) -> some View {
-    transformAnchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0[section] = $1 }
+    transformAnchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0[.capsule(section)] = $1 }
+  }
+
+  /// Marks the composer pill rows, whose column the panel spans.
+  func backgroundWorkColumnAnchor() -> some View {
+    transformAnchorPreference(key: BackgroundActivityAnchorKey.self, value: .bounds) { $0[.column] = $1 }
   }
 
   /// The background-work panel above the composer and the shell output sheet.
@@ -96,6 +107,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
   /// glass is laid out at its real height before it morphs.
   @State private var contentHeight: CGFloat?
   @State private var todoContentHeight: CGFloat?
+  @State private var todoExpanded: Set<String> = []
   @State private var retained = Retained()
   /// The session whose work the glass shows.
   @State private var glassSession: String?
@@ -126,6 +138,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
   final class Retained {
     nonisolated deinit {}  // swiftlang/swift#88036; see ConnectionMonitor
     var capsules: [BackgroundWorkSection: CGRect] = [:]
+    var column: CGRect?
     var agents: [OpenCodeSession] = []
     var shells: [OpenCodeShell] = []
     var scripts: [BackgroundScript] = []
@@ -158,7 +171,10 @@ private struct BackgroundWorkPresentation: ViewModifier {
       .overlayPreferenceValue(BackgroundActivityAnchorKey.self) { anchors in
         GeometryReader { proxy in
           surface(
-            live: anchors.mapValues { proxy[$0] },
+            live: [BackgroundWorkSection.work, .todo].reduce(into: [BackgroundWorkSection: CGRect]()) { result, kind in
+              result[kind] = anchors[.capsule(kind)].map { proxy[$0] }
+            },
+            column: anchors[.column].map { proxy[$0] },
             active: active, hasWork: hasWork, drag: currentDrag, in: proxy
           )
         }
@@ -316,7 +332,9 @@ private struct BackgroundWorkPresentation: ViewModifier {
   private typealias Capsules = [BackgroundWorkSection: CGRect]
 
   @ViewBuilder
-  private func surface(live: Capsules, active: ActiveRows, hasWork: Bool, drag: BackgroundWorkDrag, in proxy: GeometryProxy) -> some View {
+  private func surface(
+    live: Capsules, column liveColumn: CGRect?, active: ActiveRows, hasWork: Bool, drag: BackgroundWorkDrag, in proxy: GeometryProxy
+  ) -> some View {
     let capsules = [BackgroundWorkSection.work, .todo].reduce(into: Capsules()) { result, kind in
       result[kind] = capsule(kind, live: live)
     }
@@ -325,7 +343,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
     if !capsules.isEmpty || capsuleMounted || todoMounted {
     let work = rows(active)
     let todos = todoRows()
-    let column = panelColumn(live.isEmpty ? capsules : live, in: proxy)
+    let column = panelColumn(liveColumn, capsules: live.isEmpty ? capsules : live, in: proxy)
     let frames = panelFrames(capsules: capsules, column: column, agents: work.0, shells: work.1, scripts: work.2, todos: todos, in: proxy)
     #if DEBUG
     let origin = proxy.frame(in: .global).origin
@@ -383,9 +401,11 @@ private struct BackgroundWorkPresentation: ViewModifier {
     section == .todo ? todoContentHeight : contentHeight
   }
 
-  /// The composer's column: the capsules stand at its leading edge, side
-  /// by side, and the panel spans it whichever one it grows out of.
-  private func panelColumn(_ capsules: Capsules, in proxy: GeometryProxy) -> (leading: CGFloat, width: CGFloat)? {
+  /// The composer's column, which the panel spans whichever capsule it
+  /// grows out of: the pill rows', or where they last were.
+  private func panelColumn(_ live: CGRect?, capsules: Capsules, in proxy: GeometryProxy) -> (leading: CGFloat, width: CGFloat)? {
+    if let live { retained.column = live }
+    if let column = live ?? retained.column { return (column.minX, column.width) }
     guard let leading = capsules.values.map(\.minX).min() else { return nil }
     return (leading, proxy.size.width - 2 * leading)
   }
@@ -461,12 +481,12 @@ private struct BackgroundWorkPresentation: ViewModifier {
   @ViewBuilder
   private func capsuleLabel(
     _ kind: BackgroundWorkSection, content: BackgroundWorkCapsuleContent,
-    agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript], settled: Int
+    agents: [OpenCodeSession], shells: [OpenCodeShell], scripts: [BackgroundScript], todoActive: Bool
   ) -> some View {
     if kind == .todo {
       BackgroundWorkCapsuleLabel(content: content) {
-        Image(systemName: "checklist")
-          .symbolEffect(.bounce, value: settled)
+        AgentActivityGlyph(source: .todo(TodoActivity(status: todoActive ? .active : .pending, key: "capsule")), isPaused: !isDrawn)
+          .offset(y: BackgroundWorkTunables.orbGlyphNudgeY.value)
       }
     } else {
       BackgroundWorkCapsuleLabel(content: content) {
@@ -502,7 +522,10 @@ private struct BackgroundWorkPresentation: ViewModifier {
       section = kind
       isPresented.toggle()
     } label: {
-      capsuleLabel(kind, content: content, agents: agents, shells: shells, scripts: scripts, settled: todos.filter(\.isSettled).count)
+      capsuleLabel(
+        kind, content: content, agents: agents, shells: shells, scripts: scripts,
+        todoActive: todos.contains { $0.status == .inProgress }
+      )
         .frame(height: height)
         // A word leaving fades where it stood; never past the glass.
         .clipShape(shape)
@@ -664,7 +687,11 @@ private struct BackgroundWorkPresentation: ViewModifier {
         guard !dragController.drag.isDragging else { return }
         store.send(.stopScriptTapped(id))
       },
-      stoppingIDs: store.stoppingIDs
+      stoppingIDs: store.stoppingIDs,
+      todoExpanded: todoExpanded,
+      onTodoToggle: { name in
+        if todoExpanded.contains(name) { todoExpanded.remove(name) } else { todoExpanded.insert(name) }
+      }
     )
   }
 
@@ -724,6 +751,7 @@ private struct BackgroundWorkPresentation: ViewModifier {
     #endif
     contentHeight = nil
     todoContentHeight = nil
+    todoExpanded = []
     settleClosedImmediately()
     retained = Retained()
     glassSession = nil
@@ -865,6 +893,8 @@ struct BackgroundWorkPanel: View {
   var onStopScript: ((String) -> Void)? = nil
   /// Scripts and subagents whose Stop is on its way.
   var stoppingIDs: Set<String> = []
+  var todoExpanded: Set<String> = []
+  var onTodoToggle: (String) -> Void = { _ in }
   @State private var scrollOffset: CGFloat = 0
 
   /// A script's glyph: the desktop's `code` icon (`</>`).
@@ -979,7 +1009,7 @@ struct BackgroundWorkPanel: View {
       }
       if !todos.isEmpty {
         sectionHeader("Todo", trailing: TodoProgressSection.progress(todos))
-        TodoProgressSection(items: todos)
+        TodoProgressSection(items: todos, isLive: isLive, expanded: todoExpanded, onToggle: onTodoToggle)
       }
     }
     .padding(.vertical, 10)

@@ -406,6 +406,22 @@ nonisolated struct WorkingRun: Equatable, Sendable {
   }
 }
 
+nonisolated struct TodoActivity: Equatable, Sendable {
+  enum Status: Equatable, Sendable {
+    case pending
+    case active
+    case dropped
+  }
+
+  var status: Status
+  var key: String?
+
+  static let hue = 140.0
+
+  var activity: AgentActivity { status == .active ? .thinking : .idle }
+  var holdsStill: Bool { status != .active }
+}
+
 /// Where a glyph's state comes from.
 nonisolated enum AgentActivitySource: Equatable, Sendable {
   /// Work with no finer signal: Thinking.
@@ -413,11 +429,11 @@ nonisolated enum AgentActivitySource: Equatable, Sendable {
   /// The main session's run, beside its Working line.
   case session(WorkingActivity)
   case subagent(SubagentActivity)
-  /// The background-work capsule: its most telling subagent's state, stirred
-  /// by every subagent's tool calls and output, else its shells.
+  /// The background-work capsule: its most telling subagent, else its shells.
   case summary(subagents: [SubagentActivity], shells: Int)
   /// The lab's large preview.
   case lab
+  case todo(TodoActivity)
 
   /// The background-work capsule's: its subagents, running, and its shells.
   static func summary(agents: [OpenCodeSession], shells: [OpenCodeShell], waiting: Set<String>) -> AgentActivitySource {
@@ -435,6 +451,7 @@ nonisolated enum AgentActivitySource: Equatable, Sendable {
     if let lab, followsLab { return lab.activity(at: now) }
     switch self {
     case .running, .lab: return .thinking
+    case let .todo(todo): return todo.activity
     case let .session(working): return working.activity(at: now)
     case let .subagent(subagent): return subagent.activity(at: now)
     case let .summary(subagents, shells):
@@ -446,21 +463,16 @@ nonisolated enum AgentActivitySource: Equatable, Sendable {
   func counts(at now: TimeInterval, lab: AgentActivityOverride?) -> AgentActivityCounts {
     if let lab, followsLab { return lab.counts(at: now) }
     switch self {
-    case .running, .session, .lab: return AgentActivityCounts()
+    case .running, .session, .lab, .todo: return AgentActivityCounts()
     case let .subagent(subagent): return subagent.counts
-    case let .summary(subagents, _):
-      return subagents.reduce(into: AgentActivityCounts()) { total, subagent in
-        let counts = subagent.counts
-        total.tool += counts.tool
-        total.output += counts.output
-      }
+    case let .summary(subagents, _): return leading(subagents, at: now)?.subagent.counts ?? AgentActivityCounts()
     }
   }
 
   private var followsLab: Bool {
     switch self {
     case .subagent, .summary, .lab: true
-    case .running, .session: false
+    case .running, .session, .todo: false
     }
   }
 

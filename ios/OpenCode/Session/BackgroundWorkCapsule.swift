@@ -58,7 +58,7 @@ struct BackgroundWorkCapsuleLabel<Leading: View>: View {
     }
     // The glyph's ink as far from the glass's leading edge as from its top
     // and bottom, concentric with the capsule's end (OC-477).
-    .padding(.leading, Self.glyphLeading(content))
+    .padding(.leading, BackgroundWorkTunables.glyphLeading.value)
     .padding(.trailing, ComposerTunables.pillTrailing.value)
     .frame(minHeight: 34)
   }
@@ -73,6 +73,7 @@ struct BackgroundWorkCapsuleLabel<Leading: View>: View {
         text: "\(settled)/\(total)",
         font: .textStyle(.subheadline, weight: .medium, monospacedDigits: true)
       )
+      .offset(y: BackgroundWorkTunables.countNudge.value)
     }
   }
 
@@ -85,13 +86,6 @@ struct BackgroundWorkCapsuleLabel<Leading: View>: View {
     switch content {
     case let .work(agents, shells, _): glyphWidth(agents: agents, shells: shells)
     case .todo: 18
-    }
-  }
-
-  static func glyphLeading(_ content: BackgroundWorkCapsuleContent) -> CGFloat {
-    switch content {
-    case .work: BackgroundWorkTunables.glyphLeading.value
-    case .todo: ComposerTunables.pillGlyphLeading.value
     }
   }
 }
