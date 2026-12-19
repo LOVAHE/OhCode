@@ -104,7 +104,7 @@ struct PerformanceSettingsView: View {
           .foregroundStyle(.secondary)
       }
       Spacer()
-      if report.status == .pending {
+      if report.canSend {
         if store.sendingID == report.id {
           ProgressView()
         } else {
@@ -129,7 +129,8 @@ struct PerformanceSettingsView: View {
     let state = switch report.status {
     case .sent: "Sent"
     case .pending: report.lastError.map { "Not sent yet (\($0))" } ?? "Not sent yet"
-    case .localOnly: "Saved on iPhone; this server doesn’t take reports"
+    case .localOnly where report.isTooLarge: "Saved on iPhone; too large for this server"
+    case .localOnly: "Saved on iPhone; this server didn’t take it"
     }
     return "\(length) · \(size) · \(state)"
   }

@@ -20,6 +20,13 @@ nonisolated struct PerfStoredReport: Codable, Equatable, Identifiable, Sendable 
   var attempts = 0
   var lastAttemptAt: Date?
   var lastError: String?
+  var lastStatus: Int?
+
+  var isTooLarge: Bool { lastStatus == 413 || lastError == "HTTP 413" }
+
+  var canSend: Bool {
+    status == .pending || (status == .localOnly && !isTooLarge)
+  }
 }
 
 nonisolated struct PerfActiveMeta: Codable, Equatable, Sendable {

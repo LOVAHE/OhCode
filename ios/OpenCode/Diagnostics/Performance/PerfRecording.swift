@@ -188,7 +188,7 @@ nonisolated enum PerfRecording {
       await PerfUploader.retryPending(store: store)
     }
     _ = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { _ in
-      Task.detached(priority: .utility) { await PerfUploader.retryPending() }
+      Task.detached(priority: .utility) { await PerfUploader.retryPending(foreground: true) }
     }
   }
 }
