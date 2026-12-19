@@ -530,10 +530,10 @@ private actor SpeechSetup {
 nonisolated final class DictationInput: Sendable {
   /// About two minutes of 48 kHz mono Float32 bounds what waits for a model that never loads.
   private static let maxPendingBytes = 48_000 * 120 * MemoryLayout<Float>.size
-  private let stream: ShareAudioStreamBuffer
+  private let stream: DictationAudioStream
 
   init(capturesAudio: Bool = false) {
-    stream = ShareAudioStreamBuffer(capacity: Self.maxPendingBytes, capturesAudio: capturesAudio)
+    stream = DictationAudioStream(capacity: Self.maxPendingBytes, capturesAudio: capturesAudio)
   }
 
   func takeAudio() -> Data? { stream.takeAudio() }
@@ -563,10 +563,10 @@ nonisolated final class DictationInput: Sendable {
 /// Converts microphone buffers to the dictation analyzer's format on the
 /// audio render thread. `@unchecked Sendable`: only the tap ever touches it.
 nonisolated final class BufferConverter: @unchecked Sendable {
-  fileprivate let base: ShareAudioBufferConverter?
+  fileprivate let base: DictationAudioConverter?
 
   init(from source: AVAudioFormat, to target: AVAudioFormat) {
-    base = ShareAudioBufferConverter(from: source, targetFormat: target)
+    base = DictationAudioConverter(from: source, targetFormat: target)
   }
 
   func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
