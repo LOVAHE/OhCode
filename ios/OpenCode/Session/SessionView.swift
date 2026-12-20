@@ -26,6 +26,7 @@ struct SessionView: View {
   /// button for Back, which goes to the parent.
   var onBack: (() -> Void)?
   var isChatTab = false
+  @Environment(\.composerAccessory) var composerAccessory
   @State var startedTask: SessionFeature.State.TaskIdentity?
   @Environment(\.scenePhase) var scenePhase
   @Environment(\.accessibilityReduceMotion) var reducedMotion
@@ -198,7 +199,12 @@ struct SessionView: View {
   }
 
   var showsTabBar: Bool {
-    isChatTab && onCatchUpOpen == nil && !scrollEdgeBridge.tabBarHidden && !composerPanelCovers
+    isChatTab && onCatchUpOpen == nil && !composerPanelCovers
+  }
+
+  var composerRestsInAccessory: Bool {
+    showsTabBar && composerAccessory != nil && !composerPresentation.expanded && !store.isAnsweringRequest
+      && store.dictationHold == nil && attachmentMenu == .closed
   }
 
   /// The composer's side margins with the keyboard up: wider, like the
@@ -510,6 +516,16 @@ struct SessionView: View {
     sessionWatchers
     .overlay { ComposerGeometryScope { photoPickerLayer } }
     .toolbarVisibility(showsTabBar ? .automatic : .hidden, for: .tabBar)
+    .onChange(of: composerRestsInAccessory, initial: true) { _, rests in
+      composerAccessory?.rests = rests
+    }
+    .onChange(of: store.isRunning, initial: true) { _, running in
+      composerAccessory?.isRunning = running
+    }
+    .onAppear {
+      composerAccessory?.focus = { focusComposer() }
+      composerAccessory?.stop = { store.send(.interruptTapped) }
+    }
     .alert("Couldn’t Share Location", isPresented: Binding(
       get: { store.locationError != nil },
       set: { if !$0 { store.send(.locationErrorDismissed) } }

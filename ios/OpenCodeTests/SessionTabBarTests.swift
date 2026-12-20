@@ -78,37 +78,4 @@ struct SessionTabBarTests {
     await store.send(.settings(.sessionNavigationStyleChanged(.tabBar)))
     #expect(style == .tabBar)
   }
-
-  @Test func readingOlderHistoryHidesTheBar() {
-    var collapse = SessionTabBarCollapse()
-    #expect(!collapse.scrolled(distanceFromBottom: 500))
-    #expect(!collapse.scrolled(distanceFromBottom: 510))
-    #expect(collapse.scrolled(distanceFromBottom: 530))
-    #expect(collapse.scrolled(distanceFromBottom: 600))
-  }
-
-  @Test func movingTowardNewestShowsTheBar() {
-    var collapse = SessionTabBarCollapse()
-    collapse.scrolled(distanceFromBottom: 500)
-    #expect(collapse.scrolled(distanceFromBottom: 560))
-    #expect(collapse.scrolled(distanceFromBottom: 550))
-    #expect(!collapse.scrolled(distanceFromBottom: 530))
-  }
-
-  @Test func theBarsOwnInsetShiftDoesNotFlipItBack() {
-    var collapse = SessionTabBarCollapse()
-    collapse.scrolled(distanceFromBottom: 500)
-    #expect(collapse.scrolled(distanceFromBottom: 560))
-    collapse.rebase(distanceFromBottom: 500)
-    #expect(collapse.scrolled(distanceFromBottom: 505))
-    #expect(collapse.scrolled(distanceFromBottom: 490))
-  }
-
-  @Test func nearTheBottomTheBarStaysShown() {
-    var collapse = SessionTabBarCollapse()
-    collapse.scrolled(distanceFromBottom: 10)
-    #expect(!collapse.scrolled(distanceFromBottom: 50))
-    #expect(collapse.scrolled(distanceFromBottom: 300))
-    #expect(!collapse.scrolled(distanceFromBottom: 0))
-  }
 }

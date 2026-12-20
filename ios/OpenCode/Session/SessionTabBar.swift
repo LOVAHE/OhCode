@@ -29,6 +29,7 @@ struct SessionTabs<Chat: View>: View {
   @State private var settingsIdentity = 0
   @State private var usageQuery = ""
   @State private var settingsQuery = ""
+  @State private var composerAccessory = ComposerAccessoryBridge()
 
   private var usageStore: StoreOf<DrawerUsageFeature> {
     usageSlot.make {
@@ -66,6 +67,7 @@ struct SessionTabs<Chat: View>: View {
     TabView(selection: selection) {
       Tab(SessionTabBarTab.chat.title, systemImage: SessionTabBarTab.chat.symbol, value: SessionTabItem.page(.chat)) {
         chat
+          .environment(\.composerAccessory, composerAccessory)
       }
       Tab(SessionTabBarTab.usage.title, systemImage: SessionTabBarTab.usage.symbol, value: SessionTabItem.page(.usage)) {
         SessionTabSearchPage("Search Models", query: $usageQuery, navigator: usageNavigator) { query in
@@ -96,6 +98,11 @@ struct SessionTabs<Chat: View>: View {
       }
     }
     .tint(ThemePalette.accent)
+    .tabBarMinimizeBehavior(.onScrollUp)
+    .modifier(ComposerAccessorySlot(
+      bridge: composerAccessory,
+      isEnabled: composerAccessory.rests && !isSearching && store.selectedTab == .chat
+    ))
     .searchable(text: $store.search)
     .tabViewSearchActivation(.searchTabSelection)
     .searchScopes($searchScope) {
@@ -146,5 +153,79 @@ struct SessionTabs<Chat: View>: View {
       badge: sidebarShown == true ? nil : store.state.drawerBadge(excluding: store.sessionDetail?.session?.id),
       action: onOpenSessions
     )
+  }
+}
+
+@MainActor @Observable
+final class ComposerAccessoryBridge {
+  nonisolated deinit {}  // swiftlang/swift#88036; see ConnectionMonitor
+  var rests = false
+  var isRunning = false
+  @ObservationIgnored var focus: () -> Void = {}
+  @ObservationIgnored var stop: () -> Void = {}
+}
+
+extension EnvironmentValues {
+  @Entry var composerAccessory: ComposerAccessoryBridge? = nil
+}
+
+private struct ComposerAccessorySlot: ViewModifier {
+  let bridge: ComposerAccessoryBridge
+  let isEnabled: Bool
+
+  func body(content: Content) -> some View {
+    if #available(iOS 26.1, *) {
+      content.tabViewBottomAccessory(isEnabled: isEnabled) {
+        ComposerAccessoryFace(bridge: bridge)
+      }
+    } else {
+      content.tabViewBottomAccessory {
+        if isEnabled { ComposerAccessoryFace(bridge: bridge) }
+      }
+    }
+  }
+}
+
+private struct ComposerAccessoryFace: View {
+  let bridge: ComposerAccessoryBridge
+  @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+  var body: some View {
+    HStack(spacing: ComposerTunables.leadingSpacing.value) {
+      Image(systemName: "plus")
+        .font(.body.weight(.semibold))
+        .frame(width: 32, height: 32)
+        .accessibilityHidden(true)
+      Text("Message")
+        .font(ComposerTunables.textStyle.value.font)
+        .foregroundStyle(Color(.placeholderText))
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if bridge.isRunning {
+        Button(action: bridge.stop) {
+          Image(systemName: "stop.fill")
+            .font(.footnote.weight(.bold))
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Stop")
+      } else if placement != .inline {
+        Image(systemName: "mic")
+          .font(.body.weight(.semibold))
+          .foregroundStyle(.secondary)
+          .frame(width: 32, height: 32)
+          .accessibilityHidden(true)
+      }
+    }
+    .padding(.horizontal, 10)
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    .contentShape(.rect)
+    .onTapGesture { bridge.focus() }
+    .accessibilityElement(children: .contain)
+    .accessibilityAction { bridge.focus() }
+    .accessibilityLabel("Message")
+    .accessibilityAddTraits(.isButton)
+    .accessibilityIdentifier("composer-accessory")
   }
 }

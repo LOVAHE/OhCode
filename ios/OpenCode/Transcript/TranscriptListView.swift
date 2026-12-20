@@ -98,29 +98,6 @@ final class SessionScrollEdgeBridge {
     if showsJumpButton { showsJumpButton = false }
   }
 
-  private(set) var tabBarHidden = false
-  @ObservationIgnored private var tabBarCollapse = SessionTabBarCollapse()
-
-  func readerScrolled(distanceFromBottom: CGFloat) {
-    setTabBarHidden(tabBarCollapse.scrolled(distanceFromBottom: distanceFromBottom))
-  }
-
-  func readerRebased(distanceFromBottom: CGFloat) {
-    tabBarCollapse.rebase(distanceFromBottom: distanceFromBottom)
-  }
-
-  func resetTabBarCollapse() {
-    tabBarCollapse = SessionTabBarCollapse()
-    setTabBarHidden(false)
-  }
-
-  private func setTabBarHidden(_ hidden: Bool) {
-    guard hidden != tabBarHidden else { return }
-    withAnimation(Motion.layout.animation(hidden ? .exit : .enter, reduceMotion: MotionReduce.isEnabled)) {
-      tabBarHidden = hidden
-    }
-  }
-
   func topSafeAreaChanged(_ value: CGFloat) {
     if value != topSafeArea { topSafeArea = value }
   }
@@ -223,6 +200,15 @@ struct TranscriptListView: UIViewControllerRepresentable {
       layoutTuning: layoutTuning,
       jumpRequest: jumpRequest
     )
+    Self.offerToTabBar(controller)
+  }
+
+  static func offerToTabBar(_ controller: TranscriptListViewController) {
+    guard let scrollView = controller.collectionView else { return }
+    var page = controller.parent
+    while let candidate = page, !(candidate.parent is UITabBarController) { page = candidate.parent }
+    guard let page, page.contentScrollView(for: .bottom) !== scrollView else { return }
+    page.setContentScrollView(scrollView, for: .bottom)
   }
 }
 
