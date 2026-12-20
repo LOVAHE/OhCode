@@ -10,9 +10,8 @@ nonisolated enum GlassGeometry {
 
 extension View {
   /// Liquid Glass, optionally tinted or interactive.
-  func openCodeGlass<S: Shape>(in shape: S, interactive: Bool = false, tint: Color? = nil, clear: Bool = false) -> some View {
-    let base: Glass = clear ? .clear : .regular
-    let glass = tint.map { base.tint($0) } ?? base
+  func openCodeGlass<S: Shape>(in shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
+    let glass = tint.map { Glass.regular.tint($0) } ?? .regular
     return glassEffect(interactive ? glass.interactive() : glass, in: shape)
   }
 

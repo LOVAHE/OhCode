@@ -45,9 +45,9 @@ extension View {
 
   /// A glass circle control's face: the label centred in a `size` square on
   /// interactive glass, its whole square the target.
-  func openCodeGlassCircle(_ size: CGFloat = 44, tint: Color? = nil, clear: Bool = false) -> some View {
+  func openCodeGlassCircle(_ size: CGFloat = 44, tint: Color? = nil) -> some View {
     frame(width: size, height: size)
-      .openCodeGlass(in: .circle, interactive: true, tint: tint, clear: clear)
+      .openCodeGlass(in: .circle, interactive: true, tint: tint)
       .openCodeTapTarget(minSize: size)
   }
 }

@@ -415,7 +415,7 @@ struct SessionSearchOverlay: View {
     .frame(width: isOpen ? nil : height, height: height, alignment: .leading)
     .frame(maxWidth: isOpen ? .infinity : height, alignment: .leading)
     .clipShape(.capsule)
-    .openCodeGlass(in: .capsule, clear: true)
+    .openCodeGlass(in: .capsule)
     .glassEffectID("search", in: glass)
     .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
   }

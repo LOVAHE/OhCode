@@ -13,8 +13,8 @@ nonisolated enum SessionTabBarMetrics {
   static let glassSpacing: CGFloat = 6
   static let composerGap: CGFloat = 10
   static let dropletInset: CGFloat = 4
-  static let heldScale = CGSize(width: 1.33, height: 1.27)
-  static let bulge: CGFloat = 1.16
+  static let heldScale = CGSize(width: 1.12, height: 1)
+  static let bulge: CGFloat = 1.06
 }
 
 extension View {
@@ -131,7 +131,7 @@ struct SessionTabSearchCircle: View {
       Image(systemName: "magnifyingglass")
         .font(.body.weight(.semibold))
         .foregroundStyle(.primary)
-        .openCodeGlassCircle(height, clear: true)
+        .openCodeGlassCircle(height)
     }
     .buttonStyle(.plain)
     .accessibilityLabel("Search")
@@ -166,7 +166,7 @@ struct SessionTabCapsule: View {
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     .contentShape(.rect)
     .gesture(drag, isEnabled: isInteractive)
-    .openCodeGlass(in: .capsule, interactive: isInteractive, clear: true)
+    .openCodeGlass(in: .capsule, interactive: isInteractive)
     .openCodeTapTarget()
     .accessibilityElement(children: .contain)
     .accessibilityAddTraits(.isTabBar)
@@ -189,21 +189,19 @@ struct SessionTabCapsule: View {
       let center = heldX.map { min(max($0, tabWidth / 2), width - tabWidth / 2) }
         ?? (CGFloat(index) + 0.5) * tabWidth
       let held = heldX != nil && !reduceMotion
-      GlassEffectContainer {
-        Color.clear
-          .frame(width: tabWidth - 2 * SessionTabBarMetrics.dropletInset, height: height - 2 * SessionTabBarMetrics.dropletInset)
-          .glassEffect(.regular.tint(ThemePalette.accent.opacity(contrast == .increased ? 0.32 : 0.16)), in: .capsule)
-      }
-      .scaleEffect(
-        x: held ? SessionTabBarMetrics.heldScale.width : 1,
-        y: held ? SessionTabBarMetrics.heldScale.height : bulges ? SessionTabBarMetrics.bulge : 1
-      )
-      .frame(width: tabWidth, height: height)
-      .offset(x: center - tabWidth / 2)
-      .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: center)
-      .animation(Motion.press.animation(held ? .enter : .exit, reduceMotion: reduceMotion), value: held)
-      .allowsHitTesting(false)
-      .accessibilityHidden(true)
+      Capsule()
+        .fill(Color.primary.opacity(contrast == .increased ? 0.16 : 0.08))
+        .frame(width: tabWidth - 2 * SessionTabBarMetrics.dropletInset, height: height - 2 * SessionTabBarMetrics.dropletInset)
+        .scaleEffect(
+          x: held ? SessionTabBarMetrics.heldScale.width : 1,
+          y: held ? SessionTabBarMetrics.heldScale.height : bulges ? SessionTabBarMetrics.bulge : 1
+        )
+        .frame(width: tabWidth, height: height)
+        .offset(x: center - tabWidth / 2)
+        .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: center)
+        .animation(Motion.press.animation(held ? .enter : .exit, reduceMotion: reduceMotion), value: held)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
   }
 
