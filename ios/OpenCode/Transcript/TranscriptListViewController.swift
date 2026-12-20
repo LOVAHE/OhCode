@@ -269,6 +269,7 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
   var isMovingOffset = false
   var lastSeenOffset: CGFloat = 0
   var lastSeenHeight: CGFloat = 0
+  var lastSeenBottomInset: CGFloat = 0
   /// `apply` lays out the collection view itself (its own view), so
   /// `viewDidLayoutSubviews` would otherwise run before apply compensates.
   var isApplyingSnapshot = false

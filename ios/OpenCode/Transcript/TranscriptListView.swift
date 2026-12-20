@@ -105,6 +105,10 @@ final class SessionScrollEdgeBridge {
     setTabBarHidden(tabBarCollapse.scrolled(distanceFromBottom: distanceFromBottom))
   }
 
+  func readerRebased(distanceFromBottom: CGFloat) {
+    tabBarCollapse.rebase(distanceFromBottom: distanceFromBottom)
+  }
+
   func resetTabBarCollapse() {
     tabBarCollapse = SessionTabBarCollapse()
     setTabBarHidden(false)

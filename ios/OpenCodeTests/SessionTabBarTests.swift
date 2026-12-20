@@ -95,6 +95,15 @@ struct SessionTabBarTests {
     #expect(!collapse.scrolled(distanceFromBottom: 530))
   }
 
+  @Test func theBarsOwnInsetShiftDoesNotFlipItBack() {
+    var collapse = SessionTabBarCollapse()
+    collapse.scrolled(distanceFromBottom: 500)
+    #expect(collapse.scrolled(distanceFromBottom: 560))
+    collapse.rebase(distanceFromBottom: 500)
+    #expect(collapse.scrolled(distanceFromBottom: 505))
+    #expect(collapse.scrolled(distanceFromBottom: 490))
+  }
+
   @Test func nearTheBottomTheBarStaysShown() {
     var collapse = SessionTabBarCollapse()
     collapse.scrolled(distanceFromBottom: 10)

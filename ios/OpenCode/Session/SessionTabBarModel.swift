@@ -70,6 +70,11 @@ nonisolated struct SessionTabBarCollapse: Equatable, Sendable {
   private var run: CGFloat = 0
   private var lastDistance: CGFloat?
 
+  mutating func rebase(distanceFromBottom distance: CGFloat) {
+    lastDistance = distance
+    run = 0
+  }
+
   @discardableResult
   mutating func scrolled(distanceFromBottom distance: CGFloat) -> Bool {
     let delta = lastDistance.map { distance - $0 } ?? 0
