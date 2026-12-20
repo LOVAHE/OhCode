@@ -79,7 +79,7 @@ struct HomeView: View {
       let usesSidebar = geometry.size.width >= SidebarMetrics.minimumWindowWidth
       // Three quarters of a phone; on an iPad's wider window, no wider than
       // a sidebar.
-      let drawerWidth: CGFloat = usesSidebar ? SidebarMetrics.width : min(geometry.size.width * 0.75, 400)
+      let drawerWidth: CGFloat = usesSidebar ? SidebarMetrics.width : min(geometry.size.width * 0.83, 400)
       if let sessionStore = store.scope(\.sessionDetail, action: \.sessionDetail.presented) {
         let sidebarShown: Bool? = usesSidebar ? isSidebarShown : nil
         let drawerPresented: Binding<Bool> = usesSidebar ? .constant(false) : $isSessionDrawerPresented

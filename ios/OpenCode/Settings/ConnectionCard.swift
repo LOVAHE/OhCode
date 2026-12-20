@@ -469,7 +469,8 @@ struct ServerPage: View {
               .truncationMode(.middle)
               .textSelection(.enabled)
           }
-          LabeledContent("Connection", value: monitor.route.rawValue)
+          LabeledContent(SettingsField.connection.rawValue, value: monitor.route.rawValue)
+            .id(SettingsField.connection.rawValue)
           if let version = monitor.version {
             LabeledContent("Version", value: version)
           }
@@ -506,7 +507,8 @@ struct ServerPage: View {
       )
 
       Section {
-        Button("Rename Server…", action: onRename)
+        Button(SettingsField.renameServer.rawValue, action: onRename)
+          .id(SettingsField.renameServer.rawValue)
       }
     }
     .listSectionSpacing(.compact)

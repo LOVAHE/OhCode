@@ -59,13 +59,14 @@ struct AppearanceSettingsView: View {
   var body: some View {
     List {
       Section {
-        Picker("Mode", selection: modeSelection) {
+        Picker(SettingsField.mode.rawValue, selection: modeSelection) {
           ForEach(AppearanceColorScheme.allCases) { mode in
             Text(mode.title).tag(mode)
           }
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier("appearance-mode-picker")
+        .id(SettingsField.mode.rawValue)
         .listRowBackground(surface.groupedCard)
       } header: {
         Text("Mode")
@@ -73,11 +74,12 @@ struct AppearanceSettingsView: View {
       }
 
       Section {
-        Picker("Navigation", selection: Binding(get: { navigationStyle }, set: { send(.sessionNavigationStyleChanged($0)) })) {
+        Picker(SettingsField.navigation.rawValue, selection: Binding(get: { navigationStyle }, set: { send(.sessionNavigationStyleChanged($0)) })) {
           ForEach(SessionNavigationStyle.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
         .accessibilityIdentifier("settings-session-navigation")
+        .id(SettingsField.navigation.rawValue)
         .listRowBackground(surface.groupedCard)
       } header: {
         Text("Navigation")
@@ -94,7 +96,7 @@ struct AppearanceSettingsView: View {
           Group {
             if dynamicTypeSize.isAccessibilitySize {
               VStack(alignment: .leading, spacing: 6) {
-                Text("Theme")
+                Text(SettingsPage.themes.rawValue)
                   .foregroundStyle(surface.primaryText)
 
                 HStack(spacing: 8) {
@@ -112,7 +114,7 @@ struct AppearanceSettingsView: View {
               }
             } else {
               HStack(spacing: 12) {
-                Text("Theme")
+                Text(SettingsPage.themes.rawValue)
                   .foregroundStyle(surface.primaryText)
 
                 Spacer(minLength: 8)
@@ -204,6 +206,7 @@ struct ThemesSettingsView: View {
           )
           .listRowBackground(surface.groupedCard)
           .listRowSeparatorTint(surface.border)
+          .id(theme.id)
         }
       }
     }

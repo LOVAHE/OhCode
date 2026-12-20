@@ -4,7 +4,9 @@ import UIKit
 
 /// The drawer's tunables (Developer Mode → Tuning Panel).
 nonisolated enum DrawerTunables {
-  static let cardOpenScale = Tunable<CGFloat>("drawer.card.openScale", "Card scale when open", default: 0.96, in: 0.85...1, step: 0.005)
+  static let cardOpenScale = Tunable<CGFloat>("drawer.card.openScale", "Card scale when open", default: 0.95, in: 0.85...1, step: 0.005)
+  static let cardOmega = Tunable<CGFloat>("drawer.card.omega", "Card spring ω", default: 14, in: 8...40, step: 0.5)
+  static let listParallax = Tunable<CGFloat>("drawer.list.parallax", "List parallax (× width)", default: 0.08, in: 0...0.3, step: 0.01)
   static let dimDark = Tunable<CGFloat>("drawer.dim.dark", "List dim (dark)", default: 0.7, in: 0...1, step: 0.02)
   static let dimLight = Tunable<CGFloat>("drawer.dim.light", "List dim (light)", default: 0.6, in: 0...1, step: 0.02)
   static let dimPower = Tunable<CGFloat>("drawer.dim.power", "List dim falloff power", default: 1.3, in: 0.5...3, step: 0.05)
@@ -252,10 +254,13 @@ final class DrawerShortcutMotion {
 
 /// The drawer's settle on `Motion.release`: a critically damped spring (no
 /// bounce) stepped by the display link from the finger's release velocity.
-/// It arrives (within a point of the edge) about 0.28 s from rest across the
-/// whole drawer and sooner from a flick or a short way, then settles a few
-/// frames later. The page stack, Settings and the browser's back swipes
-/// settle on it too (`BackSwipeSpring`), so one knob tunes every release.
+/// On `Motion.release` it arrives (within a point of the edge) about 0.28 s
+/// from rest across the whole drawer and sooner from a flick or a short way,
+/// then settles a few frames later. The page stack, Settings and the
+/// browser's back swipes settle on that (`BackSwipeSpring`). The drawer's
+/// card runs slower and heavier (`DrawerTunables.cardOmega`) and lands a
+/// flick softly: a release faster than its spring would take decays into
+/// the edge instead of stopping on it.
 nonisolated struct DrawerSpring: Equatable {
   enum Event: Equatable {
     /// First within `arrivalTolerance` of the edge: what the eye reads as
@@ -272,18 +277,35 @@ nonisolated struct DrawerSpring: Equatable {
   /// Where the card can be: the drawer's two edges. The target is one of
   /// them, so the spring never leaves it.
   let bounds: ClosedRange<CGFloat>
+  let omega: CGFloat
   private(set) var hasArrived = false
 
   /// `Motion.release`'s natural frequency (`Motion.releaseOmega`): from
   /// rest, 330 pt arrives in about 0.28 s.
   static var omega: CGFloat { Motion.release.curve().springParameters.omega }
   static let arrivalTolerance: CGFloat = 1
+  static let maxLandingOmega: CGFloat = 60
 
-  init(position: CGFloat, velocity: CGFloat, target: CGFloat, bounds: ClosedRange<CGFloat>) {
+  init(
+    position: CGFloat,
+    velocity: CGFloat,
+    target: CGFloat,
+    bounds: ClosedRange<CGFloat>,
+    omega: CGFloat = DrawerSpring.omega,
+    landsSoftly: Bool = false
+  ) {
     self.bounds = bounds
-    self.position = min(max(position, bounds.lowerBound), bounds.upperBound)
+    let position = min(max(position, bounds.lowerBound), bounds.upperBound)
+    let target = min(max(target, bounds.lowerBound), bounds.upperBound)
+    self.position = position
     self.velocity = velocity
-    self.target = min(max(target, bounds.lowerBound), bounds.upperBound)
+    self.target = target
+    self.omega = landsSoftly ? Self.landingOmega(omega, distance: target - position, velocity: velocity) : omega
+  }
+
+  static func landingOmega(_ omega: CGFloat, distance: CGFloat, velocity: CGFloat) -> CGFloat {
+    guard distance != 0, velocity * distance > 0 else { return omega }
+    return min(max(omega, abs(velocity) / abs(distance)), max(omega, maxLandingOmega))
   }
 
   /// Advances `dt` seconds with the exact critically damped solution, so a
@@ -296,7 +318,7 @@ nonisolated struct DrawerSpring: Equatable {
       from: position,
       to: target,
       initialVelocity: velocity,
-      omega: Self.omega,
+      omega: omega,
       zeta: 1,
       elapsed: dt
     )
@@ -336,6 +358,14 @@ enum DrawerScrim {
     }
     return UIColor(white: 0, alpha: highContrast ? 0.45 : 0.32)
   }
+
+  static let drawerColor = UIColor { traits in
+    let highContrast = traits.accessibilityContrast == .high
+    if traits.userInterfaceStyle == .dark {
+      return UIColor(white: 0.24, alpha: highContrast ? 0.76 : 0.68)
+    }
+    return UIColor(white: 0, alpha: highContrast ? 0.58 : 0.48)
+  }
 }
 
 /// The drawer list under the card is darker the more shut it is, and
@@ -357,6 +387,15 @@ nonisolated enum DrawerDim {
 /// The card shrinks a little about its center as it slides aside, on the
 /// same progress as the finger and spring, while the list beneath stays put
 /// at full size. Its shut pose is exactly its normal layout.
+nonisolated enum DrawerParallax {
+  static func transform(progress: CGFloat, width: CGFloat, reducedMotion: Bool) -> CGAffineTransform {
+    guard !reducedMotion else { return .identity }
+    let closed = 1 - min(max(progress, 0), 1)
+    let shift = -closed * width * DrawerTunables.listParallax.value
+    return shift == 0 ? .identity : CGAffineTransform(translationX: shift, y: 0)
+  }
+}
+
 nonisolated enum DrawerCardScale {
   static func scale(progress: CGFloat, reducedMotion: Bool) -> CGFloat {
     guard !reducedMotion else { return 1 }

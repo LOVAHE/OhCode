@@ -499,9 +499,9 @@ struct SessionDrawerSettleTests {
       controller.view.subviews.lazy.flatMap(\.subviews).first { $0.accessibilityLabel == "Close session list" }
     }
 
-    /// Longer than the 0.3 s settle.
+    /// Longer than the card's 0.7 s settle.
     func waitForSettle() async throws {
-      try await Task.sleep(for: .milliseconds(600))
+      try await Task.sleep(for: .milliseconds(1_000))
     }
 
     /// Motion still landing after the test must not reach the harness.
@@ -992,6 +992,12 @@ struct SessionDrawerSettleTests {
     #expect(1 - dark.alpha + dark.white * dark.alpha < 0.6)
     #expect(resolved(.light, .high).alpha > light.alpha)
     #expect(resolved(.dark, .high).alpha > dark.alpha)
+    for style in [UIUserInterfaceStyle.light, .dark] {
+      let traits = UITraitCollection { $0.userInterfaceStyle = style }
+      var white: CGFloat = 0, alpha: CGFloat = 0
+      DrawerScrim.drawerColor.resolvedColor(with: traits).getWhite(&white, alpha: &alpha)
+      #expect(alpha > resolved(style).alpha, "the card beside the drawer recedes further than a pushed page")
+    }
   }
 }
 

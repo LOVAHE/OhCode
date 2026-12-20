@@ -38,38 +38,43 @@ struct DiagnosticsView: View {
   var body: some View {
     List {
       Section {
-        Toggle("Developer Mode", isOn: Binding(get: { developerMode }, set: { on in
+        Toggle(SettingsField.developerMode.rawValue, isOn: Binding(get: { developerMode }, set: { on in
           send(.developerModeChanged(on))
           reload()
         }))
         .accessibilityHint("Adds Report a Problem to the session menu and uploads problem reports to the OpenCode log server")
-        Toggle("Record Diagnostics", isOn: Binding(get: { enabled }, set: { value in
+        .id(SettingsField.developerMode.rawValue)
+        Toggle(SettingsField.recordDiagnostics.rawValue, isOn: Binding(get: { enabled }, set: { value in
           enabled = value
           diagnostics.setEnabled(value)
           reload()
         }))
           .accessibilityIdentifier("Record diagnostics")
+          .id(SettingsField.recordDiagnostics.rawValue)
           .disabled(developerMode)
           .accessibilityHint("Records a bounded timeline of timing and network metadata on this phone")
         if InternalBuild.isEnabled, enabled {
-          Toggle("Include Transcripts", isOn: Binding(get: { includesTranscripts }, set: { value in
+          Toggle(SettingsField.includeTranscripts.rawValue, isOn: Binding(get: { includesTranscripts }, set: { value in
             includesTranscripts = value
             diagnostics.setIncludesTranscripts(value)
           }))
             .accessibilityHint("Keeps a short excerpt of each voice turn in the timeline")
-          subtitleToggle("Touch Probe", "Record touches and gestures on the session screen for scrolling bug reports",
+            .id(SettingsField.includeTranscripts.rawValue)
+          subtitleToggle(SettingsField.touchProbe.rawValue, "Record touches and gestures on the session screen for scrolling bug reports",
                          isOn: Binding(get: { touchProbe }, set: { send(.touchProbeChanged($0)) }))
             .accessibilityIdentifier("diagnostics-touch-probe")
+            .id(SettingsField.touchProbe.rawValue)
         }
         if developerMode {
           if InternalBuild.isEnabled {
-            subtitleToggle("Motion Watch", "Record layout jumps with 2 seconds of surrounding frames for bug reports",
+            subtitleToggle(SettingsField.motionWatch.rawValue, "Record layout jumps with 2 seconds of surrounding frames for bug reports",
                            isOn: Binding(get: { motionWatch }, set: { send(.motionWatchChanged($0)); reload() }))
               .accessibilityIdentifier("diagnostics-motion-watch")
+              .id(SettingsField.motionWatch.rawValue)
           }
         }
         NavigationLink { DiagnosticsTroubleshootingView(diagnostics: diagnostics) } label: {
-          SettingsRow("Troubleshooting", symbol: "waveform.path.ecg", color: .teal)
+          SettingsRow(SettingsPage.troubleshooting.rawValue, symbol: "waveform.path.ecg", color: .teal)
         }
         .accessibilityIdentifier("diagnostics-troubleshooting")
       } header: {
@@ -88,7 +93,7 @@ struct DiagnosticsView: View {
             onLeave: { teamFeedback.requestLeave() }
           )
         } header: {
-          Text("Team Feedback")
+          Text(SettingsField.teamFeedback.rawValue)
         } footer: {
           Text(teamEnrollment != nil
             ? "Hold three fingers anywhere to record voice, taps, drawings, screen frames and redacted diagnostics for the shared Team Feedback queue."
@@ -100,11 +105,11 @@ struct DiagnosticsView: View {
         Section {
           TuningSettingsSection()
           NavigationLink { PlaygroundsSettingsView(send: send) } label: {
-            SettingsRow("Playgrounds", symbol: "play.rectangle.on.rectangle", color: .indigo)
+            SettingsRow(SettingsPage.playgrounds.rawValue, symbol: "play.rectangle.on.rectangle", color: .indigo)
           }
           .accessibilityIdentifier("experimental-playgrounds")
         } header: {
-          Text("Tuning")
+          Text(SettingsField.tuning.rawValue)
         } footer: {
           Text("Pair with a Mac or use three-finger double tap to tune springs and spacing live.")
             .accessibilityIdentifier("tuning-gesture-hint")
@@ -112,10 +117,11 @@ struct DiagnosticsView: View {
       }
 
       Section("Share Extension") {
-        LabeledContent("App Group") {
+        LabeledContent(SettingsField.appGroup.rawValue) {
           Text(AppGroup.containerURL == nil ? "Unavailable" : AppGroup.identifier)
             .textSelection(.enabled)
         }
+        .id(SettingsField.appGroup.rawValue)
       }
       if let server { ServerDetailsSettingsSection(server: server) }
     }
@@ -211,6 +217,7 @@ struct TuningSettingsSection: View {
   var body: some View {
     LabeledContent("Mac", value: status)
       .accessibilityIdentifier("tuning-mac-status")
+      .id(SettingsField.tuning.rawValue)
     if tuning.link == nil {
       HStack {
         Text("Pair With Mac")
@@ -253,6 +260,7 @@ struct TeamFeedbackSettingsSection: View {
     )
     .accessibilityElement(children: .combine)
     .accessibilityIdentifier("team-feedback-status")
+    .id(SettingsField.teamFeedback.rawValue)
 
     if let enrollment {
       LabeledContent("Destination", value: "\(enrollment.destinationHost) · Team Feedback")

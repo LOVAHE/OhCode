@@ -10,9 +10,10 @@ struct ExperimentalSettingsView: View {
     List {
       Section {
         Toggle(isOn: Binding(get: { all }, set: { send(.allExperimentsChanged($0)) })) {
-          ExperimentalRowLabel(title: "All Experiments", icon: SettingsIcon(symbol: "flask.fill", color: .gray))
+          ExperimentalRowLabel(title: SettingsField.allExperiments.rawValue, icon: SettingsIcon(symbol: "flask.fill", color: .gray))
         }
         .accessibilityIdentifier("experimental-all")
+        .id(SettingsField.allExperiments.rawValue)
       } footer: {
         Text("Turns on new experiments as they arrive.")
       }
@@ -43,10 +44,12 @@ struct ExperimentalSettingsView: View {
   private func toggles(_ group: ExperimentalGroup) -> some View {
     ForEach(group.features) { feature in
       ExperimentalFeatureToggle(feature: feature, send: send)
+        .id(feature.id)
     }
   }
 }
 
+#if !APP_STORE
 /// Settings' Experimental row, with how many experiments were turned on
 /// (“2 On”), or “All On” while All Experiments is.
 struct ExperimentalSettingsRow: View {
@@ -54,9 +57,10 @@ struct ExperimentalSettingsRow: View {
 
   var body: some View {
     let on = ExperimentalGroup.allCases.flatMap(\.features).count(where: \.isTurnedOn)
-    SettingsRow("Experimental", symbol: "flask.fill", color: .gray, value: all ? "All On" : on == 0 ? nil : "\(on) On")
+    SettingsRow(SettingsPage.experimental.rawValue, symbol: "flask.fill", color: .gray, value: all ? "All On" : on == 0 ? nil : "\(on) On")
   }
 }
+#endif
 
 /// One experiment's switch: its tinted symbol, title, and a few words.
 struct ExperimentalFeatureToggle: View {

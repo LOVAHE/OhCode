@@ -3,19 +3,13 @@ import SwiftUI
 
 struct PerformanceSettingsRow: View {
   let server: OpenCodeServer
-  @State private var storeSlot = MadeOnce<StoreOf<PerformanceFeature>>()
-
-  private var store: StoreOf<PerformanceFeature> {
-    storeSlot.make {
-      Store(initialState: PerformanceFeature.State(server: server)) { PerformanceFeature() }
-    }
-  }
+  let store: StoreOf<PerformanceFeature>
 
   var body: some View {
     NavigationLink {
       PerformanceSettingsView(store: store)
     } label: {
-      SettingsRow("Performance", symbol: "gauge.with.dots.needle.67percent", color: .orange, value: store.isRecording ? "Recording" : nil)
+      SettingsRow(SettingsPage.performance.rawValue, symbol: "gauge.with.dots.needle.67percent", color: .orange, value: store.isRecording ? "Recording" : nil)
     }
     .accessibilityIdentifier("settings-performance")
     .onAppear { store.send(.rowAppeared(server)) }
@@ -34,7 +28,7 @@ struct PerformanceSettingsView: View {
             store.send(.stopTapped)
           } label: {
             HStack {
-              Text("Stop and Send")
+              Text(SettingsField.stopRecording.rawValue)
               if store.isStopping {
                 Spacer()
                 ProgressView()
@@ -43,19 +37,22 @@ struct PerformanceSettingsView: View {
           }
           .disabled(store.isStopping)
           .accessibilityIdentifier("performance-stop")
+          .id(SettingsField.stopRecording.rawValue)
         } else {
-          Button("Start Recording") { store.send(.startTapped) }
+          Button(SettingsField.startRecording.rawValue) { store.send(.startTapped) }
             .disabled(store.isStopping)
             .accessibilityIdentifier("performance-start")
+            .id(SettingsField.startRecording.rawValue)
           Toggle(isOn: Binding(get: { store.frameProbe }, set: { store.send(.frameProbeChanged($0)) })) {
             VStack(alignment: .leading, spacing: 2) {
-              Text("Measure Frame Hitches")
+              Text(SettingsField.frameProbe.rawValue)
               Text("Wakes the display every frame while recording, which skews energy figures")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             }
           }
           .accessibilityIdentifier("performance-frame-probe")
+          .id(SettingsField.frameProbe.rawValue)
         }
       } header: {
         Text("Recording")

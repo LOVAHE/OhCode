@@ -8,7 +8,7 @@ struct ControlsAndShortcutsSettingsRow: View {
     NavigationLink {
       ControlsAndShortcutsView()
     } label: {
-      SettingsRow("Controls & Shortcuts", symbol: "switch.2", color: .gray)
+      SettingsRow(SettingsPage.controls.rawValue, symbol: "switch.2", color: .gray)
     }
     .accessibilityIdentifier("settings-controls-and-shortcuts")
   }
@@ -40,9 +40,10 @@ struct ControlsAndShortcutsView: View {
       siriSection
       Section("Share") {
         FeatureRow(
-          "Share Sheet", symbol: "square.and.arrow.up", color: .blue,
+          "\(SettingsField.share.rawValue)", symbol: "square.and.arrow.up", color: .blue,
           detail: "Share from Photos, Safari or Files, then choose OpenCode to send it to a session."
         )
+        .id(SettingsField.share.rawValue)
       }
     }
     .listSectionSpacing(.compact)
@@ -57,6 +58,7 @@ struct ControlsAndShortcutsView: View {
     Section("Controls") {
       ForEach(OpenCodeControlInfo.all) { control in
         FeatureRow(control.title, symbol: control.symbol, color: tint(for: control), detail: control.summary)
+          .id(control.id)
       }
     }
   }
@@ -70,21 +72,24 @@ struct ControlsAndShortcutsView: View {
 
   private var addControlSection: some View {
     Section {
-      StepsRow("Control Center", symbol: "switch.2", color: .gray, steps: [
+      StepsRow(SettingsField.controlCenter.rawValue, symbol: "switch.2", color: .gray, steps: [
         "Swipe down from the top-right corner.",
         "Tap + at the top left, then Add a Control.",
         "Search for OpenCode and tap a control.",
       ])
-      StepsRow("Lock Screen", symbol: "lock.iphone", color: .blue, steps: [
+      .id(SettingsField.controlCenter.rawValue)
+      StepsRow(SettingsField.lockScreen.rawValue, symbol: "lock.iphone", color: .blue, steps: [
         "Touch and hold the Lock Screen, then tap Customize.",
         "Tap Lock Screen, then tap − on a control at the bottom.",
         "Tap + where it was, and search for OpenCode.",
       ])
-      StepsRow("Action Button", symbol: "button.programmable", color: .orange, steps: [
+      .id(SettingsField.lockScreen.rawValue)
+      StepsRow(SettingsField.actionButton.rawValue, symbol: "button.programmable", color: .orange, steps: [
         "Open Settings › Action Button.",
         "Swipe to Controls, then tap Choose a Control.",
         "Search for OpenCode and tap a control.",
       ])
+      .id(SettingsField.actionButton.rawValue)
     } header: {
       Text("Add a Control")
     } footer: {
@@ -105,12 +110,13 @@ struct ControlsAndShortcutsView: View {
       .foregroundStyle(.primary)
       .disabled(!store.liveActivitiesEnabled || store.sample == .starting)
       .accessibilityIdentifier("controls-live-activity-sample")
+      .id(SettingsField.liveActivities.rawValue)
       FeatureRow(
         "Dictation", symbol: "mic.fill", color: .red,
         detail: "Tap the mic to dictate, then lock iPhone or leave the app."
       )
     } header: {
-      Text("Live Activities")
+      Text(SettingsField.liveActivities.rawValue)
     } footer: {
       Text(sampleFooter)
         .accessibilityIdentifier("controls-live-activity-footer")
@@ -132,19 +138,12 @@ struct ControlsAndShortcutsView: View {
     Section {
       // The App Shortcuts in AppShortcuts.swift that every build has, one
       // phrase each.
-      FeatureRow("Ask OpenCode", symbol: "text.bubble", color: .blue, detail: "“Ask OpenCode”")
-      FeatureRow("New Session", symbol: "square.and.pencil", color: .blue, detail: "“New OpenCode session”")
-      FeatureRow("Open Session", symbol: "bubble.left", color: .teal, detail: "“Open <session> in OpenCode”")
-      FeatureRow(
-        "Home Screen", symbol: "apps.iphone", color: .gray,
-        detail: "Touch and hold the OpenCode icon for New Session and recent sessions."
-      )
-      FeatureRow(
-        "Spotlight", symbol: "magnifyingglass", color: .gray,
-        detail: "Search for a session’s title to open it."
-      )
+      ForEach(SettingsShortcut.all) { shortcut in
+        FeatureRow(shortcut.title, symbol: shortcut.symbol, color: shortcut.color, detail: shortcut.detail)
+          .id(shortcut.id)
+      }
     } header: {
-      Text("Siri & Shortcuts")
+      Text(SettingsShortcut.section)
     } footer: {
       Text("Say a phrase to Siri, or add these actions in the Shortcuts app.")
     }
@@ -157,6 +156,26 @@ struct ControlsAndShortcutsView: View {
         .accessibilityIdentifier("controls-shortcuts-link")
     }
   }
+}
+
+nonisolated struct SettingsShortcut: Identifiable, Sendable {
+  let title: LocalizedStringResource
+  let symbol: String
+  let color: Color
+  let detail: LocalizedStringResource
+  var id: String { symbol }
+
+  static let section = "Siri & Shortcuts"
+  static let all = [
+    Self(title: "Ask OpenCode", symbol: "text.bubble", color: .blue, detail: "“Ask OpenCode”"),
+    Self(title: "New Session", symbol: "square.and.pencil", color: .blue, detail: "“New OpenCode session”"),
+    Self(title: "Open Session", symbol: "bubble.left", color: .teal, detail: "“Open <session> in OpenCode”"),
+    Self(
+      title: "Home Screen", symbol: "apps.iphone", color: .gray,
+      detail: "Touch and hold the OpenCode icon for New Session and recent sessions."
+    ),
+    Self(title: "Spotlight", symbol: "magnifyingglass", color: .gray, detail: "Search for a session’s title to open it."),
+  ]
 }
 
 /// A row that only tells: icon, name and one line on where to find it.

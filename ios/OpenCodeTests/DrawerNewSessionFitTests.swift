@@ -6,12 +6,12 @@ import UIKit
 
 /// New Session keeps its words at accessibility sizes, beside the drawer's
 /// call button and Settings, wherever they fit at their smallest scale
-/// (0.7): on a phone about 414 pt wide or wider. Narrower, they can't, and it's a circle
+/// (0.7): on a phone about 374 pt wide or wider. Narrower, they can't, and it's a circle
 /// like its neighbours rather than “New S…”.
 @MainActor
 @Suite(.serialized)
 struct DrawerNewSessionFitTests {
-  @Test(arguments: [(393, false), (402, false), (420, true), (440, true)] as [(CGFloat, Bool)])
+  @Test(arguments: [(320, false), (393, true), (402, true), (440, true)] as [(CGFloat, Bool)])
   func newSessionKeepsItsWordsWhereverTheyFitBesideTheCallButton(screen: CGFloat, fits: Bool) async throws {
     let width = LockIsolated<CGFloat>(0)
     let height = DrawerTunables.footerHeight.value
@@ -24,7 +24,7 @@ struct DrawerNewSessionFitTests {
       Color.clear.frame(width: 2 * height, height: height)
     }
     .padding(.horizontal, DrawerMetrics.rowEdge)
-    .frame(width: min(screen * 0.75, 400))
+    .frame(width: min(screen * 0.83, 400))
     .environment(\.dynamicTypeSize, .accessibility5)
 
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

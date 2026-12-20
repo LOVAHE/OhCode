@@ -148,12 +148,71 @@ struct DrawerUsageCard: View {
   }
 }
 
+nonisolated struct UsageSearch {
+  private let terms: [String]
+  private let models: [OpenCodeModel]
+  private let rememberedModels: [ModelDisplayNames.Entry]
+
+  init(query: String, models: [OpenCodeModel] = [], rememberedModels: [ModelDisplayNames.Entry] = []) {
+    self.terms = ModelSearch.normalize(query).split(separator: " ").map(String.init)
+    self.models = models
+    self.rememberedModels = rememberedModels
+  }
+
+  func reports(in usage: OMPUsage, forecast: OMPUsageForecast?) -> [OMPUsageReport] {
+    guard !terms.isEmpty else { return usage.reports }
+    return usage.reports.compactMap { report in
+      let provider = forecast?.providers.first { $0.provider == report.provider }
+      let header = ModelSearch.normalize([
+        report.provider, DrawerUsageText.providerName(report.provider), report.plan, provider?.label,
+      ].compactMap { $0 }.joined(separator: " "))
+      let remaining = terms.filter { !header.contains($0) }
+      guard !remaining.isEmpty else { return report }
+
+      let windows = report.limits.map { limit in
+        let label = provider?.windows.first { $0.limitId == limit.id }?.label
+        return ModelSearch.normalize([limit.label, limit.id, limit.window, label].compactMap { $0 }.joined(separator: " "))
+      }
+      let modelTerms = remaining.filter { term in !windows.contains { $0.contains(term) } }
+      if !modelTerms.isEmpty {
+        if hasModel(matching: remaining, provider: report.provider) { return report }
+        guard modelTerms != remaining, hasModel(matching: modelTerms, provider: report.provider) else { return nil }
+      }
+      let windowTerms = remaining.filter { !modelTerms.contains($0) }
+      let limits = zip(report.limits, windows).compactMap { limit, window in
+        windowTerms.allSatisfy { window.contains($0) } ? limit : nil
+      }
+      guard !limits.isEmpty else { return nil }
+      return OMPUsageReport(provider: report.provider, plan: report.plan, limits: limits)
+    }
+  }
+
+  private func hasModel(matching terms: [String], provider: String) -> Bool {
+    let canonical = DrawerUsageText.iconProvider(provider)
+    func matches(_ providerID: String) -> Bool { providerID == provider || providerID == canonical }
+    func matchesName(_ name: String, _ key: String, _ id: String) -> Bool {
+      let text = ModelSearch.normalize("\(name) \(key) \(id)")
+      return terms.allSatisfy { text.contains($0) }
+    }
+    if models.isEmpty {
+      return rememberedModels.contains { matches($0.providerID) && matchesName($0.name, $0.key, $0.modelID) }
+    }
+    return models.contains { model in
+      (matches(model.providerID) || model.canonicalProviderID.map(matches) == true)
+        && matchesName(model.name, model.key, model.modelID)
+    }
+  }
+}
+
 struct DrawerUsagePage: View {
   let store: StoreOf<DrawerUsageFeature>
   let server: OpenCodeServer
   let navigator: SettingsNavigator
   let sidebarShown: Bool?
   let onOpenSessions: () -> Void
+  let query: String
+  let models: [OpenCodeModel]
+  let rememberedModels: [ModelDisplayNames.Entry]
 
   var body: some View {
     NavigationStack {
@@ -171,26 +230,33 @@ struct DrawerUsagePage: View {
   private func list(now: Date) -> some View {
     List {
       if let usage = store.usage {
-        if let outlook = UsageOutlook(usage: usage, forecast: store.forecast) {
+        let search = UsageSearch(query: query, models: models, rememberedModels: rememberedModels)
+        let reports = search.reports(in: usage, forecast: store.forecast)
+        if query.isEmpty, let outlook = UsageOutlook(usage: usage, forecast: store.forecast) {
           Section {
             UsageOutlookCard(outlook: outlook)
               .listRowInsets(EdgeInsets())
           }
         }
-        if usage.reports.isEmpty {
+        if reports.isEmpty {
           Section {
-            Text("No Subscriptions to Show")
-              .foregroundStyle(.secondary)
+            if query.isEmpty {
+              Text("No Subscriptions to Show")
+                .foregroundStyle(.secondary)
+            } else {
+              ContentUnavailableView.search(text: query)
+            }
           } footer: {
             updated(usage)
           }
         }
-        ForEach(usage.reports.indices, id: \.self) { index in
+        ForEach(reports.indices, id: \.self) { index in
           Section {
-            DrawerUsageReportSection(report: usage.reports[index], forecast: store.forecast, now: now, startsExpanded: true)
+            DrawerUsageReportSection(report: reports[index], forecast: store.forecast, now: now, startsExpanded: true)
+              .id(reports[index].provider)
               .padding(.vertical, 6)
           } footer: {
-            if index == usage.reports.count - 1 { updated(usage) }
+            if index == reports.count - 1 { updated(usage) }
           }
         }
       } else if store.failed, !store.isLoading {

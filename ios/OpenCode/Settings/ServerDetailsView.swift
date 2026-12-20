@@ -12,7 +12,7 @@ struct ServerDetailsSettingsSection: View {
         ServerDetailsView(server: server)
           .id(server.persistenceID)
       } label: {
-        SettingsRow("Server Details", symbol: "server.rack", color: .teal)
+        SettingsRow(SettingsPage.serverDetails.rawValue, symbol: "server.rack", color: .teal)
       }
       .accessibilityIdentifier("settings-server-details")
     }

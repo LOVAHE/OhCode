@@ -9,7 +9,7 @@ struct StorageSettingsRow: View {
     NavigationLink {
       StorageView(home: home)
     } label: {
-      SettingsRow("Storage", symbol: "internaldrive.fill", color: .gray)
+      SettingsRow(SettingsPage.storage.rawValue, symbol: "internaldrive.fill", color: .gray)
     }
     .accessibilityIdentifier("settings-storage")
   }
@@ -92,6 +92,7 @@ struct StorageView: View {
         ) {
           store.send(.categoryToggled(category))
         }
+        .id(category.id)
       }
     } footer: {
       Text("Sessions, images and files download again from your server. Open drafts, pending messages and their attachments are kept. Other includes these items, session settings, Home and usage data, active recordings, temporary files and system caches. It can’t be cleared here.")
@@ -107,7 +108,8 @@ struct StorageView: View {
           if store.isClearing {
             ProgressView()
           } else {
-            Text(store.selectedBytes > 0 ? "Clear Selected (\(StorageFormat.bytes(store.selectedBytes)))" : "Clear Selected")
+            let title = SettingsField.clearSelected.rawValue
+            Text(store.selectedBytes > 0 ? "\(title) (\(StorageFormat.bytes(store.selectedBytes)))" : title)
           }
         }
         .frame(maxWidth: .infinity)
@@ -129,6 +131,7 @@ struct StorageView: View {
       .listRowInsets(EdgeInsets())
       .listRowBackground(Color.clear)
       .accessibilityIdentifier("storage-clear-selected")
+      .id(SettingsField.clearSelected.rawValue)
     }
   }
 
@@ -148,6 +151,7 @@ struct StorageView: View {
             Text(choice.title).tag(choice)
           }
         }
+        .id("remove-\(category.id)")
       }
     } header: {
       Text("Auto-Remove")
@@ -159,7 +163,7 @@ struct StorageView: View {
   private var cacheLimitSection: some View {
     Section {
       VStack(alignment: .leading, spacing: 10) {
-        LabeledContent("Maximum Cache Size", value: shownLimit.title)
+        LabeledContent(SettingsField.cacheLimit.rawValue, value: shownLimit.title)
         Slider(
           value: Binding(
             get: { limitIndex ?? Double(StorageCacheLimit.allCases.firstIndex(of: store.cacheLimit) ?? 0) },
@@ -181,6 +185,7 @@ struct StorageView: View {
         .accessibilityValue(shownLimit.title)
       }
       .padding(.vertical, 4)
+      .id(SettingsField.cacheLimit.rawValue)
     } footer: {
       Text("When images, files and conversations take more than this, the ones you opened longest ago are removed first. Drafts and diagnostics never are.")
     }

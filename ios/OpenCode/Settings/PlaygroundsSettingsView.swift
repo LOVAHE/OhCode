@@ -16,14 +16,16 @@ struct PlaygroundsSettingsView: View {
           }
           .foregroundStyle(.primary)
           .accessibilityIdentifier("tuning-open-\(playground.rawValue)-playground")
+          .id(playground.id)
         }
         Button {
           send(.onboardingPlaygroundOpened)
         } label: {
-          SettingsRow("Onboarding", symbol: "dot.radiowaves.left.and.right", color: .indigo)
+          SettingsRow(SettingsField.onboarding.rawValue, symbol: "dot.radiowaves.left.and.right", color: .indigo)
         }
         .foregroundStyle(.primary)
         .accessibilityIdentifier("experimental-open-onboarding-playground")
+        .id(SettingsField.onboarding.rawValue)
       } footer: {
         Text("Try visual changes with built-in examples and no server.")
       }

@@ -147,7 +147,7 @@ struct ModelVisibilitySettingsView: View {
   var body: some View {
     List {
       Section {
-        Picker("Model Picker", selection: Binding(
+        Picker(SettingsField.modelPicker.rawValue, selection: Binding(
           get: { store.visibility.mode },
           set: { store.send(.modeChanged($0)) }
         )) {
@@ -158,6 +158,7 @@ struct ModelVisibilitySettingsView: View {
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
         .accessibilityIdentifier("model-visibility-mode")
+        .id(SettingsField.modelPicker.rawValue)
       } footer: {
         Text(store.visibility.mode == .hide
           ? "Turn off models you never use. The model picker lists the rest."

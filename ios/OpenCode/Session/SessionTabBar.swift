@@ -27,6 +27,8 @@ struct SessionTabs<Chat: View>: View {
   @State private var usageNavigator = SettingsNavigator.tabPage()
   @State private var settingsNavigator = SettingsNavigator.tabPage()
   @State private var settingsIdentity = 0
+  @State private var usageQuery = ""
+  @State private var settingsQuery = ""
 
   private var usageStore: StoreOf<DrawerUsageFeature> {
     usageSlot.make {
@@ -66,19 +68,28 @@ struct SessionTabs<Chat: View>: View {
         chat
       }
       Tab(SessionTabBarTab.usage.title, systemImage: SessionTabBarTab.usage.symbol, value: SessionTabItem.page(.usage)) {
-        DrawerUsagePage(
-          store: usageStore,
-          server: store.server,
-          navigator: usageNavigator,
-          sidebarShown: sidebarShown,
-          onOpenSessions: onOpenSessions
-        )
+        SessionTabSearchPage("Search Models", query: $usageQuery, navigator: usageNavigator) { query in
+          let session = query.isEmpty ? nil : store.sessionDetail
+          let models = session?.models ?? []
+          DrawerUsagePage(
+            store: usageStore,
+            server: store.server,
+            navigator: usageNavigator,
+            sidebarShown: sidebarShown,
+            onOpenSessions: onOpenSessions,
+            query: query,
+            models: models,
+            rememberedModels: models.isEmpty ? session?.modelDisplayNamesByServer[store.server.persistenceID]?.entries ?? [] : []
+          )
+        }
         .environment(\.isScreenHidden, isSearching || store.selectedTab != .usage)
       }
       Tab(SessionTabBarTab.settings.title, systemImage: SessionTabBarTab.settings.symbol, value: SessionTabItem.page(.settings)) {
-        settings
-          .id(settingsIdentity)
-          .environment(\.isScreenHidden, isSearching || store.selectedTab != .settings)
+        SessionTabSearchPage("Search Settings", query: $settingsQuery, navigator: settingsNavigator) { query in
+          settings(query: query)
+            .id(settingsIdentity)
+        }
+        .environment(\.isScreenHidden, isSearching || store.selectedTab != .settings)
       }
       Tab(value: SessionTabItem.search, role: .search) {
         SessionSearchResults(store: store, scope: searchScope, sessionsButton: sessionsButton, onOpen: onOpenSession)
@@ -94,7 +105,10 @@ struct SessionTabs<Chat: View>: View {
       if tab == .usage { usageStore.send(.opened(store.server)) }
     }
     .onChange(of: focusesServers) { _, focuses in
-      if focuses { settingsIdentity += 1 }
+      if focuses {
+        settingsQuery = ""
+        settingsIdentity += 1
+      }
     }
     .onChange(of: reselect) { _, reselect in
       switch reselect.tab {
@@ -105,7 +119,7 @@ struct SessionTabs<Chat: View>: View {
     }
   }
 
-  private var settings: some View {
+  private func settings(query: String) -> some View {
     SessionSettingsView(
       server: store.server,
       connectionStatus: store.connectionStatus,
@@ -121,7 +135,8 @@ struct SessionTabs<Chat: View>: View {
       home: store,
       navigator: settingsNavigator,
       onClose: nil,
-      sessionsButton: sessionsButton
+      sessionsButton: sessionsButton,
+      query: query
     )
   }
 

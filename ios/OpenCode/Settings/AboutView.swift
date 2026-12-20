@@ -23,16 +23,18 @@ struct AboutView: View {
         }
         .accessibilityIdentifier("about-privacy-policy")
         Link(destination: AppLinks.support) {
-          SettingsRow("Support", symbol: "questionmark.bubble.fill", color: .green)
+          SettingsRow(SettingsField.support.rawValue, symbol: "questionmark.bubble.fill", color: .green)
         }
         .accessibilityIdentifier("about-support")
+        .id(SettingsField.support.rawValue)
       }
       .foregroundStyle(.primary)
       Section {
-        Toggle("Record Diagnostics", isOn: $recordsDiagnostics)
+        Toggle(SettingsField.recordDiagnostics.rawValue, isOn: $recordsDiagnostics)
           .accessibilityIdentifier("Record diagnostics")
+          .id(SettingsField.recordDiagnostics.rawValue)
         NavigationLink { DiagnosticsTroubleshootingView(diagnostics: diagnostics) } label: {
-          SettingsRow("Troubleshooting", symbol: "waveform.path.ecg", color: .teal)
+          SettingsRow(SettingsPage.troubleshooting.rawValue, symbol: "waveform.path.ecg", color: .teal)
         }
         .accessibilityIdentifier("diagnostics-troubleshooting")
       } header: {

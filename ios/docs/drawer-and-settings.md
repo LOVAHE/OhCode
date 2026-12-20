@@ -761,11 +761,15 @@ OpenCode yet? and Or run this in a terminal with Paste); the saved-server list i
 - A row, the drawer button or Settings opening or closing the drawer always rides the
   spring, even from an update that carries no SwiftUI animation (OC-528). A drag that catches the closing
   card reverses it from where it is (`DrawerKeyboardStuckLabTests`).
-- Release hands off to `Motion.release` (`DrawerSpring`, critically damped at
-  `motion.springs.releaseOmega`), about 0.25–0.3 s, never leaving the drawer's bounds;
-  it commits on a flick or past halfway (`MotionRelease.shouldCommit`). Subagent pages,
-  Settings and the browser settle their back swipes on the same spring and rule
-  (`BackSwipeSpring`). Pushed `SessionPageStack` pages (subagents and web pages)
+- Release hands off to `DrawerSpring`, critically damped at `drawer.card.omega` (14,
+  about 0.45 s from rest, slower and heavier than `Motion.release`), keeping the finger's
+  velocity; a flick faster than that spring would carry decays into the edge
+  (`landsSoftly`) instead of stopping on it, and it never leaves the drawer's bounds. It
+  commits on a flick or past halfway (`MotionRelease.shouldCommit`). While it moves the
+  card shrinks to `drawer.card.openScale` (0.95), takes `DrawerScrim.drawerColor`, and
+  the list slides home from `drawer.list.parallax` (0.08 × its width) behind it. Subagent
+  pages, Settings and the browser settle their back swipes on `Motion.release` with the
+  same rule (`BackSwipeSpring`). Pushed `SessionPageStack` pages (subagents and web pages)
   share the drawer's physical card language while pushing, popping, or dragging:
   the hosted surface clips to continuous `DrawerCorner` inside an unclipped
   container carrying a matching rounded `shadowPath`, overlaid with

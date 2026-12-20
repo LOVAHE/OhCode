@@ -43,11 +43,12 @@ struct SettingsServersSection: View {
       Button {
         send(.addServerRequested)
       } label: {
-        Text("Add Server")
+        Text(SettingsField.addServer.rawValue)
       }
       .accessibilityIdentifier("settings-add-server")
+      .id(SettingsField.addServer.rawValue)
     } header: {
-      Text("Servers")
+      Text(SettingsPage.servers.rawValue)
     }
     .renameServerAlert($renaming) { send(.serverRenamed($0, $1)) }
     .confirmationDialog(

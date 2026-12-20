@@ -320,7 +320,7 @@ struct ServerDiagnosticsSection: View {
           Text(
             monitor.isDiagnosing
               ? "Testing Connection…"
-              : (monitor.diagnosis == nil ? "Test Connection" : "Run Test Again")
+              : (monitor.diagnosis == nil ? SettingsField.testConnection.rawValue : "Run Test Again")
           )
           if monitor.isDiagnosing {
             Spacer()
@@ -331,6 +331,7 @@ struct ServerDiagnosticsSection: View {
       .foregroundStyle(.primary)
       .disabled(monitor.isDiagnosing)
       .accessibilityIdentifier("server-page-diagnose")
+      .id(SettingsField.testConnection.rawValue)
     } header: {
       Text("Connection Diagnostics")
     } footer: {

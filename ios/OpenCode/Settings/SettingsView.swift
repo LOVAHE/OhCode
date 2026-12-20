@@ -25,6 +25,12 @@ struct SessionSettingsView: View {
   /// button there instead.
   let onClose: (() -> Void)?
   var sessionsButton: TabPageSessionsButton?
+  var query = ""
+  @Environment(\.dismissTabSearch) private var dismissSearch
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var searchSelection: SettingsSearchResult?
+  @State private var searchMonitor = MadeOnce<ConnectionMonitor>()
+  @State private var performanceSlot = MadeOnce<StoreOf<PerformanceFeature>>()
   @Shared(.appTheme) private var appTheme = .system
 #if !APP_STORE
   @Shared(.developerMode) private var developerMode = false
@@ -34,7 +40,24 @@ struct SessionSettingsView: View {
 
   var body: some View {
     NavigationStack {
-      page
+      Group {
+        if query.isEmpty {
+          page
+        } else {
+          searchResults
+        }
+      }
+        .navigationTitle("Settings")
+        .screenName("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $searchSelection) { result in
+          ScrollViewReader { proxy in
+            destination(result.page)
+              .onAppear {
+                if let anchor = result.anchor { proxy.scrollTo(anchor, anchor: .center) }
+              }
+          }
+        }
         .toolbar {
           if let onClose {
             ToolbarItem(placement: .topBarLeading) {
@@ -55,6 +78,125 @@ struct SessionSettingsView: View {
     .accessibilityAction(.escape) { navigator.escape() }
     .hidesFromProblemReports()
     .renameServerAlert($renamingServer) { _, name in onRenameServer(name) }
+  }
+
+  private var performance: StoreOf<PerformanceFeature> {
+    performanceSlot.make {
+      Store(initialState: PerformanceFeature.State(server: server)) { PerformanceFeature() }
+    }
+  }
+
+  private var index: SettingsSearchIndex {
+    var index = SettingsSearchIndex(
+      showsModels: ExperimentalFeature.hideModels.isActive(hideModelsExperiment),
+      isRecording: performance.isRecording
+    )
+#if !APP_STORE
+    index.developerMode = developerMode
+    index.internalBuild = InternalBuild.isEnabled
+#endif
+    return index
+  }
+
+  private var searchResults: some View {
+    let results = index.matches(query)
+    return List(results) { result in
+#if APP_STORE
+      if result.page == .privacy {
+        Link(destination: AppLinks.privacyPolicy) { resultLabel(result) }
+      } else {
+        resultButton(result)
+      }
+#else
+      resultButton(result)
+#endif
+    }
+    .listStyle(.plain)
+    .overlay {
+      if results.isEmpty { ContentUnavailableView.search(text: query) }
+    }
+    .onChange(of: server, initial: true) { _, server in
+      performance.send(.rowAppeared(server))
+    }
+  }
+
+  private func resultButton(_ result: SettingsSearchResult) -> some View {
+    Button {
+      dismissSearch()
+      searchSelection = result
+    } label: {
+      resultLabel(result)
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func resultLabel(_ result: SettingsSearchResult) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(result.title)
+        .foregroundStyle(.primary)
+      Text(result.breadcrumb)
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .contentShape(.rect)
+  }
+
+  @ViewBuilder
+  private func destination(_ page: SettingsPage) -> some View {
+    switch page {
+    case .servers:
+      serverPage
+    case .appearance:
+      AppearanceSettingsView { home.send(.settings($0)) }
+    case .themes:
+      ThemesSettingsView { home.send(.settings($0)) }
+    case .sessions:
+      SessionsSettingsView(
+        defaultDirectory: home.defaultDirectory,
+        openAtLaunch: home.openAtLaunch,
+        openAtLaunchTitle: home.openAtLaunchTitle
+      ) { home.send(.settings($0)) }
+    case .storage:
+      StorageView(home: home)
+    case .models:
+      ModelVisibilitySettingsView(server: home.server)
+    case .performance:
+      PerformanceSettingsView(store: performance)
+    case .controls:
+      ControlsAndShortcutsView()
+#if APP_STORE
+    case .privacy:
+      Link(SettingsPage.privacy.rawValue, destination: AppLinks.privacyPolicy)
+#else
+    case .experimental:
+      ExperimentalSettingsView { home.send(.settings($0)) }
+    case .playgrounds:
+      PlaygroundsSettingsView { home.send(.settings($0)) }
+#endif
+    case .diagnostics, .troubleshooting:
+      DiagnosticsView(server: server) { home.send(.settings($0)) }
+    case .serverDetails:
+      ServerDetailsView(server: server)
+        .id(server.persistenceID)
+    }
+  }
+
+  private var serverPage: some View {
+    let link = ConnectionMonitor.link(connectionStatus, switchingTo: switchingTo, credentialsRejected: credentialsRejected)
+    let monitor = searchMonitor.make { ConnectionMonitor(server: server, link: link) }
+    return ServerPage(
+      monitor: monitor, status: connectionStatus, error: connectionErrorMessage,
+      onRetry: { monitor.retry(onRetryConnection) }, onEditServer: onEditServer,
+      onSwitch: {
+        searchSelection = nil
+        onSwitchServer($0)
+      },
+      onRename: { renamingServer = ServerRenamePrompt(server) }, onServerAction: onServerAction
+    )
+    .onChange(of: server, initial: true) { monitor.update(server: server, link: link) }
+    .onChange(of: link) { monitor.update(server: server, link: link) }
+    .onChange(of: reduceMotion, initial: true) { monitor.reduceMotion = reduceMotion }
   }
 
   private var page: some View {
@@ -85,45 +227,41 @@ struct SessionSettingsView: View {
       // Preferences: Appearance and Sessions, with Models under Hide Unused Models.
       Section {
         NavigationLink {
-          AppearanceSettingsView { home.send(.settings($0)) }
+          destination(.appearance)
         } label: {
-          SettingsRow("Appearance", symbol: "paintpalette.fill", color: .purple, value: appTheme.title)
+          SettingsRow(SettingsPage.appearance.rawValue, symbol: "paintpalette.fill", color: .purple, value: appTheme.title)
         }
         .accessibilityIdentifier("settings-appearance")
         NavigationLink {
-          SessionsSettingsView(
-            defaultDirectory: home.defaultDirectory,
-            openAtLaunch: home.openAtLaunch,
-            openAtLaunchTitle: home.openAtLaunchTitle
-          ) { home.send(.settings($0)) }
+          destination(.sessions)
         } label: {
-          SettingsRow("Sessions", symbol: "bubble.left.fill", color: .blue)
+          SettingsRow(SettingsPage.sessions.rawValue, symbol: "bubble.left.fill", color: .blue)
         }
         .accessibilityIdentifier("settings-sessions")
         StorageSettingsRow(home: home)
         if ExperimentalFeature.hideModels.isActive(hideModelsExperiment) {
           NavigationLink {
-            ModelVisibilitySettingsView(server: home.server)
+            destination(.models)
           } label: {
-            SettingsRow("Models", symbol: "cpu", color: .teal)
+            SettingsRow(SettingsPage.models.rawValue, symbol: "cpu", color: .teal)
           }
           .accessibilityIdentifier("settings-models")
         }
       }
       Section {
-        PerformanceSettingsRow(server: server)
+        PerformanceSettingsRow(server: server, store: performance)
         ControlsAndShortcutsSettingsRow()
       }
 #if APP_STORE
       Section {
         NavigationLink {
-          DiagnosticsView(server: server) { home.send(.settings($0)) }
+          destination(.diagnostics)
         } label: {
-          SettingsRow("About", symbol: "info.circle.fill", color: .gray)
+          SettingsRow(SettingsPage.diagnostics.rawValue, symbol: "info.circle.fill", color: .gray)
         }
         .accessibilityIdentifier("settings-about")
         Link(destination: AppLinks.privacyPolicy) {
-          SettingsRow("Privacy Policy", symbol: "hand.raised.fill", color: .blue)
+          SettingsRow(SettingsPage.privacy.rawValue, symbol: "hand.raised.fill", color: .blue)
         }
         .foregroundStyle(.primary)
         .accessibilityIdentifier("settings-privacy-policy")
@@ -139,15 +277,15 @@ struct SessionSettingsView: View {
 #else
       Section {
         NavigationLink {
-          ExperimentalSettingsView { home.send(.settings($0)) }
+          destination(.experimental)
         } label: {
           ExperimentalSettingsRow()
         }
         .accessibilityIdentifier("settings-experimental")
         NavigationLink {
-          DiagnosticsView(server: server) { home.send(.settings($0)) }
+          destination(.diagnostics)
         } label: {
-          SettingsRow("Developer", symbol: "hammer.fill", color: .teal, value: developerMode ? "On" : "Off")
+          SettingsRow(SettingsPage.diagnostics.rawValue, symbol: "hammer.fill", color: .teal, value: developerMode ? "On" : "Off")
         }
         .accessibilityIdentifier("settings-developer")
       } footer: {
@@ -164,9 +302,6 @@ struct SessionSettingsView: View {
 #endif
     }
     .listSectionSpacing(.compact)
-    .navigationTitle("Settings")
-    .screenName("Settings")
-    .navigationBarTitleDisplayMode(.inline)
   }
 }
 

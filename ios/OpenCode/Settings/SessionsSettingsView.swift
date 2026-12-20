@@ -22,7 +22,7 @@ struct SessionsSettingsView: View {
   var body: some View {
     List {
       Section {
-        Picker("Open at Launch", selection: Binding(get: { openAtLaunch }, set: { send(.openAtLaunchChanged($0)) })) {
+        Picker(SettingsField.openAtLaunch.rawValue, selection: Binding(get: { openAtLaunch }, set: { send(.openAtLaunchChanged($0)) })) {
           Text("New Session").tag(OpenAtLaunch.newSession)
           Text("Last Session").tag(OpenAtLaunch.lastSession)
           if openAtLaunch.sessionID != nil {
@@ -30,39 +30,45 @@ struct SessionsSettingsView: View {
           }
         }
         .accessibilityIdentifier("settings-open-at-launch")
+        .id(SettingsField.openAtLaunch.rawValue)
       } footer: {
         Text("What the app shows when you open it, or come back after an hour away.")
       }
       Section {
-        Picker("Start In", selection: Binding(get: { newSessionStart }, set: { send(.newSessionStartChanged($0)) })) {
+        Picker(SettingsField.startIn.rawValue, selection: Binding(get: { newSessionStart }, set: { send(.newSessionStartChanged($0)) })) {
           ForEach(NewSessionStart.allCases) { Text($0.title).tag($0) }
         }
         .accessibilityIdentifier("settings-new-session-start")
+        .id(SettingsField.startIn.rawValue)
       } header: {
         Text("New Sessions")
       } footer: {
         Text(startFooter)
       }
       Section {
-        Toggle("Return Key Sends", isOn: Binding(get: { returnKeySends }, set: { send(.returnKeySendsChanged($0)) }))
+        Toggle(SettingsField.returnKeySends.rawValue, isOn: Binding(get: { returnKeySends }, set: { send(.returnKeySendsChanged($0)) }))
           .accessibilityIdentifier("settings-return-key-sends")
+          .id(SettingsField.returnKeySends.rawValue)
       } header: {
         Text("Composer")
       } footer: {
         Text("⌘↩\u{FE0E} always sends.")
       }
       Section {
-        Picker("Dictation", selection: Binding(get: { dictationEngine }, set: { send(.dictationEngineChanged($0)) })) {
+        Picker(SettingsField.dictation.rawValue, selection: Binding(get: { dictationEngine }, set: { send(.dictationEngineChanged($0)) })) {
           ForEach(DictationEngineChoice.allCases) { Text($0.title).tag($0) }
         }
         .accessibilityIdentifier("settings-dictation-engine")
-        Picker("Dictation Language", selection: Binding(get: { dictationLanguage }, set: { send(.dictationLanguageChanged($0)) })) {
+        .id(SettingsField.dictation.rawValue)
+        Picker(SettingsField.dictationLanguage.rawValue, selection: Binding(get: { dictationLanguage }, set: { send(.dictationLanguageChanged($0)) })) {
           Text("Automatic (Keyboard)").tag("")
           ForEach(languageChoices, id: \.self) { Text(Self.languageName($0)).tag($0) }
         }
         .accessibilityIdentifier("settings-dictation-language")
-        Toggle("Send Voice as Audio", isOn: Binding(get: { sendVoiceAsAudio }, set: { send(.sendVoiceAsAudioChanged($0)) }))
+        .id(SettingsField.dictationLanguage.rawValue)
+        Toggle(SettingsField.sendVoiceAsAudio.rawValue, isOn: Binding(get: { sendVoiceAsAudio }, set: { send(.sendVoiceAsAudioChanged($0)) }))
           .accessibilityIdentifier("settings-send-voice-as-audio")
+          .id(SettingsField.sendVoiceAsAudio.rawValue)
       } header: {
         Text("Dictation")
       } footer: {
@@ -71,7 +77,7 @@ struct SessionsSettingsView: View {
       .task { dictationLanguages = await DictationLanguageChoices.load() }
       Section {
         SettingsMenuRow(
-          "In-App Notices",
+          SettingsField.notices.rawValue,
           value: noticeMode.title,
           selection: Binding(get: { noticeMode }, set: { send(.inAppNoticeModeChanged($0)) })
         ) {
@@ -80,6 +86,7 @@ struct SessionsSettingsView: View {
           }
         }
         .accessibilityIdentifier("settings-in-app-notices")
+        .id(SettingsField.notices.rawValue)
       } footer: {
         Text("Names sessions needing your input or finishing at the drawer button.")
       }

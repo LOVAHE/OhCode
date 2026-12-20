@@ -419,7 +419,7 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     contentHost.didMove(toParent: self)
 
     dimmingView.translatesAutoresizingMaskIntoConstraints = false
-    dimmingView.backgroundColor = DrawerScrim.color
+    dimmingView.backgroundColor = DrawerScrim.drawerColor
     dimmingView.accessibilityLabel = "Close session list"
     dimmingView.accessibilityTraits = .button
     dimmingView.onActivate = { [weak self] in self?.closeDrawer() }
@@ -883,7 +883,8 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     if TranscriptMotionTrace.isActive { TranscriptMotionTrace.shared.noteDrawerMoving(true) }
     // Rounded from this frame, before the spring's first step.
     apply(offset: cardView.transform.tx)
-    spring = DrawerSpring(position: cardView.transform.tx, velocity: velocity, target: offset, bounds: 0...max(drawerWidth, 0))
+    spring = DrawerSpring(position: cardView.transform.tx, velocity: velocity, target: offset, bounds: 0...max(drawerWidth, 0),
+                          omega: DrawerTunables.cardOmega.value, landsSoftly: true)
 #if DEBUG
     let now = CACurrentMediaTime()
     springWallStart = now
@@ -1085,8 +1086,9 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     let dimmingHidden = progress == 0 && UIView.inheritedAnimationDuration == 0
     if dimmingView.isHidden != dimmingHidden { dimmingView.isHidden = dimmingHidden }
     drawerDimView.alpha = sidebarShown != nil ? 0 : DrawerDim.alpha(progress: progress, maximum: DrawerDim.maximum(for: traitCollection))
+    drawerHost.view.transform = DrawerParallax.transform(progress: progress, width: drawerWidth, reducedMotion: reducedMotion || !isPhoneDrawer)
     applyAccessibilityAndHitTesting(drawerProgress: progress)
-    keyboardHold.follow(card: cardView, dim: progress, color: DrawerScrim.color.resolvedColor(with: traitCollection))
+    keyboardHold.follow(card: cardView, dim: progress, color: DrawerScrim.drawerColor.resolvedColor(with: traitCollection))
 #if DEBUG
     DrawerKeyboardTrace.sample(
       hold: keyboardHold,
