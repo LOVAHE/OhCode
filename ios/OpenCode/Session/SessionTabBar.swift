@@ -84,7 +84,9 @@ struct SessionTabs<Chat: View>: View {
         SessionSearchResults(store: store, scope: searchScope, sessionsButton: sessionsButton, onOpen: onOpenSession)
       }
     }
+    .tint(ThemePalette.accent)
     .searchable(text: $store.search)
+    .tabViewSearchActivation(.searchTabSelection)
     .searchScopes($searchScope) {
       ForEach(SessionSearchScope.allCases) { Text($0.title).tag($0) }
     }
