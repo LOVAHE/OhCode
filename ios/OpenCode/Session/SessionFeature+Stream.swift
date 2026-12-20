@@ -432,6 +432,7 @@ extension SessionFeature {
         let updatedRowIDs = watchesUpdates ? Set(refresh.items.map(\.id)) : []
         let updatedRowsBefore = Self.ids(updatedRowIDs, in: state.items)
         var updatesOwePage = false
+        var updatesOweReconnect = false
         switch refresh.scope {
         case .page:
           let closesMissedEvents = state.missedEvents.map { requestID > $0.refreshID } ?? false
@@ -442,12 +443,14 @@ extension SessionFeature {
         case let .message(messageID):
           applyAuthoritativeMessage(refresh.items, messageID: messageID, to: &state, preserveProjection: preserveProjection)
         case let .updates(watermark, messageIDs):
+          let closesMissedEvents = state.missedEvents.map { requestID > $0.refreshID } ?? false
           let placed = applyAuthoritativeUpdates(
             refresh.items, messageIDs: messageIDs, to: &state, preserveProjection: preserveProjection,
-            closesMissedEvents: state.missedEvents.map { requestID > $0.refreshID } ?? false
+            closesMissedEvents: closesMissedEvents
           )
           state.noteTranscriptWatermark(placed ? watermark : nil)
           updatesOwePage = !placed
+          updatesOweReconnect = placed && state.missedEvents != nil
         }
         if inFlight.revertChanged { state.transcriptWatermark = nil }
         let updatedRowsAdded = Self.ids(updatedRowIDs, in: state.items).subtracting(updatedRowsBefore)
@@ -483,7 +486,7 @@ extension SessionFeature {
         // watching: only the page read settles, or a read while away marks.
         let returned = state.watchesTranscript
         let settles = returned && {
-          if case .page = refresh.scope { true } else { updatesSettle && !updatesOwePage }
+          if case .page = refresh.scope { true } else { updatesSettle && !updatesOwePage && !updatesOweReconnect }
         }()
         if settles || !returned {
           state.updateNewMessagesMark(settles: settles)
@@ -513,15 +516,28 @@ extension SessionFeature {
           } else if refresh.observedIsRead {
             state.adoptServerModel(observed.model)
           }
+          if let viewed = state.viewedIdle[observed.id] {
+            observed.viewedMilliseconds = max(observed.viewedMilliseconds ?? 0, viewed)
+          }
         }
         state.updateObservedSession(observed)
+        let updatesNeedFollowup: Effect<Action> = if inFlight.followup == nil {
+          if updatesOwePage {
+            .send(.refreshRequested(inFlight.reason == .open ? .open : .invalidation))
+          } else if updatesOweReconnect {
+            .send(.refreshRequested(.reconnect))
+          } else {
+            .none
+          }
+        } else {
+          .none
+        }
         return .merge(
           settleCue,
           .send(.acceptedTranscriptUpdated(sessionID: sessionID, items: state.cacheableItems)),
-          updatesOwePage ? .none : acknowledgeViewed(refresh.observed, in: &state),
+          updatesOwePage || updatesOweReconnect ? .none : acknowledgeViewed(observed, in: &state),
           followup,
-          updatesOwePage && inFlight.followup == nil
-            ? .send(.refreshRequested(inFlight.reason == .open ? .open : .invalidation)) : .none,
+          updatesNeedFollowup,
           !state.hasRenderedFirstContentFrame && state.items.isEmpty ? .send(.firstContentFrameRendered) : .none
         )
       }

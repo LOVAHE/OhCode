@@ -32,7 +32,7 @@ extension SessionFeature.State {
           watermark.revertMessageID == session.revertMessageID else { return nil }
     switch reason {
     case .invalidation, .settlement:
-      guard missedEvents == nil, initialTranscriptIsFresh else { return nil }
+      guard missedEvents == nil, initialTranscriptIsFresh, !SessionFeature.holdsRunningCompaction(items) else { return nil }
     case .open:
       guard session.revertMessageID == nil, !items.isEmpty, !SessionFeature.holdsRunningCompaction(items) else { return nil }
     case .resume, .reconnect, .runState, .watchdog, .snapshot:
@@ -705,14 +705,10 @@ extension SessionFeature {
         && !clientMessageIDs.contains(Self.messageID(for: item))
     }
     if state.missedEvents != nil {
-      guard closesMissedEvents, let end = state.missedEventsIndex(in: state.items) else { return false }
-      let reported = Set(messageIDs)
-      guard !state.items[(end + 1)...].contains(where: { isServerRow($0) && !reported.contains(Self.messageID(for: $0)) })
-      else { return false }
+      guard let end = state.missedEventsIndex(in: state.items), end == state.items.count - 1 else { return false }
     }
-    guard let plan = Self.planUpdates(items, messageIDs: messageIDs, into: state.items, isServerRow: isServerRow) else {
-      return false
-    }
+    guard let plan = Self.planUpdates(items, messageIDs: messageIDs, into: state.items, isServerRow: isServerRow),
+          state.missedEvents == nil || plan.count == messageIDs.count else { return false }
     let optimisticPromptIDs = state.optimisticPromptIDs
     for step in plan {
       switch step.placement {
@@ -738,7 +734,13 @@ extension SessionFeature {
       reconcilePromptEchoes(in: step.rows, state: &state)
       state.syncShellToolStatuses()
     }
-    if state.missedEvents != nil { state.missedEvents = nil }
+    if state.missedEvents != nil {
+      if closesMissedEvents {
+        state.missedEvents = nil
+      } else {
+        state.joinMissedEvents(through: items, closes: false)
+      }
+    }
     state.initialTranscriptIsFresh = true
     state.initialTranscriptRequestIsExternal = false
     state.isLoading = false

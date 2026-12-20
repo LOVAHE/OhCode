@@ -288,7 +288,7 @@ extension SessionFeature {
   func refreshBackgroundWork(_ state: inout State, for reason: RefreshReason) -> Effect<Action> {
     switch reason {
     case .resume:
-      guard !(state.streamIsHealthy && streamRestartsOnReturn(state)) else { return refreshFamily(&state) }
+      guard !(state.streamIsHealthy && streamRestartsOnReturn(state)) else { return .none }
       return .merge(refreshFamily(&state), refreshShells(&state), refreshJobs(&state))
     case .watchdog where state.isVisible
            && (state.hasBackgroundWork || state.isExternallyActive || !state.activeFamilySessionIDs.isEmpty || !state.shells.isEmpty):
@@ -317,13 +317,20 @@ extension SessionFeature {
 
   /// Read moments ago (the last visit's, restored with its snapshot).
   func familyIsFresh(_ state: State) -> Bool {
-    state.familyReadAt.map { date.now.timeIntervalSince($0) < 5 } == true
+    guard let readAt = state.familyReadAt else { return false }
+    let unchecked = state.activeFamilySessionIDs.subtracting(state.openWorkRead.examinedActiveSessionIDs)
+    guard unchecked.isEmpty || unchecked.isSubset(of: state.familySessions.lazy.map(\.id)) else { return false }
+    let lifetime: TimeInterval = state.streamIsHealthy && !streamRestartsOnReturn(state) ? 115 : 5
+    return date.now.timeIntervalSince(readAt) < lifetime
   }
 
   /// A family read's answer for this screen's family. `isLatest`: no read is
   /// queued behind it, so the family counts as fresh from now.
   private func applyFamily(_ state: inout State, _ family: OpenCodeSessionFamily, isLatest: Bool) -> Effect<Action> {
-    if isLatest { state.familyReadAt = date.now }
+    if isLatest {
+      state.familyReadAt = date.now
+      state.openWorkRead.examinedActiveSessionIDs = family.activeSessionIDs
+    }
     let selectedWasActive = state.isExternallyActive
     let previousFamilyIDs = state.familySessions.map(\.id)
     // Discovery requests can overlap invalidations. A narrower response
@@ -504,6 +511,7 @@ nonisolated struct OwedReads: Equatable, Sendable {
 /// it's never compared: tests assert the reads themselves.
 nonisolated struct VisitRead: Equatable, Sendable {
   private(set) var isStarted = false
+  var examinedActiveSessionIDs: Set<String> = []
 
   /// Whether to start the reads now.
   mutating func start() -> Bool {
@@ -513,7 +521,7 @@ nonisolated struct VisitRead: Equatable, Sendable {
   }
 
   /// The reads were cancelled before they answered: the next ask starts them.
-  mutating func cancel() { isStarted = false }
+  mutating func cancel() { self = Self() }
 
   static func == (lhs: Self, rhs: Self) -> Bool { true }
 }

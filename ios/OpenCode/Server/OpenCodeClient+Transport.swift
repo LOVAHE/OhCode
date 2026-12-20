@@ -298,8 +298,8 @@ nonisolated extension OpenCodeClient {
     let contact = server.persistenceID
     let idempotency = idempotency ?? RequestIdempotency(method: method)
     if method != "GET", !longPoll {
-      coalescer.invalidate(serverID: contact)
-      defer { coalescer.invalidate(serverID: contact) }
+      coalescer.invalidateMutation(serverID: contact, method: method, path: path)
+      defer { coalescer.invalidateMutation(serverID: contact, method: method, path: path) }
       return try await performUncoalesced(
         path: path, query: query, method: method, body: body, timeout: timeout,
         idempotency: idempotency, retry: retry, followsRedirects: followsRedirects,
@@ -317,7 +317,8 @@ nonisolated extension OpenCodeClient {
     let streamIsLive = link.streamIsOpen(contact)
       && (link.streamSilence(contact).map { $0 < HomeConnectionFeature.foregroundSilence } ?? false)
     let target = path + "?" + query.map { "\($0.name)=\($0.value ?? "")" }.joined(separator: "&")
-    return try await coalescer.read(.init(serverID: contact, target: target), reusesAnswers: streamIsLive) {
+    let reusesAnswers = streamIsLive && OpenCodeReadCoalescer.canReuseAnswer(for: path)
+    return try await coalescer.read(.init(serverID: contact, target: target), reusesAnswers: reusesAnswers) {
       do throws(OpenCodeClientError) {
         return .success(try await performUncoalesced(
           path: path, query: query, method: method, body: body, timeout: timeout,

@@ -3,8 +3,8 @@ import Foundation
 import Synchronization
 
 nonisolated final class OpenCodeReadCoalescer: Sendable {
-  static let window: Duration = .seconds(2)
-  private static let readLimit = 64
+  static let window: Duration = .seconds(3)
+  private static let readLimit = 128
 
   typealias Outcome = Result<OpenCodeClient.MeasuredResponse, OpenCodeClientError>
 
@@ -36,12 +36,163 @@ nonisolated final class OpenCodeReadCoalescer: Sendable {
     self.now = now
   }
 
+  static func canReuseAnswer(for path: String) -> Bool {
+    path != "/api/session/active"
+      && path != "/api/form"
+      && path != "/api/permission/request"
+      && !(path.hasPrefix("/api/session/") && path.hasSuffix("/inbox"))
+  }
+
+  private static func targetPath(_ target: String) -> Substring {
+    target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first ?? target[...]
+  }
+
+  private static func matchesPrefix(_ path: Substring, _ prefix: String) -> Bool {
+    path == prefix || (path.hasPrefix(prefix) && path.dropFirst(prefix.count).first == "/")
+  }
+
   func invalidate(serverID: String) {
     guard isEnabled else { return }
     state.withLock { servers in
       guard servers[serverID] != nil else { return }
       servers[serverID]?.epoch += 1
       servers[serverID]?.reads = [:]
+    }
+  }
+
+  func invalidate(serverID: String, matching predicate: (String) -> Bool) {
+    guard isEnabled else { return }
+    state.withLock { servers in
+      guard var server = servers[serverID], !server.reads.isEmpty else { return }
+      var changed = false
+      for target in Array(server.reads.keys) where predicate(target) {
+        server.reads[target] = nil
+        changed = true
+      }
+      if changed { servers[serverID] = server }
+    }
+  }
+
+  func invalidateMutation(serverID: String, method: String, path: String) {
+    if method == "POST", path.hasPrefix("/api/session/"), path.hasSuffix("/view") {
+      let rest = path.dropFirst("/api/session/".count).dropLast("/view".count)
+      if !rest.isEmpty, !rest.contains("/") {
+        let sessionPath = "/api/session/\(rest)"
+        invalidate(serverID: serverID) { target in
+          let path = Self.targetPath(target)
+          return path == "/api/session" || path == sessionPath
+        }
+        return
+      }
+    }
+    invalidate(serverID: serverID)
+  }
+
+  func observe(_ event: OpenCodeServerEvent, serverID: String) {
+    guard isEnabled else { return }
+    switch event {
+    case .connected:
+      invalidate(serverID: serverID)
+    case let .contentBatch(sessionID, events):
+      let affectsMessages = events.contains { event in
+        switch event {
+        case .reasoningStarted, .reasoningDelta, .reasoningEnded: false
+        default: true
+        }
+      }
+      guard affectsMessages else { return }
+      let prefix = "/api/session/\(sessionID)/message"
+      invalidate(serverID: serverID) { Self.matchesPrefix(Self.targetPath($0), prefix) }
+    case let .messageInvalidated(sessionID):
+      let sessionPrefix = "/api/session/\(sessionID)"
+      invalidate(serverID: serverID) { Self.matchesPrefix(Self.targetPath($0), sessionPrefix) }
+    case let .revertChanged(sessionID, _, _):
+      let sessionPrefix = "/api/session/\(sessionID)"
+      invalidate(serverID: serverID) { target in
+        let path = Self.targetPath(target)
+        return path == "/api/session" || path == "/api/session/children" || Self.matchesPrefix(path, sessionPrefix)
+      }
+    case let .sessionViewChanged(sessionID, _):
+      let sessionPath = "/api/session/\(sessionID)"
+      invalidate(serverID: serverID) { target in
+        let path = Self.targetPath(target)
+        return path == "/api/session" || path == sessionPath
+      }
+    case let .sessionRenamed(sessionID, _), let .sessionArchiveChanged(sessionID, _):
+      let sessionPath = "/api/session/\(sessionID)"
+      invalidate(serverID: serverID) { target in
+        let path = Self.targetPath(target)
+        return path == "/api/session" || path == "/api/session/children" || path == sessionPath
+      }
+    case let .sessionMoved(sessionID, _):
+      let sessionPrefix = "/api/session/\(sessionID)"
+      invalidate(serverID: serverID) { target in
+        let path = Self.targetPath(target)
+        return path == "/api/session"
+          || path == "/api/session/children"
+          || Self.matchesPrefix(path, sessionPrefix)
+          || Self.matchesPrefix(path, "/api/shell")
+          || Self.matchesPrefix(path, "/api/form")
+          || Self.matchesPrefix(path, "/api/permission/request")
+      }
+    case let .sessionCreated(sessionID, _), let .sessionDeleted(sessionID):
+      let sessionPrefix = "/api/session/\(sessionID)"
+      invalidate(serverID: serverID) { target in
+        let path = Self.targetPath(target)
+        return path == "/api/session"
+          || path == "/api/session/children"
+          || path == "/api/session/active"
+          || Self.matchesPrefix(path, sessionPrefix)
+      }
+    case let .executionStarted(sessionID):
+      let messagePrefix = "/api/session/\(sessionID)/message"
+      let inboxPath = "/api/session/\(sessionID)/inbox"
+      invalidate(serverID: serverID) { target in
+        let path = Self.targetPath(target)
+        return path == "/api/session"
+          || path == "/api/session/active"
+          || path == "/api/session/children"
+          || path == inboxPath
+          || Self.matchesPrefix(path, messagePrefix)
+      }
+    case let .executionEnded(sessionID):
+      let sessionPrefix = "/api/session/\(sessionID)"
+      invalidate(serverID: serverID) { target in
+        let path = Self.targetPath(target)
+        return path == "/api/session"
+          || path == "/api/session/active"
+          || path == "/api/session/children"
+          || Self.matchesPrefix(path, sessionPrefix)
+      }
+    case let .inputQueueChanged(sessionID, _):
+      let inboxPath = "/api/session/\(sessionID)/inbox"
+      let messagePrefix = "/api/session/\(sessionID)/message"
+      invalidate(serverID: serverID) { target in
+        let path = Self.targetPath(target)
+        return path == inboxPath || Self.matchesPrefix(path, messagePrefix)
+      }
+    case let .inputEnqueued(sessionID, _), let .inputCancelled(sessionID, _):
+      let inboxPath = "/api/session/\(sessionID)/inbox"
+      invalidate(serverID: serverID) { Self.targetPath($0) == inboxPath }
+    case .attentionChanged:
+      invalidate(serverID: serverID) { target in
+        let path = Self.targetPath(target)
+        return Self.matchesPrefix(path, "/api/form") || Self.matchesPrefix(path, "/api/permission/request")
+      }
+    case .shellStarted, .shellEnded:
+      invalidate(serverID: serverID) { Self.matchesPrefix(Self.targetPath($0), "/api/shell") }
+    case .jobUpdated:
+      invalidate(serverID: serverID) { Self.matchesPrefix(Self.targetPath($0), "/api/experimental/job") }
+    case .projectUpdated:
+      invalidate(serverID: serverID) { Self.matchesPrefix(Self.targetPath($0), "/api/project") }
+    case .catalogChanged:
+      invalidate(serverID: serverID) { target in
+        let path = Self.targetPath(target)
+        return Self.matchesPrefix(path, "/api/model")
+          || Self.matchesPrefix(path, "/api/provider")
+          || Self.matchesPrefix(path, "/api/config")
+          || Self.matchesPrefix(path, "/api/agent")
+      }
     }
   }
 

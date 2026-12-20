@@ -663,12 +663,12 @@ nonisolated extension OpenCodeClient {
               await OpenCodeReadCache.shared.forgetModelCatalogs(serverID: server.persistenceID)
             }
             childListings.observe(event, serverID: server.persistenceID)
-            readCoalescer.invalidate(serverID: server.persistenceID)
-            runWatch.observe(event, serverID: server.persistenceID)
             if case let .sessionViewChanged(sessionID, idle) = event,
                selfViewReceipts.consumeEcho(serverID: server.persistenceID, sessionID: sessionID, idle: idle) {
               continue
             }
+            readCoalescer.observe(event, serverID: server.persistenceID)
+            runWatch.observe(event, serverID: server.persistenceID)
             await batches.receive(event)
           }
           await batches.flush()

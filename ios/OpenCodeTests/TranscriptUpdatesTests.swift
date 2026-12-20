@@ -833,4 +833,244 @@ struct CachedTranscriptWatermarkTests {
       #expect(state.cachedTranscriptSnapshots.entries.first { $0.sessionID == "other" }?.watermark == 5_678)
     }
   }
+
+  @Test(arguments: ["append", "racedEcho", "earlierQueued"])
+  func streamConnectingMidResumeOnlyAdvancesPastPlacedUpdates(condition: String) async {
+    let target = session("ses_resume", updated: 30)
+    let added = OpenCodeTranscriptItem.userText(id: condition == "earlierQueued" ? "msg_000" : "msg_003", text: "New")
+    let echo = OpenCodeTranscriptItem.userText(id: "msg_004", text: "Later")
+    let page = [first, reply, added] + (condition == "racedEcho" ? [echo] : [])
+    let gate = AsyncStream<Void>.makeStream()
+    let since = LockIsolated<[Int64]>([])
+    let pages = LockIsolated(0)
+    var initial = SessionFeature.State(server: server, session: target, cachedItems: [first, reply])
+    initial.initialTranscriptIsFresh = true
+    initial.hasRenderedFirstContentFrame = true
+    initial.isVisible = true
+    initial.streamIsHealthy = true
+    initial.noteMissedEvents()
+    initial.noteTranscriptWatermark(1_000)
+    let store = TestStore(initialState: initial) { SessionFeature() } withDependencies: {
+      $0.continuousClock = ImmediateClock()
+      $0.serverLink.streamIsOpen = { _ in false }
+      $0.serverLink.streamSilence = { _ in nil }
+      $0.openCodeClient.getSession = { _, _ in target }
+      $0.openCodeClient.sessionFamily = { _, root in .init(sessions: [root], activeSessionIDs: []) }
+      $0.openCodeClient.familyPendingRequests = { _, _, _ in .init(permissions: [], forms: []) }
+      $0.openCodeClient.pendingInputs = { _, _ in [] }
+      $0.openCodeClient.runningShells = { _, _ in [] }
+      $0.openCodeClient.runningJobs = { _, _ in [] }
+      $0.openCodeClient.transcript = { _, _, _ in
+        pages.withValue { $0 += 1 }
+        return page
+      }
+      $0.openCodeClient.transcriptUpdates = { _, _, watermark, _ in
+        let call = since.withValue { $0.append(watermark); return $0.count }
+        if call == 1 {
+          for await _ in gate.stream { break }
+          return OpenCodeTranscriptUpdates(messages: [.init(id: added.id, items: [added])], watermark: 2_000, hasMore: false)
+        }
+        return OpenCodeTranscriptUpdates(messages: [], watermark: 2_500, hasMore: false)
+      }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.refreshRequested(.resume))
+    await store.send(.eventStreamConnected(server))
+    #expect(store.state.missedEvents?.refreshID == 1)
+    if condition == "racedEcho" {
+      await store.send(.inputEnqueued(.init(id: echo.id, text: "Later", delivery: .steer)))
+      #expect(store.state.echoedPromptIDs.contains(echo.id))
+    }
+    let before = store.state.items
+    gate.continuation.yield()
+    gate.continuation.finish()
+    await store.receive(\.refreshResponse)
+    #expect(store.state.missedEvents != nil)
+    if condition == "append" {
+      #expect(store.state.items == page)
+      #expect(store.state.transcriptWatermark?.value == 2_000)
+      await store.receive(.refreshRequested(.reconnect))
+      await store.receive(\.refreshResponse)
+      #expect(store.state.transcriptWatermark?.value == 2_500)
+      #expect(since.value == [1_000, 2_000])
+      #expect(pages.value == 0)
+    } else {
+      #expect(store.state.items == before)
+      #expect(store.state.transcriptWatermark == nil)
+      await store.receive(.refreshRequested(.invalidation))
+      await store.receive(\.refreshResponse)
+      #expect(since.value == [1_000])
+      #expect(pages.value == 1)
+    }
+    #expect(store.state.missedEvents == nil)
+    #expect(store.state.items == page)
+    await store.finish()
+  }
+
+  @Test func optimisticViewedTimeDoesNotSuppressAReceiptButAnAcknowledgementDoes() async {
+    let target = session("ses_receipt", updated: 30)
+    var initial = SessionFeature.State(server: server, session: target, cachedItems: [first, reply])
+    initial.isVisible = true
+    initial.initialTranscriptIsFresh = true
+    initial.hasRenderedFirstContentFrame = true
+    let receipts = LockIsolated<[Int64]>([])
+    let store = TestStore(initialState: initial) { SessionFeature() } withDependencies: {
+      $0.openCodeClient.getSession = { _, _ in
+        var unread = target
+        unread.viewedMilliseconds = 500
+        return unread
+      }
+      $0.openCodeClient.transcript = { _, _, _ in [first, reply] }
+      $0.openCodeClient.viewSession = { _, _, idle in receipts.withValue { $0.append(idle) } }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.refreshRequested(.invalidation))
+    await store.receive(\.refreshResponse)
+    await store.receive(.viewAcknowledged(sessionID: target.id, idle: 1_000))
+    await store.send(.refreshRequested(.invalidation))
+    await store.receive(\.refreshResponse)
+    await store.finish()
+    #expect(receipts.value == [1_000])
+    #expect(store.state.session?.viewedMilliseconds == 1_000)
+  }
+
+  @Test func runningCompactionSkipsUpdatesWatermarkForInvalidation() {
+    let target = session("ses_compact", updated: 30)
+    let running = OpenCodeTranscriptItem.compaction(id: "msg_003", info: OpenCodeCompaction(status: .running))
+    var state = SessionFeature.State(server: server, session: target, cachedItems: [first, reply, running])
+    state.initialTranscriptIsFresh = true
+    state.noteTranscriptWatermark(1_000)
+    #expect(state.updatesWatermark(for: .invalidation) == nil)
+    #expect(state.updatesWatermark(for: .settlement(messageID: "msg_002")) == nil)
+  }
+
+  @Test func switchSnapshotRestoresOnlyAMatchingExhaustedEdgeAndNeverAStaleCursor() {
+    let target = session("ses_switch", updated: 30)
+    var exhausted = SessionFeature.State(server: server, session: target, cachedItems: [first, reply])
+    exhausted.earlierHistory = .exhausted
+    let exhaustedSnapshot = SessionFeature.SwitchSnapshot(exhausted)!
+
+    var reopenedSame = SessionFeature.State(server: server, session: target, cachedItems: [first, reply])
+    exhaustedSnapshot.restore(into: &reopenedSame)
+    #expect(reopenedSame.earlierHistory == .exhausted)
+
+    var reopenedTruncated = SessionFeature.State(server: server, session: target, cachedItems: [reply])
+    exhaustedSnapshot.restore(into: &reopenedTruncated)
+    #expect(reopenedTruncated.earlierHistory == .unknownEdge)
+
+    var paging = SessionFeature.State(server: server, session: target, cachedItems: [first, reply])
+    paging.earlierHistory = .paging(cursor: "cur_1")
+    paging.earlierHistoryInsertionID = first.id
+    let pagingSnapshot = SessionFeature.SwitchSnapshot(paging)!
+
+    var reopenedPaging = SessionFeature.State(server: server, session: target, cachedItems: [first, reply])
+    pagingSnapshot.restore(into: &reopenedPaging)
+    reopenedPaging.refresh = .init(id: 1, reason: .open)
+    #expect(reopenedPaging.earlierHistory == .unknownEdge)
+    #expect(reopenedPaging.earlierHistoryInsertionID == nil)
+    #expect(!reopenedPaging.hasEarlierItems)
+  }
+
+  @Test func restartingStreamSkipsPreConnectFamilyWalk() async {
+    let target = session("ses_family", updated: 30)
+    let families = LockIsolated(0)
+    var state = SessionFeature.State(server: server, session: target, cachedItems: [first, reply])
+    state.streamIsHealthy = true
+    state.initialTranscriptIsFresh = true
+    state.hasRenderedFirstContentFrame = true
+    state.noteTranscriptWatermark(1_000)
+    let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
+      $0.continuousClock = ImmediateClock()
+      $0.date.now = Date(timeIntervalSince1970: 150)
+      $0.serverLink.streamIsOpen = { _ in false }
+      $0.serverLink.streamSilence = { _ in nil }
+      $0.openCodeClient.getSession = { _, _ in target }
+      $0.openCodeClient.transcriptUpdates = { _, _, watermark, _ in
+        OpenCodeTranscriptUpdates(messages: [], watermark: watermark, hasMore: false)
+      }
+      $0.openCodeClient.sessionFamily = { _, root in
+        families.withValue { $0 += 1 }
+        return .init(sessions: [root], activeSessionIDs: [])
+      }
+      $0.openCodeClient.runningShells = { _, _ in [] }
+      $0.openCodeClient.runningJobs = { _, _ in [] }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.refreshRequested(.resume))
+    await store.receive(\.refreshResponse)
+    #expect(families.value == 0)
+    await store.finish()
+  }
+
+  @Test func unrelatedActivityDoesNotRepeatTheVisitsFamilyWalkOnFirstFrame() async {
+    let target = session("ses_family", updated: 30)
+    let families = LockIsolated(0)
+    var initial = SessionFeature.State(server: server, session: target, cachedItems: [first, reply])
+    initial.initialTranscriptIsFresh = true
+    let store = TestStore(initialState: initial) { SessionFeature() } withDependencies: {
+      $0.date.now = Date(timeIntervalSince1970: 150)
+      $0.dictation.prepare = {}
+      $0.openCodeClient.sessionFamily = { _, root in
+        families.withValue { $0 += 1 }
+        return .init(sessions: [root], activeSessionIDs: ["unrelated"])
+      }
+      $0.openCodeClient.runningShells = { _, _ in [] }
+      $0.openCodeClient.runningJobs = { _, _ in [] }
+      $0.openCodeClient.familyPendingRequests = { _, _, _ in .init(permissions: [], forms: []) }
+      $0.openCodeClient.pendingInputs = { _, _ in [] }
+      $0.openCodeClient.modelCatalog = { _, _ in .init(models: []) }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.task)
+    await store.receive(\.familyResponse)
+    #expect(store.state.activeFamilySessionIDs == ["unrelated"])
+    await store.send(.firstContentFrameRendered)
+    await store.send(.requestsConnectionChanged(false))
+    await store.finish()
+    #expect(families.value == 1)
+  }
+
+  @Test(arguments: [true, false])
+  func liveStreamReusesAFamilySnapshotOnlyWhenEveryActiveSessionIsListed(unlisted: Bool) async {
+    let target = session("ses_family", updated: 30)
+    let child = OpenCodeSession(
+      id: "ses_child", title: "Child", projectID: "p", directory: "/project",
+      updatedAt: .distantPast, parentID: target.id
+    )
+    let families = LockIsolated(0)
+    let requests = LockIsolated<[[String]]>([])
+    var warm = SessionFeature.State(server: server, session: target, cachedItems: [first, reply])
+    warm.streamIsHealthy = true
+    warm.initialTranscriptIsFresh = true
+    warm.familyReadAt = Date(timeIntervalSince1970: 100)
+    if !unlisted { warm.familySessions.append(child) }
+    warm.activeFamilySessionIDs = [child.id]
+    let warmStore = TestStore(initialState: warm) { SessionFeature() } withDependencies: {
+      $0.date.now = Date(timeIntervalSince1970: 150)
+      $0.serverLink.streamIsOpen = { _ in true }
+      $0.serverLink.streamSilence = { _ in .seconds(1) }
+      $0.dictation.prepare = {}
+      $0.openCodeClient.sessionFamily = { _, root in
+        families.withValue { $0 += 1 }
+        return .init(sessions: [root, child], activeSessionIDs: [child.id])
+      }
+      $0.openCodeClient.runningShells = { _, _ in [] }
+      $0.openCodeClient.runningJobs = { _, _ in [] }
+      $0.openCodeClient.familyPendingRequests = { _, ids, _ in
+        requests.withValue { $0.append(ids) }
+        return .init(permissions: [], forms: [])
+      }
+      $0.openCodeClient.pendingInputs = { _, _ in [] }
+      $0.openCodeClient.modelCatalog = { _, _ in .init(models: []) }
+    }
+    warmStore.exhaustivity = .off(showSkippedAssertions: false)
+    await warmStore.send(.firstContentFrameRendered)
+    await warmStore.receive(\.pendingRequestsResponse)
+    #expect(families.value == (unlisted ? 1 : 0))
+    #expect(requests.value == [[target.id, child.id]])
+    await warmStore.send(.requestsConnectionChanged(false))
+    await warmStore.finish()
+  }
 }
