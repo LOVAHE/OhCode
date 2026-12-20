@@ -40,7 +40,6 @@ struct DrawerUsageCard: View {
   let store: StoreOf<DrawerUsageFeature>
   let server: OpenCodeServer
   @ScaledMetric(relativeTo: .body) private var width: CGFloat = 300
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var contentHeight: CGFloat?
 
   init(store: StoreOf<DrawerUsageFeature>, server: OpenCodeServer) {
@@ -55,19 +54,17 @@ struct DrawerUsageCard: View {
     let height = contentHeight ?? Self.estimatedHeight
     VStack(alignment: .leading, spacing: 0) {
       header(hasUsage: usage != nil)
-      ScrollViewReader { proxy in
-        ScrollView {
-          TimelineView(.everyMinute) { context in
-            content(usage: usage, now: context.date, proxy: proxy)
-          }
-          .padding(.horizontal, 16)
-          .padding(.top, 4)
-          .padding(.bottom, 16)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { contentHeight = $0 }
+      ScrollView {
+        TimelineView(.everyMinute) { context in
+          content(usage: usage, now: context.date)
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { contentHeight = $0 }
       }
+      .scrollBounceBehavior(.basedOnSize)
       .frame(idealHeight: height, maxHeight: height)
     }
     .frame(idealWidth: width, maxWidth: width)
@@ -108,15 +105,11 @@ struct DrawerUsageCard: View {
   }
 
   @ViewBuilder
-  private func content(usage: OMPUsage?, now: Date, proxy: ScrollViewProxy) -> some View {
+  private func content(usage: OMPUsage?, now: Date) -> some View {
     if let usage {
       VStack(alignment: .leading, spacing: 18) {
-        if let marquee = UsageMarquee(usage: usage, forecast: store.forecast) {
-          UsageMarqueeSign(marquee: marquee) { report in
-            withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) {
-              proxy.scrollTo(report, anchor: .top)
-            }
-          }
+        if let outlook = UsageOutlook(usage: usage, forecast: store.forecast) {
+          UsageOutlookCard(outlook: outlook, isCompact: true)
         }
         if usage.reports.isEmpty {
           Text("No Subscriptions to Show")
@@ -125,7 +118,6 @@ struct DrawerUsageCard: View {
         }
         ForEach(usage.reports.indices, id: \.self) { index in
           DrawerUsageReportSection(report: usage.reports[index], forecast: store.forecast, now: now)
-            .id(index)
         }
         footer(usage)
       }
@@ -162,7 +154,6 @@ struct DrawerUsagePage: View {
   let navigator: SettingsNavigator
   let sidebarShown: Bool?
   let onOpenSessions: () -> Void
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     NavigationStack {
@@ -178,23 +169,12 @@ struct DrawerUsagePage: View {
   }
 
   private func list(now: Date) -> some View {
-    ScrollViewReader { proxy in
-      list(now: now, proxy: proxy)
-    }
-  }
-
-  private func list(now: Date, proxy: ScrollViewProxy) -> some View {
     List {
       if let usage = store.usage {
-        if let marquee = UsageMarquee(usage: usage, forecast: store.forecast) {
+        if let outlook = UsageOutlook(usage: usage, forecast: store.forecast) {
           Section {
-            UsageMarqueeSign(marquee: marquee) { report in
-              withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) {
-                proxy.scrollTo(report, anchor: .top)
-              }
-            }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
+            UsageOutlookCard(outlook: outlook)
+              .listRowInsets(EdgeInsets())
           }
         }
         if usage.reports.isEmpty {
@@ -209,7 +189,6 @@ struct DrawerUsagePage: View {
           Section {
             DrawerUsageReportSection(report: usage.reports[index], forecast: store.forecast, now: now, startsExpanded: true)
               .padding(.vertical, 6)
-              .id(index)
           } footer: {
             if index == usage.reports.count - 1 { updated(usage) }
           }

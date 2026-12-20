@@ -1021,19 +1021,20 @@ window and every path below is off there (`SceneWindows.isSupported`,
   only the list and an Archived pill where New Session sits in Classic; Classic keeps New
   Session, Settings, Usage and search in the drawer.
 - Usage (the Tabs page `DrawerUsagePage`, and Classic's drawer popover `DrawerUsageCard`)
-  leads with the pace sign (`UsageMarqueeSign`, `usage-pace-headline`): a full-width glass
-  capsule that is an LED dot matrix (`usageMarqueeFragment`, the scopes' LEDs) spelling
-  each subscription's verdict for its tightest window, `CLAUDE · USE LESS · 303%`, in
-  green (Use More), red (Use Less) or the theme accent (On Pace); a subscription without
-  a pace forecast (older gateways) shows its highest used share in the theme's text colour.
-  One subscription that fits stands still (dropping its name before it scrolls); several
-  scroll as a marquee from the tightest, one column at a time at 15 fps, with a short
-  afterglow. It sweeps in on appear, cross-fades when the data changes, and draws nothing
-  while hidden, scrolled away or the scene is inactive; a still sign stops its display
-  link. Under Reduce Motion it stands still and cross-fades to the next subscription
-  every 4 s. Tapping it scrolls to that subscription's card; VoiceOver reads every
-  verdict and offers a Show action per subscription. The subscription cards beneath keep
-  their layout; on the Tabs page their forecasts start expanded.
+  leads with one overall answer (`UsageOutlook`, `UsageOutlookCard`, `usage-pace-headline`):
+  a full-width card whose only text is the verdict, over a dot-matrix ripple
+  (`usageRippleFragment`, the scopes' LEDs). Use Less (red) when any subscription's
+  tightest window runs out before reset, Use More (green) when every subscription with a
+  forecast has room, otherwise On Pace (theme accent); without any pace forecast (older
+  gateways) it shows the highest used share in the theme's text colour. The ripple's
+  energy follows the highest projected use at reset: a slow, low, wide ripple with room to
+  spare, a faster, higher, tighter one when over pace. It spreads from behind the verdict
+  on appear and when the data changes, slows to a still frame within about 3–4 s and
+  stops its display link; it draws at 30 fps at most and nothing while hidden or the scene
+  is inactive. Under Reduce Motion it is that still frame. VoiceOver reads it as one
+  sentence (“Overall: use less — Gemini runs out before reset”). The subscription cards
+  beneath keep their layout; on the Tabs page their forecasts start expanded. Classic's
+  popover shows a shorter card.
 - Root (D-145 option 2): the connection card; then Appearance, Sessions, Voice, and
   Notifications; What’s New, **Controls & Shortcuts** (`settings-controls-and-shortcuts`) and
   **Send Feedback** (`settings-feedback`); Server Details while

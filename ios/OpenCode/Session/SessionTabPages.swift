@@ -209,38 +209,42 @@ struct SessionSearchOverlay: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var focused: Bool
   @State private var isOpen = false
-  @State private var windowBottom: CGFloat?
   @ScaledMetric(relativeTo: .body) private var height: CGFloat = 56
   @Namespace private var glass
 
   private static let recentLimit = 30
 
   var body: some View {
-    VStack(spacing: 0) {
-      results
-        .opacity(isOpen ? 1 : 0)
-        .allowsHitTesting(isOpen)
-        .accessibilityHidden(!isOpen)
-      controls
+    ComposerKeyboardMorph(focused: focused, expanded: false, pinned: false, reducedMotion: reduceMotion) {
+      VStack(spacing: 0) {
+        results
+          .opacity(isOpen ? 1 : 0)
+          .allowsHitTesting(isOpen)
+          .accessibilityHidden(!isOpen)
+        controls
+          .modifier(SearchKeyboardDock())
+      }
     }
+    .ignoresSafeArea(.keyboard)
     .background(ThemePalette.canvas.opacity(isOpen ? 1 : 0).ignoresSafeArea())
-    .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom in
-      if !focused, windowBottom == nil { windowBottom = bottom }
-    }
     .onAppear {
-      withAnimation(Motion.surface.animation(reduceMotion: reduceMotion)) { isOpen = true }
+      withAnimation(morph) { isOpen = true }
       focused = true
     }
     .screenName("Search")
   }
 
+  private var morph: Animation {
+    DockedKeyboard.focusAnimation ?? Motion.reduced.animation(reduceMotion: true)
+  }
+
   private func close() {
-    focused = false
-    withAnimation(Motion.surface.animation(.exit, reduceMotion: reduceMotion), completionCriteria: .removed) {
+    withAnimation(morph, completionCriteria: .logicallyComplete) {
       isOpen = false
     } completion: {
       onClose()
     }
+    focused = false
   }
 
   private var query: String { store.search.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -323,22 +327,15 @@ struct SessionSearchOverlay: View {
       }
       GlassEffectContainer(spacing: SessionTabBarMetrics.glassSpacing) {
         HStack(spacing: SessionTabBarMetrics.gap) {
-          if isOpen {
-            field
-            closeButton
-          } else {
+          if !isOpen {
             SessionTabCapsule(context: tabBar, height: height, isInteractive: false)
               .glassEffectID("tabs", in: glass)
               .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
-            Spacer(minLength: SessionTabBarMetrics.gap)
-            Image(systemName: "magnifyingglass")
-              .font(.body.weight(.semibold))
-              .foregroundStyle(.primary)
-              .frame(width: height, height: height)
-              .openCodeGlass(in: .circle, clear: true)
-              .glassEffectID("search", in: glass)
-              .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
-              .accessibilityHidden(true)
+              .layoutPriority(1)
+          }
+          field
+          if isOpen {
+            closeButton
           }
         }
       }
@@ -346,9 +343,6 @@ struct SessionSearchOverlay: View {
     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     .padding(.horizontal, ComposerTunables.horizontalMargin.value)
     .padding(.top, 8)
-    .padding(.bottom, focused
-      ? ComposerTunables.keyboardGap.value
-      : ComposerTunables.restingBottomGap(windowBottom: windowBottom))
   }
 
   private var chips: some View {
@@ -393,15 +387,17 @@ struct SessionSearchOverlay: View {
   private var field: some View {
     HStack(spacing: 8) {
       Image(systemName: "magnifyingglass")
-        .foregroundStyle(.secondary)
+        .font(.body.weight(isOpen ? .regular : .semibold))
+        .foregroundStyle(isOpen ? .secondary : .primary)
         .accessibilityHidden(true)
       TextField("Search", text: $store.search)
         .font(.body)
         .focused($focused)
         .submitLabel(.search)
         .autocorrectionDisabled()
+        .opacity(isOpen ? 1 : 0)
         .accessibilityIdentifier("search-field")
-      if !store.search.isEmpty {
+      if isOpen, !store.search.isEmpty {
         Button {
           store.search = ""
         } label: {
@@ -414,11 +410,29 @@ struct SessionSearchOverlay: View {
         .accessibilityLabel("Clear Search")
       }
     }
-    .padding(.leading, 16)
-    .padding(.trailing, store.search.isEmpty ? 16 : 2)
-    .frame(maxWidth: .infinity, minHeight: height)
-    .openCodeGlass(in: .capsule)
+    .padding(.leading, isOpen ? 16 : SearchFieldMetrics.closedInset(height))
+    .padding(.trailing, isOpen && !store.search.isEmpty ? 2 : isOpen ? 16 : 0)
+    .frame(width: isOpen ? nil : height, height: height, alignment: .leading)
+    .frame(maxWidth: isOpen ? .infinity : height, alignment: .leading)
+    .clipShape(.capsule)
+    .openCodeGlass(in: .capsule, clear: true)
     .glassEffectID("search", in: glass)
     .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
+  }
+}
+
+private enum SearchFieldMetrics {
+  static let glyph: CGFloat = 20
+
+  static func closedInset(_ height: CGFloat) -> CGFloat { (height - glyph) / 2 }
+}
+
+private struct SearchKeyboardDock: ViewModifier {
+  @Environment(ComposerKeyboardProgress.self) private var keyboard
+
+  func body(content: Content) -> some View {
+    content
+      .modifier(ComposerKeyboardSpacing())
+      .padding(.bottom, keyboard.keyboardHeight)
   }
 }
