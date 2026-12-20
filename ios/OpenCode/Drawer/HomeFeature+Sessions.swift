@@ -144,7 +144,7 @@ extension HomeFeature {
     case let .delegate(delegate):
       switch delegate {
       case let .openSession(session):
-        state.selectTab(.newSession)
+        state.selectTab(.chat)
         state.pendingDeletion = nil
         state.pendingRename = nil
         state.clearSessionCovers()

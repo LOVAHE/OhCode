@@ -15,6 +15,7 @@ struct DrawerNavigation<Root: View>: View {
     NavigationStack {
       root
         .toolbar(.hidden, for: .navigationBar)
+        .containerBackground(ThemePalette.canvas, for: .navigation)
         .navigationDestination(
           isPresented: Binding(
             get: { store.archiveStatus.archived.isShown },
@@ -85,7 +86,8 @@ struct ArchivedSessionsPage: View {
         }
       }
     }
-    .background(ThemePalette.canvas)
+    .background(ThemePalette.canvas.ignoresSafeArea())
+    .containerBackground(ThemePalette.canvas, for: .navigation)
     .navigationTitle("Archived")
     .navigationBarTitleDisplayMode(.inline)
     .searchable(

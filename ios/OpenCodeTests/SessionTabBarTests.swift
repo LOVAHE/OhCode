@@ -5,16 +5,11 @@ import Testing
 
 @MainActor
 struct SessionTabBarTests {
-  @Test func newSessionIsSelectedOnlyOnTheDraft() {
-    #expect(SessionTabBarSelection.selected(page: .newSession, isDraft: true) == .newSession)
-    #expect(SessionTabBarSelection.selected(page: .newSession, isDraft: false) == nil)
-  }
-
-  @Test func usageAndSettingsAreSelectedWhileShown() {
-    for isDraft in [true, false] {
-      #expect(SessionTabBarSelection.selected(page: .usage, isDraft: isDraft) == .usage)
-      #expect(SessionTabBarSelection.selected(page: .settings, isDraft: isDraft) == .settings)
-    }
+  @Test func dragPicksTheTabUnderTheFinger() {
+    #expect(SessionTabBarSelection.index(at: -10, width: 300, count: 3) == 0)
+    #expect(SessionTabBarSelection.index(at: 150, width: 300, count: 3) == 1)
+    #expect(SessionTabBarSelection.index(at: 299, width: 300, count: 3) == 2)
+    #expect(SessionTabBarSelection.index(at: 400, width: 300, count: 3) == 2)
   }
 
   @Test func selectingATabShowsOnlyItsPage() async {
@@ -35,8 +30,8 @@ struct SessionTabBarTests {
     #expect(store.state.selectedTab == .settings)
     #expect(!store.state.isUsageShown)
 
-    await store.send(.tabSelected(.newSession))
-    #expect(store.state.selectedTab == .newSession)
+    await store.send(.tabSelected(.chat))
+    #expect(store.state.selectedTab == .chat)
     #expect(!store.state.coversSessionWithPage)
   }
 

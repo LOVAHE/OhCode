@@ -24,13 +24,13 @@ extension SharedKey where Self == AppStorageKey<SessionNavigationStyle>.Default 
 }
 
 nonisolated enum SessionTabBarTab: Hashable, CaseIterable, Sendable {
-  case newSession
+  case chat
   case usage
   case settings
 
   var title: String {
     switch self {
-    case .newSession: "New Session"
+    case .chat: "Chat"
     case .usage: "Usage"
     case .settings: "Settings"
     }
@@ -38,7 +38,7 @@ nonisolated enum SessionTabBarTab: Hashable, CaseIterable, Sendable {
 
   func symbol(selected: Bool) -> String {
     switch self {
-    case .newSession: "square.and.pencil"
+    case .chat: selected ? "bubble.left.fill" : "bubble.left"
     case .usage: selected ? "chart.bar.fill" : "chart.bar"
     case .settings: selected ? "gearshape.fill" : "gearshape"
     }
@@ -46,7 +46,7 @@ nonisolated enum SessionTabBarTab: Hashable, CaseIterable, Sendable {
 
   var identifier: String {
     switch self {
-    case .newSession: "session-tab-new-session"
+    case .chat: "session-tab-chat"
     case .usage: "session-tab-usage"
     case .settings: "session-tab-settings"
     }
@@ -54,10 +54,6 @@ nonisolated enum SessionTabBarTab: Hashable, CaseIterable, Sendable {
 }
 
 nonisolated enum SessionTabBarSelection {
-  static func selected(page: SessionTabBarTab, isDraft: Bool) -> SessionTabBarTab? {
-    page == .newSession && !isDraft ? nil : page
-  }
-
   static func index(at x: CGFloat, width: CGFloat, count: Int) -> Int {
     guard width > 0, count > 0 else { return 0 }
     return min(max(Int(x / (width / CGFloat(count))), 0), count - 1)

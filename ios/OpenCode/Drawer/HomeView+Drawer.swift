@@ -408,29 +408,37 @@ extension HomeView {
     guard navigationStyle.showsTabBar else { return nil }
     let isDraft = store.sessionDetail?.session == nil
     return SessionTabBarContext(
-      selected: SessionTabBarSelection.selected(page: store.selectedTab, isDraft: isDraft),
-      canStartNewSession: isDraft || store.connectionStatus != .disconnected,
+      selected: store.selectedTab,
+      canStartNewSession: store.selectedTab != .chat || isDraft || store.connectionStatus != .disconnected,
+      isSearching: isTabSearching,
       onSelect: { tabTapped($0) },
       onSearch: { isTabSearching = true }
     )
   }
 
   private func tabTapped(_ tab: SessionTabBarTab) {
-    if tab != .newSession, tab == store.selectedTab {
-      tabReselect.request(tab)
+    guard tab != store.selectedTab else {
+      switch tab {
+      case .chat:
+        guard store.sessionDetail?.session != nil else { return }
+        haptics.play(.selection)
+        startNewSessionFromDrawer()
+      case .usage, .settings:
+        tabReselect.request(tab)
+      }
       return
     }
-    let isDraft = store.sessionDetail?.session == nil
-    if tab != store.selectedTab || !isDraft { haptics.play(.selection) }
-    switch tab {
-    case .newSession:
-      if isDraft {
-        showSessionPage()
-      } else {
-        startNewSessionFromDrawer()
-      }
-    case .usage, .settings:
+    haptics.play(.selection)
+    guard tab == .chat else {
       store.send(.tabSelected(tab))
+      return
+    }
+    if store.sessionDetail?.session == nil,
+       let last = store.lastViewedSessionIDs[store.server.persistenceID],
+       store.sessions.contains(where: { $0.id == last }) {
+      store.send(.sessionTapped(last))
+    } else {
+      showSessionPage()
     }
   }
 
@@ -445,7 +453,7 @@ extension HomeView {
   }
 
   func showSessionPage() {
-    if store.selectedTab != .newSession { store.send(.tabSelected(.newSession)) }
+    if store.selectedTab != .chat { store.send(.tabSelected(.chat)) }
   }
 }
 

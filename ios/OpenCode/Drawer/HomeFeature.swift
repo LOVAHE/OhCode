@@ -403,7 +403,7 @@ struct HomeFeature {
     var coversSessionWithPage: Bool { isSettingsShown || isUsageShown }
 
     var selectedTab: SessionTabBarTab {
-      isSettingsShown ? .settings : isUsageShown ? .usage : .newSession
+      isSettingsShown ? .settings : isUsageShown ? .usage : .chat
     }
 
     mutating func selectTab(_ tab: SessionTabBarTab) {
@@ -413,7 +413,7 @@ struct HomeFeature {
 
     mutating func showSessionPage() {
       @SharedReader(.sessionNavigationStyle) var style
-      if style.showsTabBar { selectTab(.newSession) } else { isUsageShown = false }
+      if style.showsTabBar { selectTab(.chat) } else { isUsageShown = false }
     }
 
     /// Where arriving shares are taking the screen: until it's there, the

@@ -38,11 +38,11 @@ struct SessionTabPages: ViewModifier {
     }
   }
 
-  private var page: SessionTabBarTab { tabBar == nil || isSuspended ? .newSession : store.selectedTab }
+  private var page: SessionTabBarTab { tabBar == nil || isSuspended ? .chat : store.selectedTab }
 
   func body(content: Content) -> some View {
     content
-      .accessibilityHidden(page != .newSession || isSearching)
+      .accessibilityHidden(page != .chat || isSearching)
       .overlay {
         if let tabBar {
           ZStack {
@@ -55,16 +55,18 @@ struct SessionTabPages: ViewModifier {
                   sidebarShown: sidebarShown,
                   onOpenSessions: onOpenSessions
                 )
+                .background(ThemePalette.groupedCanvas.ignoresSafeArea())
                 .tabPage(shown: page == .usage)
               }
               if visited.contains(.settings) {
                 settings
                   .id(settingsIdentity)
+                  .background(ThemePalette.groupedCanvas.ignoresSafeArea())
                   .tabPage(shown: page == .settings)
               }
             }
             .safeAreaPadding(.bottom, barRoom)
-            if page != .newSession {
+            if page != .chat {
               SessionTabPageBar(context: tabBar, room: $barRoom)
                 .transition(.opacity)
             }
@@ -74,12 +76,17 @@ struct SessionTabPages: ViewModifier {
         }
       }
       .overlay {
-        if isSearching, tabBar != nil, !isSuspended {
-          SessionSearchOverlay(store: store, scope: $searchScope, onOpen: onOpenSession, onClose: onEndSearch)
-            .transition(.opacity)
+        if isSearching, let tabBar, !isSuspended {
+          SessionSearchOverlay(
+            store: store,
+            scope: $searchScope,
+            tabBar: tabBar,
+            sessionsButton: sessionsButton,
+            onOpen: onOpenSession,
+            onClose: onEndSearch
+          )
         }
       }
-      .animation(Motion.swap.animation(reduceMotion: reducedMotion), value: isSearching)
       .onChange(of: page, initial: true) { _, page in
         visited.insert(page)
         if page == .usage { usageStore.send(.opened(store.server)) }
@@ -91,7 +98,7 @@ struct SessionTabPages: ViewModifier {
         switch reselect.tab {
         case .usage: usageNavigator.reselect()
         case .settings: settingsNavigator.reselect()
-        case .newSession, nil: break
+        case .chat, nil: break
         }
       }
   }
@@ -112,8 +119,15 @@ struct SessionTabPages: ViewModifier {
       home: store,
       navigator: settingsNavigator,
       onClose: nil,
+      sessionsButton: sessionsButton
+    )
+  }
+
+  private var sessionsButton: TabPageSessionsButton {
+    TabPageSessionsButton(
       sidebarShown: sidebarShown,
-      onOpenSessions: onOpenSessions
+      badge: sidebarShown == true ? nil : store.state.drawerBadge(excluding: store.sessionDetail?.session?.id),
+      action: onOpenSessions
     )
   }
 }
@@ -137,23 +151,44 @@ private extension View {
 
 struct TabPageSessionsButton: View {
   let sidebarShown: Bool?
+  let badge: DrawerBadge?
   let action: () -> Void
 
   var body: some View {
-    let title = sidebarShown == nil ? "Open sessions" : sidebarShown == true ? "Hide sidebar" : "Show sidebar"
-    Button(title, systemImage: sidebarShown == nil ? "line.3.horizontal" : "sidebar.left", action: action)
-      .accessibilityIdentifier("tab-page-sessions")
+    let size = HeaderBlurTunables.buttonSize.value
+    if sidebarShown != nil {
+      Button(action: action) {
+        Image(systemName: "sidebar.left")
+          .font(.body.weight(.semibold))
+          .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+          .foregroundStyle(.primary)
+          .openCodeGlassCircle(size)
+          .overlay(alignment: .topTrailing) { DrawerBadgeDot(badge: badge) }
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(sidebarShown == true ? "Hide sidebar" : "Show sidebar")
+    } else {
+      DrawerButton(badge: badge, notice: nil, maxWidth: size, size: size, onOpenSessions: action, onNoticeTapped: { _ in })
+    }
   }
 }
 
 extension View {
-  func tabPageRoot(navigator: SettingsNavigator, sidebarShown: Bool?, onOpenSessions: @escaping () -> Void) -> some View {
+  func tabPageRoot(navigator: SettingsNavigator, sessionsButton: TabPageSessionsButton) -> some View {
     toolbar {
       ToolbarItem(placement: .topBarLeading) {
-        TabPageSessionsButton(sidebarShown: sidebarShown, action: onOpenSessions)
+        sessionsButton
       }
+      .sharedBackgroundVisibility(.hidden)
     }
     .background { SettingsNavigationReader(navigator: navigator).frame(width: 0, height: 0) }
+  }
+
+  func tabPageRoot(navigator: SettingsNavigator, sidebarShown: Bool?, onOpenSessions: @escaping () -> Void) -> some View {
+    tabPageRoot(
+      navigator: navigator,
+      sessionsButton: TabPageSessionsButton(sidebarShown: sidebarShown, badge: nil, action: onOpenSessions)
+    )
   }
 }
 
@@ -166,21 +201,45 @@ private struct SessionSearchRow: Identifiable {
 struct SessionSearchOverlay: View {
   @Bindable var store: StoreOf<HomeFeature>
   @Binding var scope: SessionSearchScope
+  let tabBar: SessionTabBarContext
+  let sessionsButton: TabPageSessionsButton
   let onOpen: (String) -> Void
   let onClose: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var focused: Bool
-  @ScaledMetric(relativeTo: .body) private var fieldHeight: CGFloat = 48
+  @State private var isOpen = false
+  @State private var windowBottom: CGFloat?
+  @ScaledMetric(relativeTo: .body) private var height: CGFloat = 56
+  @Namespace private var glass
 
   private static let recentLimit = 30
 
   var body: some View {
     VStack(spacing: 0) {
       results
+        .opacity(isOpen ? 1 : 0)
+        .allowsHitTesting(isOpen)
+        .accessibilityHidden(!isOpen)
       controls
     }
-    .background(ThemePalette.canvas.ignoresSafeArea())
-    .onAppear { focused = true }
+    .background(ThemePalette.canvas.opacity(isOpen ? 1 : 0).ignoresSafeArea())
+    .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom in
+      if !focused, windowBottom == nil { windowBottom = bottom }
+    }
+    .onAppear {
+      withAnimation(Motion.surface.animation(reduceMotion: reduceMotion)) { isOpen = true }
+      focused = true
+    }
     .screenName("Search")
+  }
+
+  private func close() {
+    focused = false
+    withAnimation(Motion.surface.animation(.exit, reduceMotion: reduceMotion), completionCriteria: .removed) {
+      isOpen = false
+    } completion: {
+      onClose()
+    }
   }
 
   private var query: String { store.search.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -237,6 +296,12 @@ struct SessionSearchOverlay: View {
     .listStyle(.plain)
     .scrollContentBackground(.hidden)
     .scrollDismissesKeyboard(.immediately)
+    .safeAreaInset(edge: .top, spacing: 0) {
+      sessionsButton
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, TranscriptMetrics.clustered)
+        .padding(.top, TranscriptMetrics.clustered)
+    }
     .overlay {
       if rows.isEmpty {
         if query.isEmpty {
@@ -251,45 +316,77 @@ struct SessionSearchOverlay: View {
 
   private var controls: some View {
     VStack(spacing: 10) {
-      GlassEffectContainer(spacing: 8) {
-        HStack(spacing: 8) {
-          ForEach(SessionSearchScope.allCases) { option in
-            Button {
-              scope = option
-            } label: {
-              Text(option.title)
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
-                .frame(minHeight: 36)
-                .openCodeGlass(in: .capsule, interactive: true, tint: scope == option ? ThemePalette.accent : nil)
-            }
-            .buttonStyle(.plain)
-            .openCodeTapTarget()
-            .accessibilityAddTraits(scope == option ? .isSelected : [])
-            .accessibilityIdentifier("search-scope-\(option.rawValue)")
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+      if isOpen {
+        chips
+          .transition(.opacity.combined(with: .offset(y: 12)))
       }
       GlassEffectContainer(spacing: SessionTabBarMetrics.glassSpacing) {
         HStack(spacing: SessionTabBarMetrics.gap) {
-          field
-          Button(action: onClose) {
-            Image(systemName: "xmark")
+          if isOpen {
+            field
+            closeButton
+          } else {
+            SessionTabCapsule(context: tabBar, height: height, isInteractive: false)
+              .glassEffectID("tabs", in: glass)
+              .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
+            Spacer(minLength: SessionTabBarMetrics.gap)
+            Image(systemName: "magnifyingglass")
               .font(.body.weight(.semibold))
               .foregroundStyle(.primary)
-              .openCodeGlassCircle(fieldHeight)
+              .frame(width: height, height: height)
+              .openCodeGlass(in: .circle)
+              .glassEffectID("search", in: glass)
+              .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
+              .accessibilityHidden(true)
           }
-          .buttonStyle(.plain)
-          .accessibilityLabel("Close Search")
-          .accessibilityIdentifier("search-close")
         }
       }
     }
     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     .padding(.horizontal, ComposerTunables.horizontalMargin.value)
     .padding(.top, 8)
-    .padding(.bottom, ComposerTunables.keyboardGap.value)
+    .padding(.bottom, focused
+      ? ComposerTunables.keyboardGap.value
+      : ComposerTunables.restingBottomGap(windowBottom: windowBottom))
+  }
+
+  private var chips: some View {
+    GlassEffectContainer(spacing: 8) {
+      HStack(spacing: 8) {
+        ForEach(SessionSearchScope.allCases) { option in
+          Button {
+            scope = option
+          } label: {
+            Text(option.title)
+              .font(.subheadline.weight(.semibold))
+              .padding(.horizontal, 14)
+              .frame(minHeight: 36)
+              .openCodeGlass(in: .capsule, interactive: true, tint: scope == option ? ThemePalette.accent : nil)
+          }
+          .buttonStyle(.plain)
+          .openCodeTapTarget()
+          .accessibilityAddTraits(scope == option ? .isSelected : [])
+          .accessibilityIdentifier("search-scope-\(option.rawValue)")
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  private var closeButton: some View {
+    Button(action: close) {
+      Image(systemName: "xmark")
+        .font(.body.weight(.semibold))
+        .foregroundStyle(.primary)
+        .frame(width: height, height: height)
+        .openCodeGlass(in: .circle, interactive: true)
+        .glassEffectID("close", in: glass)
+        .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
+    }
+    .buttonStyle(.plain)
+    .openCodeTapTarget()
+    .accessibilityLabel("Close Search")
+    .accessibilityIdentifier("search-close")
   }
 
   private var field: some View {
@@ -318,7 +415,9 @@ struct SessionSearchOverlay: View {
     }
     .padding(.leading, 16)
     .padding(.trailing, store.search.isEmpty ? 16 : 2)
-    .frame(maxWidth: .infinity, minHeight: fieldHeight)
+    .frame(maxWidth: .infinity, minHeight: height)
     .openCodeGlass(in: .capsule)
+    .glassEffectID("search", in: glass)
+    .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
   }
 }

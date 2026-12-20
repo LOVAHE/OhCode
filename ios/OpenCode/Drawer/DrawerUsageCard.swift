@@ -40,6 +40,7 @@ struct DrawerUsageCard: View {
   let store: StoreOf<DrawerUsageFeature>
   let server: OpenCodeServer
   @ScaledMetric(relativeTo: .body) private var width: CGFloat = 300
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var contentHeight: CGFloat?
 
   init(store: StoreOf<DrawerUsageFeature>, server: OpenCodeServer) {
@@ -54,17 +55,19 @@ struct DrawerUsageCard: View {
     let height = contentHeight ?? Self.estimatedHeight
     VStack(alignment: .leading, spacing: 0) {
       header(hasUsage: usage != nil)
-      ScrollView {
-        TimelineView(.everyMinute) { context in
-          content(usage: usage, now: context.date)
+      ScrollViewReader { proxy in
+        ScrollView {
+          TimelineView(.everyMinute) { context in
+            content(usage: usage, now: context.date, proxy: proxy)
+          }
+          .padding(.horizontal, 16)
+          .padding(.top, 4)
+          .padding(.bottom, 16)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { contentHeight = $0 }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 4)
-        .padding(.bottom, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { contentHeight = $0 }
+        .scrollBounceBehavior(.basedOnSize)
       }
-      .scrollBounceBehavior(.basedOnSize)
       .frame(idealHeight: height, maxHeight: height)
     }
     .frame(idealWidth: width, maxWidth: width)
@@ -105,9 +108,16 @@ struct DrawerUsageCard: View {
   }
 
   @ViewBuilder
-  private func content(usage: OMPUsage?, now: Date) -> some View {
+  private func content(usage: OMPUsage?, now: Date, proxy: ScrollViewProxy) -> some View {
     if let usage {
       VStack(alignment: .leading, spacing: 18) {
+        if let marquee = UsageMarquee(usage: usage, forecast: store.forecast) {
+          UsageMarqueeSign(marquee: marquee) { report in
+            withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) {
+              proxy.scrollTo(report, anchor: .top)
+            }
+          }
+        }
         if usage.reports.isEmpty {
           Text("No Subscriptions to Show")
             .font(.subheadline)
@@ -115,6 +125,7 @@ struct DrawerUsageCard: View {
         }
         ForEach(usage.reports.indices, id: \.self) { index in
           DrawerUsageReportSection(report: usage.reports[index], forecast: store.forecast, now: now)
+            .id(index)
         }
         footer(usage)
       }
@@ -151,6 +162,7 @@ struct DrawerUsagePage: View {
   let navigator: SettingsNavigator
   let sidebarShown: Bool?
   let onOpenSessions: () -> Void
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     NavigationStack {
@@ -166,12 +178,23 @@ struct DrawerUsagePage: View {
   }
 
   private func list(now: Date) -> some View {
+    ScrollViewReader { proxy in
+      list(now: now, proxy: proxy)
+    }
+  }
+
+  private func list(now: Date, proxy: ScrollViewProxy) -> some View {
     List {
       if let usage = store.usage {
-        if let headline = UsagePaceHeadline.pick(usage: usage, forecast: store.forecast) {
+        if let marquee = UsageMarquee(usage: usage, forecast: store.forecast) {
           Section {
-            UsagePaceHero(headline: headline, now: now)
-              .listRowBackground(Color.clear)
+            UsageMarqueeSign(marquee: marquee) { report in
+              withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) {
+                proxy.scrollTo(report, anchor: .top)
+              }
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
           }
         }
         if usage.reports.isEmpty {
@@ -184,8 +207,9 @@ struct DrawerUsagePage: View {
         }
         ForEach(usage.reports.indices, id: \.self) { index in
           Section {
-            DrawerUsageReportSection(report: usage.reports[index], forecast: store.forecast, now: now)
+            DrawerUsageReportSection(report: usage.reports[index], forecast: store.forecast, now: now, startsExpanded: true)
               .padding(.vertical, 6)
+              .id(index)
           } footer: {
             if index == usage.reports.count - 1 { updated(usage) }
           }
@@ -216,6 +240,7 @@ private struct DrawerUsageReportSection: View {
   let report: OMPUsageReport
   let forecast: OMPUsageForecast?
   let now: Date
+  var startsExpanded = false
   @ScaledMetric(relativeTo: .subheadline) private var iconSize: CGFloat = 16
 
   var body: some View {
@@ -241,7 +266,8 @@ private struct DrawerUsageReportSection: View {
         DrawerUsageLimitRow(
           limit: limit,
           window: forecast?.window(provider: report.provider, limitID: limit.id),
-          now: now
+          now: now,
+          startsExpanded: startsExpanded
         )
       }
     }
@@ -252,8 +278,11 @@ private struct DrawerUsageLimitRow: View {
   let limit: OMPUsageLimit
   let window: OMPUsageForecast.Window?
   let now: Date
+  var startsExpanded = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @State private var isExpanded = false
+  @State private var expandedChoice: Bool?
+
+  private var isExpanded: Bool { expandedChoice ?? startsExpanded }
 
   var body: some View {
     let fraction = limit.usedFraction.map { min(max($0, 0), 1) }
@@ -271,7 +300,7 @@ private struct DrawerUsageLimitRow: View {
     ].compactMap { $0 }.joined(separator: ". ")
     if let runway, let forecast {
       Button {
-        withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { isExpanded.toggle() }
+        withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { expandedChoice = !isExpanded }
       } label: {
         VStack(alignment: .leading, spacing: 5) {
           summaryRows(fraction: fraction, tone: tone, percent: percent, state: state, reset: reset)
@@ -367,36 +396,6 @@ private struct UsagePaceLine: View {
     }
     .foregroundStyle(color)
     .padding(.top, 2)
-  }
-}
-
-private struct UsagePaceHero: View {
-  let headline: UsagePaceHeadline
-  let now: Date
-
-  var body: some View {
-    let pace = headline.pace
-    let window = "\(DrawerUsageText.providerName(headline.provider)) \(headline.limit.label)"
-    let reset = DrawerUsageText.reset(headline.resetsAt, now: now)
-    VStack(alignment: .leading, spacing: 4) {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text(UsagePaceText.verdict(pace.advice))
-          .font(.title2.weight(.bold))
-          .foregroundStyle(UsagePaceText.color(pace.advice))
-        Text("\(UsagePaceText.index(pace)) at reset")
-          .font(.subheadline.monospacedDigit())
-          .foregroundStyle(.secondary)
-      }
-      Text([window, reset].compactMap { $0 }.joined(separator: " · "))
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .accessibilityElement(children: .ignore)
-    .accessibilityAddTraits(.isHeader)
-    .accessibilityLabel(window)
-    .accessibilityValue([UsagePaceText.accessibilitySummary(pace), reset].compactMap { $0 }.joined(separator: ". "))
-    .accessibilityIdentifier("usage-pace-headline")
   }
 }
 

@@ -68,7 +68,7 @@ extension HomeFeature {
     _ destination: SystemAction.Destination,
     _ state: inout State
   ) -> Effect<Action> {
-    state.selectTab(.newSession)
+    state.selectTab(.chat)
     let session: OpenCodeSession?
     switch destination {
     case let .session(id):

@@ -142,7 +142,7 @@ enum DrawerUsageTone: Equatable {
   }
 }
 
-enum DrawerUsageText {
+nonisolated enum DrawerUsageText {
   static let symbol = "gauge.with.dots.needle.50percent"
 
   static func providerName(_ provider: String) -> String {
@@ -199,20 +199,31 @@ nonisolated struct UsagePaceHeadline: Equatable, Sendable {
   var limit: OMPUsageLimit
   var pace: OMPUsageForecast.Pace
   var resetsAt: Date?
+  var sharesProvider = false
 
   static func pick(usage: OMPUsage, forecast: OMPUsageForecast?) -> Self? {
+    usage.reports.compactMap { pick(report: $0, forecast: forecast) }.min(by: isTighter)
+  }
+
+  static func pick(report: OMPUsageReport, forecast: OMPUsageForecast?) -> Self? {
     guard let forecast else { return nil }
-    let candidates = usage.reports.flatMap { report in
-      report.limits.compactMap { limit -> Self? in
-        let window = forecast.window(provider: report.provider, limitID: limit.id)
-        guard let pace = window?.forecast?.pace else { return nil }
-        return Self(provider: report.provider, limit: limit, pace: pace, resetsAt: window?.resetDate ?? limit.resetDate)
-      }
+    let candidates = report.limits.compactMap { limit -> Self? in
+      let window = forecast.window(provider: report.provider, limitID: limit.id)
+      guard let pace = window?.forecast?.pace else { return nil }
+      return Self(
+        provider: report.provider,
+        limit: limit,
+        pace: pace,
+        resetsAt: window?.resetDate ?? limit.resetDate,
+        sharesProvider: report.limits.count > 1
+      )
     }
-    return candidates.min { a, b in
-      if a.pace.projectedAtReset != b.pace.projectedAtReset { return a.pace.projectedAtReset > b.pace.projectedAtReset }
-      return (a.resetsAt ?? .distantFuture) < (b.resetsAt ?? .distantFuture)
-    }
+    return candidates.min(by: isTighter)
+  }
+
+  private static func isTighter(_ a: Self, _ b: Self) -> Bool {
+    if a.pace.projectedAtReset != b.pace.projectedAtReset { return a.pace.projectedAtReset > b.pace.projectedAtReset }
+    return (a.resetsAt ?? .distantFuture) < (b.resetsAt ?? .distantFuture)
   }
 }
 

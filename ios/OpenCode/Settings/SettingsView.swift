@@ -24,8 +24,7 @@ struct SessionSettingsView: View {
   /// Back at the root closes Settings; the Settings tab has the sessions
   /// button there instead.
   let onClose: (() -> Void)?
-  var sidebarShown: Bool? = nil
-  var onOpenSessions: () -> Void = {}
+  var sessionsButton: TabPageSessionsButton?
   @Shared(.appTheme) private var appTheme = .system
 #if !APP_STORE
   @Shared(.developerMode) private var developerMode = false
@@ -37,13 +36,16 @@ struct SessionSettingsView: View {
     NavigationStack {
       page
         .toolbar {
-          ToolbarItem(placement: .topBarLeading) {
-            if let onClose {
+          if let onClose {
+            ToolbarItem(placement: .topBarLeading) {
               Button("Back", systemImage: "chevron.backward", action: onClose)
                 .accessibilityIdentifier("BackButton")
-            } else {
-              TabPageSessionsButton(sidebarShown: sidebarShown, action: onOpenSessions)
             }
+          } else if let sessionsButton {
+            ToolbarItem(placement: .topBarLeading) {
+              sessionsButton
+            }
+            .sharedBackgroundVisibility(.hidden)
           }
         }
         .background { SettingsNavigationReader(navigator: navigator).frame(width: 0, height: 0) }

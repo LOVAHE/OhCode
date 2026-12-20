@@ -1,8 +1,9 @@
 import SwiftUI
 
 struct SessionTabBarContext {
-  var selected: SessionTabBarTab?
+  var selected: SessionTabBarTab
   var canStartNewSession: Bool
+  var isSearching: Bool
   var onSelect: (SessionTabBarTab) -> Void
   var onSearch: () -> Void
 }
@@ -11,7 +12,7 @@ nonisolated enum SessionTabBarMetrics {
   static let gap: CGFloat = 12
   static let glassSpacing: CGFloat = 6
   static let composerGap: CGFloat = 10
-  static let highlightInset: CGFloat = 4
+  static let dropletInset: CGFloat = 4
   static let heldScale = CGSize(width: 1.33, height: 1.27)
   static let bulge: CGFloat = 1.16
 }
@@ -93,7 +94,7 @@ struct SessionTabPageBar: View {
         SessionTabBar(context: context)
           .padding(.horizontal, ComposerTunables.horizontalMargin.value)
           .padding(.bottom, ComposerTunables.restingBottomGap(windowBottom: windowBottom))
-          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 + SessionTabBarMetrics.composerGap }
       }
       .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { windowBottom = $0 }
       .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -102,37 +103,59 @@ struct SessionTabPageBar: View {
 
 private struct SessionTabBar: View {
   let context: SessionTabBarContext
+  @ScaledMetric(relativeTo: .body) private var height: CGFloat = 56
+
+  var body: some View {
+    GlassEffectContainer(spacing: SessionTabBarMetrics.glassSpacing) {
+      HStack(spacing: 0) {
+        SessionTabCapsule(context: context, height: height, isInteractive: true)
+          .layoutPriority(1)
+        Spacer(minLength: SessionTabBarMetrics.gap)
+        SessionTabSearchCircle(height: height, action: context.onSearch)
+      }
+    }
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    .excludedFromDrawerPan()
+    .opacity(context.isSearching ? 0 : 1)
+    .allowsHitTesting(!context.isSearching)
+    .accessibilityHidden(context.isSearching)
+  }
+}
+
+struct SessionTabSearchCircle: View {
+  let height: CGFloat
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: "magnifyingglass")
+        .font(.body.weight(.semibold))
+        .foregroundStyle(.primary)
+        .openCodeGlassCircle(height)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Search")
+    .accessibilityHint("Searches your sessions")
+    .accessibilityIdentifier("session-tab-search")
+    .accessibilityShowsLargeContentViewer {
+      Label("Search", systemImage: "magnifyingglass")
+    }
+  }
+}
+
+struct SessionTabCapsule: View {
+  let context: SessionTabBarContext
+  let height: CGFloat
+  let isInteractive: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorSchemeContrast) private var contrast
-  @ScaledMetric(relativeTo: .body) private var height: CGFloat = 56
+  @GestureState private var heldX: CGFloat?
   @State private var width: CGFloat = 0
-  @State private var heldX: CGFloat?
   @State private var bulges = false
 
   private let tabs = SessionTabBarTab.allCases
 
   var body: some View {
-    GlassEffectContainer(spacing: SessionTabBarMetrics.glassSpacing) {
-      HStack(spacing: 0) {
-        segments
-          .layoutPriority(1)
-        Spacer(minLength: SessionTabBarMetrics.gap)
-        searchButton
-      }
-    }
-    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-    .excludedFromDrawerPan()
-    .onChange(of: context.selected) { _, selected in
-      guard selected != nil, !reduceMotion else { return }
-      withAnimation(Motion.press.animation(reduceMotion: reduceMotion)) {
-        bulges = true
-      } completion: {
-        withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { bulges = false }
-      }
-    }
-  }
-
-  private var segments: some View {
     HStack(spacing: 0) {
       ForEach(tabs, id: \.self) { tab in
         segment(tab)
@@ -142,53 +165,59 @@ private struct SessionTabBar: View {
     .background(alignment: .leading) { droplet }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     .contentShape(.rect)
-    .gesture(drag)
-    .glassEffect(.regular.interactive(), in: .capsule)
+    .gesture(drag, isEnabled: isInteractive)
+    .openCodeGlass(in: .capsule, interactive: isInteractive)
     .openCodeTapTarget()
     .accessibilityElement(children: .contain)
     .accessibilityAddTraits(.isTabBar)
+    .onChange(of: context.selected) {
+      guard !reduceMotion else { return }
+      withAnimation(Motion.press.animation(reduceMotion: reduceMotion)) {
+        bulges = true
+      } completion: {
+        withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { bulges = false }
+      }
+    }
   }
 
   private var tabWidth: CGFloat { width / CGFloat(tabs.count) }
 
   @ViewBuilder
   private var droplet: some View {
-    let index = context.selected.flatMap { tabs.firstIndex(of: $0) }
-    if heldX != nil || index != nil, tabWidth > 0 {
+    if tabWidth > 0 {
+      let index = tabs.firstIndex(of: context.selected) ?? 0
       let center = heldX.map { min(max($0, tabWidth / 2), width - tabWidth / 2) }
-        ?? (CGFloat(index ?? 0) + 0.5) * tabWidth
-      let held = heldX != nil
-      Capsule()
-        .fill(Color.primary.opacity(contrast == .increased ? 0.22 : 0.12))
-        .padding(SessionTabBarMetrics.highlightInset)
-        .frame(width: tabWidth, height: height)
-        .scaleEffect(
-          x: held ? SessionTabBarMetrics.heldScale.width : 1,
-          y: held ? SessionTabBarMetrics.heldScale.height : bulges ? SessionTabBarMetrics.bulge : 1
-        )
-        .offset(x: center - tabWidth / 2)
-        .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: center)
-        .animation(Motion.press.animation(held ? .enter : .exit, reduceMotion: reduceMotion), value: held)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        ?? (CGFloat(index) + 0.5) * tabWidth
+      let held = heldX != nil && !reduceMotion
+      GlassEffectContainer {
+        Color.clear
+          .frame(width: tabWidth - 2 * SessionTabBarMetrics.dropletInset, height: height - 2 * SessionTabBarMetrics.dropletInset)
+          .glassEffect(.regular.tint(ThemePalette.accent.opacity(contrast == .increased ? 0.32 : 0.16)), in: .capsule)
+      }
+      .scaleEffect(
+        x: held ? SessionTabBarMetrics.heldScale.width : 1,
+        y: held ? SessionTabBarMetrics.heldScale.height : bulges ? SessionTabBarMetrics.bulge : 1
+      )
+      .frame(width: tabWidth, height: height)
+      .offset(x: center - tabWidth / 2)
+      .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: center)
+      .animation(Motion.press.animation(held ? .enter : .exit, reduceMotion: reduceMotion), value: held)
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
     }
   }
 
   private var drag: some Gesture {
     DragGesture(minimumDistance: 0)
-      .onChanged { value in
-        guard !reduceMotion else { return }
-        heldX = value.location.x
-      }
+      .updating($heldX) { value, state, _ in state = value.location.x }
       .onEnded { value in
-        heldX = nil
         let index = SessionTabBarSelection.index(at: value.location.x, width: width, count: tabs.count)
         select(tabs[index])
       }
   }
 
   private func enabled(_ tab: SessionTabBarTab) -> Bool {
-    tab != .newSession || context.canStartNewSession
+    tab != .chat || context.canStartNewSession
   }
 
   private func select(_ tab: SessionTabBarTab) {
@@ -207,6 +236,7 @@ private struct SessionTabBar: View {
       .contentShape(.rect)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(tab.title)
+      .accessibilityHint(tab == .chat && isSelected ? "Double-tap again for a new session" : "")
       .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
       .accessibilityRespondsToUserInteraction(enabled(tab))
       .accessibilityAction { select(tab) }
@@ -214,23 +244,5 @@ private struct SessionTabBar: View {
       .accessibilityShowsLargeContentViewer {
         Label(tab.title, systemImage: symbol)
       }
-  }
-
-  private var searchButton: some View {
-    Button {
-      context.onSearch()
-    } label: {
-      Image(systemName: "magnifyingglass")
-        .font(.body.weight(.semibold))
-        .foregroundStyle(.primary)
-        .openCodeGlassCircle(height)
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel("Search")
-    .accessibilityHint("Searches your sessions")
-    .accessibilityIdentifier("session-tab-search")
-    .accessibilityShowsLargeContentViewer {
-      Label("Search", systemImage: "magnifyingglass")
-    }
   }
 }
