@@ -65,7 +65,8 @@ struct SessionTabPages: ViewModifier {
                   .tabPage(shown: page == .settings)
               }
             }
-            .safeAreaPadding(.bottom, barRoom)
+            .contentMargins(.bottom, barRoom, for: .scrollContent)
+            .contentMargins(.bottom, barRoom, for: .scrollIndicators)
             if page != .chat {
               SessionTabPageBar(context: tabBar, room: $barRoom)
                 .transition(.opacity)
@@ -334,7 +335,7 @@ struct SessionSearchOverlay: View {
               .font(.body.weight(.semibold))
               .foregroundStyle(.primary)
               .frame(width: height, height: height)
-              .openCodeGlass(in: .circle)
+              .openCodeGlass(in: .circle, clear: true)
               .glassEffectID("search", in: glass)
               .glassEffectTransition(reduceMotion ? .identity : .matchedGeometry)
               .accessibilityHidden(true)

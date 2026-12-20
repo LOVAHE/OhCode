@@ -131,7 +131,7 @@ struct SessionTabSearchCircle: View {
       Image(systemName: "magnifyingglass")
         .font(.body.weight(.semibold))
         .foregroundStyle(.primary)
-        .openCodeGlassCircle(height)
+        .openCodeGlassCircle(height, clear: true)
     }
     .buttonStyle(.plain)
     .accessibilityLabel("Search")
@@ -166,7 +166,7 @@ struct SessionTabCapsule: View {
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     .contentShape(.rect)
     .gesture(drag, isEnabled: isInteractive)
-    .openCodeGlass(in: .capsule, interactive: isInteractive)
+    .openCodeGlass(in: .capsule, interactive: isInteractive, clear: true)
     .openCodeTapTarget()
     .accessibilityElement(children: .contain)
     .accessibilityAddTraits(.isTabBar)
