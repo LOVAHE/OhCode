@@ -122,7 +122,6 @@ extension SessionView {
       .animation(composerColumnAnimation(opening: listContext.connection != nil), value: listContext.connection != nil)
       .animation(composerColumnAnimation(opening: store.settledRequestLoadError != nil), value: store.settledRequestLoadError != nil)
       .padding(.top, 6)
-      .sessionTabBar(onCatchUpOpen == nil ? tabBar : nil, bridge: scrollEdgeBridge, isCovered: composerPanelCovers)
       // `safeAreaInset` supplies the home-indicator clearance when the
       // keyboard is hidden; with the keyboard up the pill needs its own
       // breathing room so it doesn't sit flush against the keys, and the

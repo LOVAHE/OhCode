@@ -1006,20 +1006,21 @@ window and every path below is off there (`SceneWindows.isSupported`,
   from the finger's speed. Reduce Motion cross-fades, a swipe's release included. Every way
   in sets `HomeFeature.State.isSettingsShown`. That push is Classic navigation only.
 - Settings › Appearance › Navigation chooses Tabs (default) or Classic
-  (`SessionNavigationStyle`). With Tabs the session card carries a bottom bar
-  (`SessionTabBar`): Chat, Usage and Settings in one glass capsule with a glass selection
-  droplet (tap or drag across it), and Search in its own glass circle. Usage and Settings
-  are full pages inside the card (`SessionTabPages`), each with the drawer button leading
-  and the bar beneath, kept mounted so they keep their place; tapping the selected tab
-  pops Settings to its root or scrolls the page to the top. Chat returns to the session
-  page (the last opened session when it shows a draft); tapping it again there starts a
-  new session. Opening any session lands on the session page. Search morphs the bar into
-  a field and a close button docked above the keyboard, with Sessions / Messages /
-  Projects scope chips and results above; close reverses it and leaves the page as it
-  was. On the session page the bar hides while reading older messages and returns toward
-  the newest (`SessionTabBarCollapse`); the composer never hides. The drawer then holds
-  only the list and an Archived pill where New Session sits in Classic; Classic keeps New
-  Session, Settings, Usage and search in the drawer.
+  (`SessionNavigationStyle`). With Tabs the session card holds the system `TabView`
+  (`SessionTabs`): Chat, Usage, Settings and the search-role tab, so the bar, its
+  selection and search's circle-to-field morph are the system's own and slide with the
+  card when the drawer opens. Chat is the session page; leaving it never ends the visit
+  (`SessionView.isChatTab`: its `.task` runs once per task identity and its
+  `onDisappear` doesn't report it hidden), while Home's `coversSessionWithPage` pauses
+  what Usage or Settings covers. Chat returns to the session page (the last opened
+  session when it shows a draft); selecting it again there starts a new session.
+  Selecting Usage or Settings again pops to its root or scrolls to the top. Opening any
+  session lands on Chat. Search's results (`SessionSearchResults`) follow the
+  Sessions / Messages / Projects scopes; a result opens on Chat. On Chat the bar hides
+  while reading older messages and returns toward the newest (`SessionTabBarCollapse`,
+  `toolbarVisibility`); the composer never hides and keeps a gap above the bar. The
+  drawer then holds only the list and an Archived pill where New Session sits in
+  Classic; Classic keeps New Session, Settings, Usage and search in the drawer.
 - Usage (the Tabs page `DrawerUsagePage`, and Classic's drawer popover `DrawerUsageCard`)
   leads with one overall answer (`UsageOutlook`, `UsageOutlookCard`, `usage-pace-headline`):
   a full-width card whose only text is the verdict, over a dot-matrix ripple

@@ -404,31 +404,17 @@ extension HomeView {
     store.send(.settingsTapped)
   }
 
-  var sessionTabBar: SessionTabBarContext? {
-    guard navigationStyle.showsTabBar else { return nil }
-    let isDraft = store.sessionDetail?.session == nil
-    return SessionTabBarContext(
-      selected: store.selectedTab,
-      canStartNewSession: store.selectedTab != .chat || isDraft || store.connectionStatus != .disconnected,
-      isSearching: isTabSearching,
-      onSelect: { tabTapped($0) },
-      onSearch: { isTabSearching = true }
-    )
-  }
-
-  private func tabTapped(_ tab: SessionTabBarTab) {
+  func tabTapped(_ tab: SessionTabBarTab) {
     guard tab != store.selectedTab else {
       switch tab {
       case .chat:
         guard store.sessionDetail?.session != nil else { return }
-        haptics.play(.selection)
         startNewSessionFromDrawer()
       case .usage, .settings:
         tabReselect.request(tab)
       }
       return
     }
-    haptics.play(.selection)
     guard tab == .chat else {
       store.send(.tabSelected(tab))
       return

@@ -36,27 +36,12 @@ nonisolated enum SessionTabBarTab: Hashable, CaseIterable, Sendable {
     }
   }
 
-  func symbol(selected: Bool) -> String {
+  var symbol: String {
     switch self {
-    case .chat: selected ? "bubble.left.fill" : "bubble.left"
-    case .usage: selected ? "chart.bar.fill" : "chart.bar"
-    case .settings: selected ? "gearshape.fill" : "gearshape"
+    case .chat: "bubble.left"
+    case .usage: "chart.bar"
+    case .settings: "gearshape"
     }
-  }
-
-  var identifier: String {
-    switch self {
-    case .chat: "session-tab-chat"
-    case .usage: "session-tab-usage"
-    case .settings: "session-tab-settings"
-    }
-  }
-}
-
-nonisolated enum SessionTabBarSelection {
-  static func index(at x: CGFloat, width: CGFloat, count: Int) -> Int {
-    guard width > 0, count > 0 else { return 0 }
-    return min(max(Int(x / (width / CGFloat(count))), 0), count - 1)
   }
 }
 

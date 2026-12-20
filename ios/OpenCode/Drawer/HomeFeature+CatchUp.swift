@@ -14,6 +14,7 @@ extension HomeFeature {
         : nil
       // Catch Up takes over an open drawer without it arriving shut.
       state.isDrawerOpen = false
+      state.showSessionPage()
       state.catchUp = CatchUp(
         queue: queue,
         returnSessionID: returnSessionID,

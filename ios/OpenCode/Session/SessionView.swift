@@ -25,7 +25,8 @@ struct SessionView: View {
   /// Set on a subagent pushed over its parent: the header trades the drawer
   /// button for Back, which goes to the parent.
   var onBack: (() -> Void)?
-  var tabBar: SessionTabBarContext?
+  var isChatTab = false
+  @State var startedTask: SessionFeature.State.TaskIdentity?
   @Environment(\.scenePhase) var scenePhase
   @Environment(\.accessibilityReduceMotion) var reducedMotion
   @Environment(\.accessibilityReduceTransparency) var reduceTransparency
@@ -166,7 +167,7 @@ struct SessionView: View {
     onConnectionAction: @escaping (ServerConnectionNotice.Action) -> Void = { _ in },
     sidebarShown: Bool? = nil,
     onBack: (() -> Void)? = nil,
-    tabBar: SessionTabBarContext? = nil
+    isChatTab: Bool = false
   ) {
     self.store = store
     self.onOpenSessions = onOpenSessions
@@ -176,7 +177,7 @@ struct SessionView: View {
     self.onConnectionAction = onConnectionAction
     self.sidebarShown = sidebarShown
     self.onBack = onBack
-    self.tabBar = tabBar
+    self.isChatTab = isChatTab
     LabMarks.markOnce("session_view_init", sessionID: store.session?.id)
   }
 
@@ -189,9 +190,15 @@ struct SessionView: View {
 
   /// The bottom safe area the composer's resting gap may reach into: none in
   /// Catch Up's card, which ignores the window's and keeps its own 12 pt
-  /// clearance below the composer; nil reads the window's.
+  /// clearance below the composer; above the tab bar it keeps a gap instead;
+  /// nil reads the window's.
   var composerSafeBottom: CGFloat? {
-    onCatchUpOpen == nil ? nil : 0
+    if onCatchUpOpen != nil { return 0 }
+    return showsTabBar ? -SessionTabsMetrics.composerGap : nil
+  }
+
+  var showsTabBar: Bool {
+    isChatTab && onCatchUpOpen == nil && !scrollEdgeBridge.tabBarHidden && !composerPanelCovers
   }
 
   /// The composer's side margins with the keyboard up: wider, like the
@@ -502,6 +509,7 @@ struct SessionView: View {
     #endif
     sessionWatchers
     .overlay { ComposerGeometryScope { photoPickerLayer } }
+    .toolbarVisibility(showsTabBar ? .automatic : .hidden, for: .tabBar)
     .alert("Couldn’t Share Location", isPresented: Binding(
       get: { store.locationError != nil },
       set: { if !$0 { store.send(.locationErrorDismissed) } }

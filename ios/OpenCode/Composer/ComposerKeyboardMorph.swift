@@ -231,7 +231,6 @@ final class ComposerKeyboardProgress {
   /// The window's bottom safe area (never the keyboard's): 0 where there's
   /// no home indicator, which the resting bottom gap mustn't reach past.
   private(set) var windowBottom: CGFloat?
-  var keyboardHeight: CGFloat { progress * travel }
   @ObservationIgnored weak var marker: UIView?
   @ObservationIgnored weak var window: UIWindow?
   /// The field wants the keys (`ComposerKeyboardProbe`'s `focused`).

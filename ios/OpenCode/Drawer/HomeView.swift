@@ -91,36 +91,37 @@ struct HomeView: View {
             setSessionDrawerPresented(true)
           }
         }
-        let tabBar = sessionTabBar
-        let sessionContent = SessionView(
-          store: sessionStore,
-          onOpenSessions: openSessions,
-          onNoticeTapped: { (target: InAppNotice.Target) in
-            // Several sessions: the drawer lists them all.
-            if target == .drawer, !usesSidebar {
-              setSessionDrawerPresented(true)
-            }
-            store.send(.inAppNoticeTapped)
-          },
-          onCatchUpOpen: onCatchUpOpen,
-          listContext: openSessionContext,
-          onConnectionAction: serverConnectionAction,
-          sidebarShown: sidebarShown,
-          tabBar: tabBar
-        )
-        .modifier(SessionTabPages(
+        let isTabbed = navigationStyle.showsTabBar
+        let sessionContent = SessionTabs(
           store: store,
-          tabBar: tabBar,
+          isTabbed: isTabbed,
           sidebarShown: sidebarShown,
           focusesServers: settingsFocusesServers,
-          isSuspended: onCatchUpOpen != nil,
           reselect: tabReselect,
           isSearching: $isTabSearching,
           searchScope: $tabSearchScope,
+          onSelect: { tabTapped($0) },
           onOpenSessions: openSessions,
           onOpenSession: { openTabSearchResult($0) },
           onEndSearch: { endTabSearch() }
-        ))
+        ) {
+          SessionView(
+            store: sessionStore,
+            onOpenSessions: openSessions,
+            onNoticeTapped: { (target: InAppNotice.Target) in
+              // Several sessions: the drawer lists them all.
+              if target == .drawer, !usesSidebar {
+                setSessionDrawerPresented(true)
+              }
+              store.send(.inAppNoticeTapped)
+            },
+            onCatchUpOpen: onCatchUpOpen,
+            listContext: openSessionContext,
+            onConnectionAction: serverConnectionAction,
+            sidebarShown: sidebarShown,
+            isChatTab: isTabbed
+          )
+        }
         SessionDrawerContainer(
           isPresented: drawerPresented,
           width: drawerWidth,

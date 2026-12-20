@@ -5,13 +5,6 @@ import Testing
 
 @MainActor
 struct SessionTabBarTests {
-  @Test func dragPicksTheTabUnderTheFinger() {
-    #expect(SessionTabBarSelection.index(at: -10, width: 300, count: 3) == 0)
-    #expect(SessionTabBarSelection.index(at: 150, width: 300, count: 3) == 1)
-    #expect(SessionTabBarSelection.index(at: 299, width: 300, count: 3) == 2)
-    #expect(SessionTabBarSelection.index(at: 400, width: 300, count: 3) == 2)
-  }
-
   @Test func selectingATabShowsOnlyItsPage() async {
     let server = OpenCodeServer(url: "http://localhost:9", username: "", password: "")
     let store = TestStore(

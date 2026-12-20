@@ -8,6 +8,10 @@ extension SessionView {
     // draft opened from another draft starts a fresh task, and a draft
     // becoming its own session continues the one it started.
     .task(id: store.taskIdentity) {
+      if isChatTab {
+        guard startedTask != store.taskIdentity else { return }
+        startedTask = store.taskIdentity
+      }
       LabMarks.mark("session_task_started", sessionID: store.session?.id)
       store.send(.task)
     }
@@ -33,6 +37,7 @@ extension SessionView {
       modelListFocusRestore.cancel()
       photoFlights.reset()
       scrollEdgeBridge.sendTransition.cancel()
+      guard !isChatTab else { return }
       cancelImageImport()
       if store.isVisible { store.send(.visibilityChanged(false)) }
     }
