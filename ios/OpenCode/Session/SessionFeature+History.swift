@@ -52,9 +52,8 @@ extension SessionFeature {
 
     case .showEarlierTapped:
       guard !state.isLoadingEarlier, state.hasEarlierItems, state.session != nil else { return .none }
-      state.visibleLimit += 40
+      state.visibleLimit = max(state.visibleLimit, state.items.count - state.windowStart) + 40
       state.pinBrowsingWindowIfNeeded()
-      // Paging back in is browsing: the window mustn't settle under it.
       return .merge(.cancel(id: CancelID.windowReset), loadEarlierHistory(&state))
 
     case .fillEarlierHistory:
@@ -79,10 +78,7 @@ extension SessionFeature {
       var added: [OpenCodeTranscriptItem] = []
       switch result {
       case let .failure(error):
-        // No HTTP status means the request never reached the server. The
-        // connection state already covers that; don't open a chat on an
-        // error banner for a page nobody asked for yet.
-        if error.statusCode == nil {
+        if error.statusCode == nil, error.isRetryableWaitError {
           state.earlierHistoryRetriesOnReconnect = true
         } else {
           state.earlierHistoryError = Self.earlierHistoryUserMessage(for: error)
@@ -133,7 +129,7 @@ extension SessionFeature {
       return .merge(
         sessionLinksIn(added),
         publishes ? .send(.acceptedTranscriptUpdated(sessionID: sessionID, items: state.cacheableItems)) : .none,
-        state.earlierHistory != .exhausted && state.visibleLimit >= state.items.count
+        state.needsEarlierHistoryPage
           ? .send(.fillEarlierHistory)
           : .none
       )
@@ -141,7 +137,7 @@ extension SessionFeature {
     case let .transcriptResponse(sessionID, .success(items), pageCursor):
       guard state.session?.id == sessionID else { return .none }
       let completedInitialRequest = state.initialTranscriptRequestIsExternal
-      if completedInitialRequest { state.initialTranscriptIsFresh = true }
+      if completedInitialRequest || pageCursor != nil { state.initialTranscriptIsFresh = true }
       acceptWindow(items, pageCursor: pageCursor, into: &state)
       state.updateNewMessagesMark(settles: state.isVisible)
       return .merge(
@@ -244,7 +240,7 @@ extension SessionFeature {
   private func loadEarlierHistory(_ state: inout State) -> Effect<Action> {
     guard !state.isLoadingEarlier, state.hasEarlierItems,
           let sessionID = state.session?.id,
-          state.visibleLimit >= state.items.count, state.earlierHistory != .exhausted else { return .none }
+          state.needsEarlierHistoryPage else { return .none }
     let cursor: String?
     let reachedLoadedItems: Bool
     switch state.earlierHistory {

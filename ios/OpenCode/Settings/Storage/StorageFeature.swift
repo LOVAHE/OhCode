@@ -10,8 +10,6 @@ struct StorageFeature {
     var isClearing = false
     var selectedCategories: Set<StorageCategory> = StorageCategory.clearedByDefault
     var list: List = .sessions
-    var isEditing = false
-    var selectedRows: Set<String> = []
     var confirmation: Confirmation?
     @Shared(.storageCacheLimit) var cacheLimit = StorageCacheLimit.defaultValue
     @Shared(.storageAutoRemove(.images)) var imagesAutoRemove = StorageCategory.images.defaultAutoRemove
@@ -36,24 +34,7 @@ struct StorageFeature {
 
     var selectedBytes: Int64 {
       guard let report else { return 0 }
-      return selectedCategories.reduce(0) { $0 + report.bytes($1) }
-    }
-
-    var listIsEmpty: Bool {
-      switch list {
-      case .sessions: report?.sessions.isEmpty ?? true
-      case .images: report?.images.isEmpty ?? true
-      case .files: report?.files.isEmpty ?? true
-      }
-    }
-
-    var selectedRowBytes: Int64 {
-      guard let report else { return 0 }
-      switch list {
-      case .sessions: return report.sessions.filter { selectedRows.contains($0.id) }.reduce(0) { $0 + $1.total }
-      case .images: return report.images.filter { selectedRows.contains($0.id) }.reduce(0) { $0 + $1.bytes }
-      case .files: return report.files.filter { selectedRows.contains($0.id) }.reduce(0) { $0 + $1.bytes }
-      }
+      return selectedCategories.filter(\.isClearable).reduce(0) { $0 + report.bytes($1) }
     }
 
     var sessionTitles: [StorageSessionKey: String] {
@@ -83,7 +64,6 @@ struct StorageFeature {
 
   enum Confirmation: Equatable, Sendable {
     case clearSelected(Set<StorageCategory>, bytes: Int64)
-    case deleteRows(List, ids: Set<String>, bytes: Int64)
   }
 
   enum Action: Equatable {
@@ -98,15 +78,17 @@ struct StorageFeature {
     case autoRemoveChanged(StorageCategory, StorageAutoRemove)
     case cacheLimitChanged(StorageCacheLimit)
     case listChanged(List)
-    case editTapped
-    case rowSelectionChanged(Set<String>)
-    case deleteSelectedTapped
     case rowsDeleted(Set<String>)
   }
 
   nonisolated enum CancelID: Hashable, Sendable { case measure, enforce }
 
   @Dependency(\.storage) var storage
+  private let openDrafts: @MainActor @Sendable () -> Set<ComposerDraftKey>
+
+  init(openDrafts: @escaping @MainActor @Sendable () -> Set<ComposerDraftKey> = { [] }) {
+    self.openDrafts = openDrafts
+  }
 
   var body: some Reducer<State, Action> {
     Reduce { state, action in
@@ -116,17 +98,18 @@ struct StorageFeature {
         return measure(&state)
 
       case .refresh:
+        guard !state.isClearing else { return .none }
         return measure(&state)
 
       case let .reportLoaded(report):
+        guard !state.isClearing || state.isMeasuring else { return .none }
         state.isMeasuring = false
+        state.isClearing = false
         state.report = report
-        state.selectedRows = state.selectedRows.filter { id in
-          report.sessions.contains { $0.id == id } || report.images.contains { $0.id == id } || report.files.contains { $0.id == id }
-        }
         return .none
 
       case let .categoryToggled(category):
+        guard category.isClearable else { return .none }
         if state.selectedCategories.contains(category) {
           state.selectedCategories.remove(category)
         } else {
@@ -135,8 +118,8 @@ struct StorageFeature {
         return .none
 
       case .clearSelectedTapped:
-        guard !state.selectedCategories.isEmpty, state.selectedBytes > 0, !state.isClearing else { return .none }
-        state.confirmation = .clearSelected(state.selectedCategories, bytes: state.selectedBytes)
+        guard state.selectedBytes > 0, !state.isClearing, !state.isMeasuring else { return .none }
+        state.confirmation = .clearSelected(state.selectedCategories.filter(\.isClearable), bytes: state.selectedBytes)
         return .none
 
       case .confirmationDismissed:
@@ -144,19 +127,11 @@ struct StorageFeature {
         return .none
 
       case .confirmed:
-        guard let confirmation = state.confirmation else { return .none }
+        guard case let .clearSelected(categories, _) = state.confirmation else { return .none }
         state.confirmation = nil
-        switch confirmation {
-        case let .clearSelected(categories, _):
-          return clear(categories, &state)
-        case let .deleteRows(list, ids, _):
-          state.isEditing = false
-          state.selectedRows = []
-          return delete(ids, in: list, &state)
-        }
+        return clear(categories, &state)
 
       case .cleared:
-        state.isClearing = false
         return measure(&state)
 
       case let .autoRemoveChanged(category, value):
@@ -177,22 +152,6 @@ struct StorageFeature {
       case let .listChanged(list):
         guard state.list != list else { return .none }
         state.list = list
-        state.isEditing = false
-        state.selectedRows = []
-        return .none
-
-      case .editTapped:
-        state.isEditing.toggle()
-        if !state.isEditing { state.selectedRows = [] }
-        return .none
-
-      case let .rowSelectionChanged(ids):
-        state.selectedRows = ids
-        return .none
-
-      case .deleteSelectedTapped:
-        guard !state.selectedRows.isEmpty else { return .none }
-        state.confirmation = .deleteRows(state.list, ids: state.selectedRows, bytes: state.selectedRowBytes)
         return .none
 
       case let .rowsDeleted(ids):
@@ -205,8 +164,8 @@ struct StorageFeature {
     state.isMeasuring = true
     let titles = state.sessionTitles
     let storage = storage
-    return .run { send in
-      await send(.reportLoaded(await storage.report(titles)))
+    return .run { [openDrafts] send in
+      await send(.reportLoaded(await storage.report(titles, openDrafts())))
     }
     .cancellable(id: CancelID.measure, cancelInFlight: true)
   }
@@ -222,14 +181,18 @@ struct StorageFeature {
 
   private func clear(_ categories: Set<StorageCategory>, _ state: inout State) -> Effect<Action> {
     state.isClearing = true
+    state.isMeasuring = false
     if categories.contains(.conversations) {
       removeTranscripts(Set(state.transcripts.entries.map(\.key)), &state)
     }
     let storage = storage
-    return .run { send in
-      await storage.clear(categories)
-      await send(.cleared)
-    }
+    return .concatenate(
+      .cancel(id: CancelID.measure),
+      .run { [openDrafts] send in
+        await storage.clear(categories, openDrafts())
+        await send(.cleared)
+      }
+    )
   }
 
   private func delete(_ ids: Set<String>, in list: List, _ state: inout State) -> Effect<Action> {

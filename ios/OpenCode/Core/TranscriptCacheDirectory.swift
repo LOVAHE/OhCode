@@ -229,9 +229,13 @@ nonisolated final class TranscriptCacheDirectory: Sendable {
       ProtectedFileStorage.removeIfPresent(fileURL(key))
       written[key] = nil
     }
-    guard let data = try? encoder.encode(index), ProtectedFileStorage.writeProtected(data, to: indexURL) else {
-      state.withLock { $0.written = written }
-      return false
+    if index.entries.isEmpty, legacy.map({ !FileManager.default.fileExists(atPath: $0.path) }) ?? true {
+      ProtectedFileStorage.removeIfPresent(indexURL)
+    } else {
+      guard let data = try? encoder.encode(index), ProtectedFileStorage.writeProtected(data, to: indexURL) else {
+        state.withLock { $0.written = written }
+        return false
+      }
     }
     let (migrates, onLate) = state.withLock { state in
       state.written = written
@@ -252,6 +256,9 @@ nonisolated final class TranscriptCacheDirectory: Sendable {
       state.withLock { state in
         state.written = [:]
         state.diskOnly = []
+        state.indexUnreadable = false
+        state.migratesLegacy = false
+        state.needsWrite = false
       }
       ProtectedFileStorage.removeIfPresent(root)
       if let legacy { ProtectedFileStorage.removeIfPresent(legacy) }

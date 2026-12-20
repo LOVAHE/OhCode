@@ -5,17 +5,25 @@ nonisolated struct StorageRoots: Equatable, Sendable {
   var agentFiles: URL
   var transcripts: [URL]
   var linkPreviews: [URL]
-  var drafts: [URL]
   var diagnostics: [URL]
   var other: [URL]
   var temporary: URL?
   var caches: URL?
 
-  static let stagingGrace: TimeInterval = 10 * 60
+  var imageSizes: [URL] {
+    [mediaReferences.appending(component: "sizes.json")] + (caches.map { [$0.appending(component: "AgentImageSizes.json")] } ?? [])
+  }
+
+  static func diagnosticFiles(in directory: URL) -> [URL] {
+    ["current.jsonl", "current.1.jsonl", "previous.jsonl", "previous.1.jsonl",
+     "MetricKit/metrickit-payloads.json", "Performance/reports", "Performance/metrickit-inbox.json"]
+      .map { directory.appending(path: $0) }
+  }
 
   static var live: Self {
     let support = URL.applicationSupportDirectory.appending(component: "OpenCode", directoryHint: .isDirectory)
     let caches = URL.cachesDirectory
+    let diagnostics = DiagnosticsJournal.liveDirectory
     return Self(
       mediaReferences: MediaReferenceLoader.liveDirectory,
       agentFiles: AgentFileLoader.cacheRoot,
@@ -23,14 +31,11 @@ nonisolated struct StorageRoots: Equatable, Sendable {
       linkPreviews: ["link-previews", "site-icons", "project-icons"].map {
         caches.appending(component: $0, directoryHint: .isDirectory)
       },
-      drafts: [support.appending(component: "composer-state.json"), support.appending(component: "ComposerAttachments")],
-      diagnostics: [support.appending(component: "Diagnostics", directoryHint: .isDirectory)],
+      diagnostics: diagnosticFiles(in: diagnostics),
       other: [
-        caches.appending(component: "home-snapshots.json"),
-        caches.appending(component: "home-snapshot.json"),
-        caches.appending(component: "AgentImageSizes.json"),
-        caches.appending(component: OMPUsageCache.fileName),
-        MediaReferenceLoader.liveDirectory.appending(component: "sizes.json"),
+        diagnostics.appending(component: "foreground"),
+        diagnostics.appending(path: "Performance/active"),
+        support.appending(component: "storage-cleared-sessions.json"),
       ],
       temporary: FileManager.default.temporaryDirectory,
       caches: caches
@@ -54,6 +59,8 @@ nonisolated struct StorageCandidate: Equatable, Sendable {
 nonisolated struct StorageEngine: Sendable {
   var roots: StorageRoots
   var transcripts: TranscriptCachePersistence
+  var composer: ComposerPersistence
+  var clearDiagnostics: @Sendable () -> Void
 
 
   static func plan(_ candidates: [StorageCandidate], policy: StoragePolicy, now: Date) -> [StorageCandidate] {
@@ -112,29 +119,35 @@ nonisolated struct StorageEngine: Sendable {
   }
 
 
-  func report(titles: [StorageSessionKey: String]) async -> StorageReport {
+  func report(titles: [StorageSessionKey: String], openDrafts: Set<ComposerDraftKey> = []) async -> StorageReport {
+    await transcripts.flush()
     let usage = await transcripts.usage()
+    let drafts = await composer.draftUsage(openDrafts)
     let images = images()
     let files = files()
     var report = StorageReport()
     report.images = images.sorted { $0.bytes > $1.bytes }
     report.files = files.sorted { $0.bytes > $1.bytes }
-    report.categories[.images] = images.reduce(0) { $0 + $1.bytes }
-    report.categories[.files] = files.reduce(0) { $0 + $1.bytes }
+    report.categories[.images] = images.reduce(0) { $0 + $1.bytes } + roots.imageSizes.reduce(0) { $0 + Self.size(of: $1) }
+    report.categories[.files] = Self.size(of: roots.agentFiles)
     report.categories[.conversations] = roots.transcripts.reduce(0) { $0 + Self.size(of: $1) }
     report.categories[.linkPreviews] = roots.linkPreviews.reduce(0) { $0 + Self.size(of: $1) }
-    report.categories[.drafts] = roots.drafts.reduce(0) { $0 + Self.size(of: $1) }
+    report.categories[.drafts] = drafts.clearable
     report.categories[.diagnostics] = roots.diagnostics.reduce(0) { $0 + Self.size(of: $1) }
-    var other = roots.other.reduce(0) { $0 + Self.size(of: $1) }
+    var other = roots.other.reduce(drafts.retained) { $0 + Self.size(of: $1) }
     other += roots.temporary.map(Self.size(of:)) ?? 0
     if let caches = roots.caches {
-      let claimed = [roots.mediaReferences, roots.agentFiles] + roots.linkPreviews + roots.other
+      let claimed = [roots.mediaReferences, roots.agentFiles] + roots.linkPreviews + roots.imageSizes
       let unclaimed = (try? FileManager.default.contentsOfDirectory(at: caches, includingPropertiesForKeys: nil)) ?? []
       let claimedPaths = Set(claimed.map(\.standardizedFileURL.path))
       other += unclaimed.filter { !claimedPaths.contains($0.standardizedFileURL.path) }.reduce(0) { $0 + Self.size(of: $1) }
     }
     report.categories[.other] = other
-    report.freeDiskBytes = Self.freeDiskBytes()
+    let disk = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(
+      forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]
+    )
+    report.freeDiskBytes = disk?.volumeAvailableCapacityForImportantUsage
+    report.totalDiskBytes = disk?.volumeTotalCapacity.map { Int64($0) }
     report.sessions = Self.sessions(usage: usage, images: images, files: files, titles: titles)
     return report
   }
@@ -201,21 +214,18 @@ nonisolated struct StorageEngine: Sendable {
   }
 
 
-  func clear(_ categories: Set<StorageCategory>) async {
-    if categories.contains(.images) { remove(images()) }
-    if categories.contains(.files) { remove(files()) }
-    if categories.contains(.conversations) {
-      transcripts.evict(Set(await transcripts.usage().map(\.key)))
+  func clear(_ categories: Set<StorageCategory>, openDrafts: Set<ComposerDraftKey> = []) async {
+    if categories.contains(.conversations) { transcripts.remove() }
+    if categories.contains(.drafts) { await composer.clearDrafts(openDrafts) }
+    if categories.contains(.images) {
+      remove(images())
+      roots.imageSizes.forEach(ProtectedFileStorage.removeIfPresent)
     }
+    if categories.contains(.files) { AgentFileLoader.clearCache(in: roots.agentFiles) }
     if categories.contains(.linkPreviews) {
       for directory in roots.linkPreviews { Self.removeContents(of: directory) }
     }
-    if categories.contains(.other) {
-      roots.other.forEach(ProtectedFileStorage.removeIfPresent)
-      if let temporary = roots.temporary {
-        Self.removeContents(of: temporary, olderThan: Date().addingTimeInterval(-StorageRoots.stagingGrace))
-      }
-    }
+    if categories.contains(.diagnostics) { clearDiagnostics() }
   }
 
   func remove(_ items: [StorageItem]) {
@@ -250,32 +260,24 @@ nonisolated struct StorageEngine: Sendable {
   }
 
   static func size(of url: URL) -> Int64 {
-    let keys: Set<URLResourceKey> = [.isDirectoryKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+    var url = url
+    url.removeAllCachedResourceValues()
+    let keys: Set<URLResourceKey> = [.isDirectoryKey, .fileSizeKey]
     guard let values = try? url.resourceValues(forKeys: keys) else { return 0 }
     guard values.isDirectory == true else {
-      return Int64(values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? 0)
+      return Int64(values.fileSize ?? 0)
     }
     guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: Array(keys)) else { return 0 }
     var total: Int64 = 0
     for case let child as URL in enumerator {
       guard let childValues = try? child.resourceValues(forKeys: keys), childValues.isDirectory != true else { continue }
-      total += Int64(childValues.totalFileAllocatedSize ?? childValues.fileAllocatedSize ?? 0)
+      total += Int64(childValues.fileSize ?? 0)
     }
     return total
   }
 
-  static func removeContents(of directory: URL, olderThan cutoff: Date? = nil) {
-    let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-    for url in urls {
-      if let cutoff,
-         let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-         modified > cutoff { continue }
-      ProtectedFileStorage.removeIfPresent(url)
-    }
-  }
-
-  static func freeDiskBytes() -> Int64? {
-    let home = URL(fileURLWithPath: NSHomeDirectory())
-    return (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+  static func removeContents(of directory: URL) {
+    let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+    urls.forEach(ProtectedFileStorage.removeIfPresent)
   }
 }

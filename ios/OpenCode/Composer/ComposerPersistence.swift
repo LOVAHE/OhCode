@@ -3,6 +3,16 @@ import Dependencies
 import Foundation
 import Synchronization
 
+nonisolated struct ComposerDraftKey: Hashable, Sendable {
+  var serverID: String
+  var sessionID: String?
+}
+
+nonisolated struct ComposerDraftUsage: Equatable, Sendable {
+  var clearable: Int64 = 0
+  var retained: Int64 = 0
+}
+
 @DependencyClient
 nonisolated struct ComposerPersistence: Sendable {
   var identity: String = ""
@@ -76,6 +86,8 @@ nonisolated struct ComposerPersistence: Sendable {
   var removeServer: @Sendable (_ serverID: String) -> Void
   var flush: @Sendable () async -> Void
   var removeAll: @Sendable () -> Void
+  var draftUsage: @Sendable (_ keeping: Set<ComposerDraftKey>) async -> ComposerDraftUsage = { _ in .init() }
+  var clearDrafts: @Sendable (_ keeping: Set<ComposerDraftKey>) async -> Void = { _ in }
   /// Attachment bytes held in memory: those drafts, outbox and failed sends refer to.
   var retainedAttachmentBytes: @Sendable () -> Int = { 0 }
 }
@@ -201,6 +213,14 @@ nonisolated extension ComposerPersistence: DependencyKey, TestDependencyKey {
       removeAll: {
         writer.removeAll()
       },
+      draftUsage: { keeping in
+        await writer.flush()
+        return writer.draftUsage(keeping: keeping)
+      },
+      clearDrafts: { keeping in
+        writer.clearDrafts(keeping: keeping)
+        await writer.flush()
+      },
       retainedAttachmentBytes: {
         writer.retainedAttachmentBytes()
       }
@@ -218,11 +238,6 @@ nonisolated extension DependencyValues {
 // MARK: - Debounced Writer
 
 private nonisolated final class ComposerPersistenceWriter: Sendable {
-  private struct DraftKey: Hashable, Sendable {
-    var serverID: String
-    var sessionID: String?
-  }
-
   private struct WriterState {
     var loaded: PersistedComposerState?
     var dirty = false
@@ -240,8 +255,8 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
     /// The references the blob directory was last cleaned to; nil until the
     /// first clean after launch, which also learns what's on disk.
     var cleanedAttachmentIDs: Set<UUID>?
-    var inMemoryFiles: [DraftKey: [ComposerFileAttachment]] = [:]
-    var waitingShares: [DraftKey: SharedComposerDraft] = [:]
+    var inMemoryFiles: [ComposerDraftKey: [ComposerFileAttachment]] = [:]
+    var waitingShares: [ComposerDraftKey: SharedComposerDraft] = [:]
     /// Bumped by `removeAll`, so a write already under way can't vouch for
     /// blobs it removed.
     var epoch = 0
@@ -315,13 +330,13 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
   func sharedDraft(serverID: String, sessionID: String?) -> SharedComposerDraft? {
     state.withLock { state in
       _ = ensureLoaded(&state)
-      return state.waitingShares[DraftKey(serverID: serverID, sessionID: sessionID)]
+      return state.waitingShares[ComposerDraftKey(serverID: serverID, sessionID: sessionID)]
     }
   }
 
   func sharedDraftForAppend(serverID: String, sessionID: String?, isLiveOnScreen: Bool) -> SharedComposerDraft {
     state.withLock { state in
-      let key = DraftKey(serverID: serverID, sessionID: sessionID)
+      let key = ComposerDraftKey(serverID: serverID, sessionID: sessionID)
       if let waiting = state.waitingShares[key] {
         return waiting
       }
@@ -339,7 +354,7 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
     shared: SharedComposerDraft?
   ) {
     let generation = state.withLock { state -> Int? in
-      let key = DraftKey(serverID: serverID, sessionID: sessionID)
+      let key = ComposerDraftKey(serverID: serverID, sessionID: sessionID)
       guard let shared, !shared.isEmpty else {
         state.waitingShares[key] = nil
         return nil
@@ -359,7 +374,7 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
   func takeSharedDraft(serverID: String, sessionID: String?) -> SharedComposerDraft? {
     state.withLock { state in
       _ = ensureLoaded(&state)
-      return state.waitingShares.removeValue(forKey: DraftKey(serverID: serverID, sessionID: sessionID))
+      return state.waitingShares.removeValue(forKey: ComposerDraftKey(serverID: serverID, sessionID: sessionID))
     }
   }
 
@@ -371,7 +386,7 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
   ) {
     let generation = state.withLock { state -> Int? in
       _ = ensureLoaded(&state)
-      let key = DraftKey(serverID: serverID, sessionID: sessionID)
+      let key = ComposerDraftKey(serverID: serverID, sessionID: sessionID)
       let waiting = state.waitingShares.removeValue(forKey: key)
       if composer.isEmpty {
         if let waiting, !waiting.isEmpty {
@@ -634,7 +649,7 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
 
   func removeSession(serverID: String, sessionID: String?) {
     mutateLoaded { state, current in
-      let key = DraftKey(serverID: serverID, sessionID: sessionID)
+      let key = ComposerDraftKey(serverID: serverID, sessionID: sessionID)
       state.inMemoryFiles[key] = nil
       state.waitingShares[key] = nil
       let beforeDrafts = current.drafts.count
@@ -689,6 +704,75 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
     storage.removeAll()
   }
 
+  func draftUsage(keeping open: Set<ComposerDraftKey>) -> ComposerDraftUsage {
+    flushing.withLock { _ in
+      let keeping = state.withLock { open.union($0.waitingShares.keys) }
+      let attachments = storage.attachmentSizes()
+      let data: Data?
+      do {
+        data = try storage.readStateData()
+      } catch {
+        return ComposerDraftUsage(retained: attachments.values.reduce(0, +))
+      }
+      var usage = ComposerDraftUsage()
+      var retained = Set<UUID>()
+      if let data {
+        guard var current = try? JSONDecoder().decode(PersistedComposerState.self, from: data),
+              current.version == PersistedComposerState.currentVersion else {
+          return ComposerDraftUsage(retained: Int64(data.count) + attachments.values.reduce(0, +))
+        }
+        let count = current.drafts.count
+        current.drafts.removeAll { !keeping.contains(ComposerDraftKey(serverID: $0.serverID, sessionID: $0.sessionID)) }
+        retained = current.referencedAttachmentIDs
+        let remaining = current.isEmpty ? 0 : (try? JSONEncoder().encode(current).count) ?? data.count
+        if count != current.drafts.count || current.isEmpty {
+          usage.clearable = Int64(max(0, data.count - remaining))
+        }
+        usage.retained = Int64(data.count) - usage.clearable
+      }
+      for (id, bytes) in attachments {
+        if let id, retained.contains(id) {
+          usage.retained += bytes
+        } else {
+          usage.clearable += bytes
+        }
+      }
+      return usage
+    }
+  }
+
+  func clearDrafts(keeping open: Set<ComposerDraftKey>) {
+    flushing.withLock { _ in
+      state.withLock { state in
+        var current: PersistedComposerState
+        if let loaded = state.loaded {
+          current = loaded
+        } else {
+          do {
+            if let data = try storage.readStateData() {
+              current = try JSONDecoder().decode(PersistedComposerState.self, from: data)
+              guard current.version == PersistedComposerState.currentVersion else { return }
+            } else {
+              current = PersistedComposerState()
+            }
+          } catch {
+            AppLog.app.error("Couldn’t read composer state: \((error as NSError).code)")
+            return
+          }
+        }
+        let keeping = open.union(state.waitingShares.keys)
+        current.drafts.removeAll { draft in
+          let key = ComposerDraftKey(serverID: draft.serverID, sessionID: draft.sessionID)
+          guard !keeping.contains(key) else { return false }
+          state.inMemoryFiles[key] = nil
+          return true
+        }
+        state.cleanedAttachmentIDs = nil
+        _ = markDirty(current, in: &state)
+      }
+    }
+  }
+
   func retainedAttachmentBytes() -> Int {
     // Every queued write is also in the cache.
     state.withLock { $0.attachmentCache.values.reduce(0) { $0 + $1.count } }
@@ -728,7 +812,7 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
 
   private func loadDraftLocked(_ state: inout WriterState, serverID: String, sessionID: String?) -> RestoredComposerDraft? {
     let current = ensureLoaded(&state) ?? PersistedComposerState()
-    let key = DraftKey(serverID: serverID, sessionID: sessionID)
+    let key = ComposerDraftKey(serverID: serverID, sessionID: sessionID)
     let inMemoryFiles = state.inMemoryFiles[key]
     if let record = current.drafts.first(where: { $0.serverID == serverID && $0.sessionID == sessionID }) {
       let attachments = record.attachments.compactMap { restoreAttachment($0, state: &state) }
@@ -783,7 +867,7 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
     draft: SessionFeature.State.DraftState
   ) -> Int? {
     guard var current = ensureLoaded(&state) else { return nil }
-    let key = DraftKey(serverID: serverID, sessionID: sessionID)
+    let key = ComposerDraftKey(serverID: serverID, sessionID: sessionID)
     state.waitingShares[key] = nil
     state.inMemoryFiles[key] = draft.files.isEmpty ? nil : draft.files
     let index = current.drafts.firstIndex { $0.serverID == serverID && $0.sessionID == sessionID }
@@ -824,7 +908,7 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
 
   private func clearDraftLocked(_ state: inout WriterState, serverID: String, sessionID: String?) -> Int? {
     guard var current = ensureLoaded(&state) else { return nil }
-    let key = DraftKey(serverID: serverID, sessionID: sessionID)
+    let key = ComposerDraftKey(serverID: serverID, sessionID: sessionID)
     state.inMemoryFiles[key] = nil
     state.waitingShares[key] = nil
     guard let index = current.drafts.firstIndex(where: { $0.serverID == serverID && $0.sessionID == sessionID }) else {

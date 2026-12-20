@@ -272,6 +272,11 @@ actor SiteIconLoader: CoalescedLoaderActor {
     cache.freshMemory(domain)?.result
   }
 
+  func purgeCache() {
+    cancelInFlight()
+    cache.memory.withLock { $0.removeAll() }
+  }
+
   func load(_ domain: String) async -> SiteIconResult {
     guard let request = SiteIconService.request(domain: domain) else { return .missing }
     if let cached = cached(domain) { return cached }

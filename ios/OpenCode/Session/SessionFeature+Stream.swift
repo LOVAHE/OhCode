@@ -46,10 +46,12 @@ extension SessionFeature {
        }) {
       return existing
     }
-    // REST has no unfinished text/tool payload until its durable boundary.
-    // A page fetched while an SSE projection is live must not erase a row
-    // merely because that message's part is still absent from the snapshot.
-    let windowStart = existing.firstIndex { $0.id == fetched[0].id }
+    let windowStart = existing.firstIndex { $0.id == fetched[0].id } ?? {
+      let windowMessageIDs = Self.windowMessageIDs(in: fetched)
+      return existing.firstIndex {
+        windowIDs.contains($0.id) || windowMessageIDs.contains(Self.messageID(for: $0))
+      }
+    }()
     var older: [OpenCodeTranscriptItem] = []
     var trailing: [OpenCodeTranscriptItem] = []
     var retainedIDs: Set<String> = []

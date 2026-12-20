@@ -110,6 +110,11 @@ actor ProjectIconLoader: CoalescedLoaderActor {
     return entry.result
   }
 
+  func purgeCache() {
+    cancelInFlight()
+    cache.memory.withLock { $0.removeAll() }
+  }
+
   func load(_ request: ProjectIconRequest) async -> ProjectIconResult {
     let key = request.cacheKey
     if let cached = cached(request) { return cached }
@@ -394,6 +399,7 @@ actor ProjectIconLoader: CoalescedLoaderActor {
 nonisolated struct ProjectIconClient: Sendable {
   var cached: @Sendable (ProjectIconRequest) -> ProjectIconResult? = { _ in nil }
   var load: @Sendable (ProjectIconRequest) async -> ProjectIconResult = { _ in .missing }
+  var purgeCache: @Sendable () async -> Void = {}
 }
 
 nonisolated extension ProjectIconClient: DependencyKey {
@@ -406,7 +412,8 @@ nonisolated extension ProjectIconClient: DependencyKey {
   init(loader: ProjectIconLoader) {
     self.init(
       cached: { loader.cached($0) },
-      load: { await loader.load($0) }
+      load: { await loader.load($0) },
+      purgeCache: { await loader.purgeCache() }
     )
   }
 }

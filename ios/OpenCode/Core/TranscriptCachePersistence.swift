@@ -127,8 +127,11 @@ nonisolated extension TranscriptCachePersistence: DependencyKey, TestDependencyK
       flush: { writer.flush() },
       remove: {
         prefetched.discard()
-        mirror.saved(nil)
-        backing.remove()
+        writer.remove {
+          mirror.reset()
+          backing.remove()
+          CachedTranscriptSnapshots.encodingCache.clear()
+        }
       },
       observe: { mirror.observe($0) },
       evict: { keys in
@@ -215,6 +218,7 @@ nonisolated struct TranscriptCacheBacking: Sendable {
 nonisolated private final class TranscriptCacheMirror: Sendable {
   private struct State {
     var latest: CachedTranscriptSnapshots?
+    var generation = 0
     var observers: [UUID: @Sendable (CachedTranscriptSnapshots) -> Void] = [:]
   }
 
@@ -241,15 +245,31 @@ nonisolated private final class TranscriptCacheMirror: Sendable {
     return { [weak self] in _ = self?.state.withLock { $0.observers.removeValue(forKey: id) } }
   }
 
-  func apply(_ change: @escaping @Sendable (inout CachedTranscriptSnapshots) -> Void) {
+  func reset() {
+    let generation = state.withLock { state in
+      state.generation += 1
+      state.latest = nil
+      return state.generation
+    }
     DispatchQueue.main.async { [self] in
-      let (value, observers) = state.withLock { state in
+      let observers = state.withLock { state in
+        state.generation == generation && state.latest == nil ? Array(state.observers.values) : []
+      }
+      for observer in observers { observer(CachedTranscriptSnapshots()) }
+    }
+  }
+
+  func apply(_ change: @escaping @Sendable (inout CachedTranscriptSnapshots) -> Void) {
+    let generation = state.withLock { $0.generation }
+    DispatchQueue.main.async { [self] in
+      let (value, observers): (CachedTranscriptSnapshots, [@Sendable (CachedTranscriptSnapshots) -> Void]) = state.withLock { state in
         var value = state.latest ?? CachedTranscriptSnapshots()
+        guard state.generation == generation else { return (value, []) }
         change(&value)
         state.latest = value
+        writer.schedule(value)
         return (value, Array(state.observers.values))
       }
-      writer.schedule(value)
       for observer in observers { observer(value) }
     }
   }
@@ -343,6 +363,7 @@ nonisolated final class TranscriptCacheWriter: @unchecked Sendable {
 
   private let writeSnapshot: @Sendable (CachedTranscriptSnapshots) -> Bool
   private let state = Mutex(State())
+  private let writing = Mutex(())
   private let notifications: NotificationCenter
   private var observers: [any NSObjectProtocol] = []
 
@@ -387,25 +408,33 @@ nonisolated final class TranscriptCacheWriter: @unchecked Sendable {
     if let generation { scheduleWrite(generation) }
   }
 
-  func flush() {
-    let pending = state.withLock { state -> CachedTranscriptSnapshots? in
-      state.task?.cancel()
-      state.task = nil
-      guard !state.blocked else { return nil }
-      defer { state.pending = nil }
-      return state.pending
+  func remove(_ removeBacking: () -> Void) {
+    writing.withLock { _ in
+      removeBacking()
+      state.withLock { state in
+        _ = state.nextGeneration()
+        state.pending = nil
+        state.blocked = false
+      }
     }
-    write(pending)
   }
 
-  private func writePending(generation: Int) {
-    let pending = state.withLock { state -> CachedTranscriptSnapshots? in
-      guard state.generation == generation, !state.blocked else { return nil }
-      state.task = nil
-      defer { state.pending = nil }
-      return state.pending
+  func flush() {
+    writePending(generation: nil)
+  }
+
+  private func writePending(generation: Int?) {
+    writing.withLock { _ in
+      let pending = state.withLock { state -> CachedTranscriptSnapshots? in
+        if let generation, state.generation != generation { return nil }
+        guard !state.blocked else { return nil }
+        if generation == nil { state.task?.cancel() }
+        state.task = nil
+        defer { state.pending = nil }
+        return state.pending
+      }
+      write(pending)
     }
-    write(pending)
   }
 
   private func write(_ snapshot: CachedTranscriptSnapshots?) {

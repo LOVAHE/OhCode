@@ -12,13 +12,14 @@ nonisolated enum AppearanceTunables {
   }
 }
 
-/// Settings → Appearance: System / Light / Dark mode override and a nested
-/// `Theme` row with a three-dot palette swatch that pushes `ThemesSettingsView`
-/// (`Settings › Appearance › Themes`).
+/// Settings → Appearance: System / Light / Dark mode override, Navigation
+/// (Tabs or Classic), and a nested `Theme` row with a three-dot palette
+/// swatch that pushes `ThemesSettingsView` (`Settings › Appearance › Themes`).
 struct AppearanceSettingsView: View {
   var send: (HomeFeature.SettingsAction) -> Void = { _ in }
   @Shared(.appTheme) private var appTheme = .system
   @Shared(.appearanceColorScheme) private var appearanceColorScheme = .system
+  @Shared(.sessionNavigationStyle) private var navigationStyle: SessionNavigationStyle
   @Environment(\.colorScheme) private var systemColorScheme
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -68,6 +69,21 @@ struct AppearanceSettingsView: View {
         .listRowBackground(surface.groupedCard)
       } header: {
         Text("Mode")
+          .foregroundStyle(surface.secondaryText)
+      }
+
+      Section {
+        Picker("Navigation", selection: Binding(get: { navigationStyle }, set: { send(.sessionNavigationStyleChanged($0)) })) {
+          ForEach(SessionNavigationStyle.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("settings-session-navigation")
+        .listRowBackground(surface.groupedCard)
+      } header: {
+        Text("Navigation")
+          .foregroundStyle(surface.secondaryText)
+      } footer: {
+        Text("Tabs keeps New Session, Usage and Settings in a bar at the bottom. Classic keeps them in the drawer.")
           .foregroundStyle(surface.secondaryText)
       }
 

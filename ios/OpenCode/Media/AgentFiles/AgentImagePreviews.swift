@@ -127,6 +127,8 @@ final class AgentImagePreviews {
   @ObservationIgnored private var inView: [Key: Int] = [:]
   @ObservationIgnored private var reads: [Key: Read] = [:]
   @ObservationIgnored private var nextReadID = 0
+  @ObservationIgnored private var lastClearedReadID = 0
+  @ObservationIgnored private var cacheGeneration = 0
   /// Sightings a read has answered: they don't read again.
   @ObservationIgnored private var fresh: Set<AgentImageSighting> = []
   /// Sightings waiting for a read that starts after they were seen.
@@ -198,6 +200,13 @@ final class AgentImagePreviews {
 
   deinit {
     pathTask?.cancel()
+  }
+
+  func purgeCache() {
+    cacheGeneration += 1
+    lastClearedReadID = nextReadID
+    images.removeAllObjects()
+    validators.removeAll()
   }
 
   func entry(_ key: Key) -> Entry {
@@ -536,11 +545,12 @@ final class AgentImagePreviews {
     let tag = known ? sizes.entityTag(for: key) : nil
     let started = ContinuousClock.now
     let since = readEvents
+    let generation = cacheGeneration
     var request = request
     request.allowsConstrainedNetworkAccess = isAllowed(key)
     Task { [weak self, prober, request] in
       let result = (try? await prober(request, tag)) ?? .unknown
-      self?.probed(key, result, since: since, after: started.duration(to: .now))
+      self?.probed(key, result, since: since, after: started.duration(to: .now), generation: generation)
     }
     if !known { armDeadline(key) }
   }
@@ -570,7 +580,7 @@ final class AgentImagePreviews {
     lastReadEvent[key] = readEvents
   }
 
-  private func probed(_ key: Key, _ result: AgentImageProbeResult, since: Int, after elapsed: Duration) {
+  private func probed(_ key: Key, _ result: AgentImageProbeResult, since: Int, after elapsed: Duration, generation: Int) {
     let ms = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
     let entry = self.entry(key)
     // A full read heard from the file since this probe started: it's newer.
@@ -585,8 +595,10 @@ final class AgentImagePreviews {
         mutate(key) { $0.size = size }
         Self.trace("image-shape", ["ms": ms, "source": "probe", "late": wasOverdue])
       }
-      sizes.store(size, for: key)
-      sizes.store(entityTag: tag, for: key)
+      if generation == cacheGeneration {
+        sizes.store(size, for: key)
+        sizes.store(entityTag: tag, for: key)
+      }
     case .notFound:
       forget(key)
       settle(key, .missing)
@@ -754,11 +766,11 @@ final class AgentImagePreviews {
         let previous = self.entry(key)
         store(image, key)
         validators[key] = received
-        sizes.store(entityTag: received.entityTag, for: key)
+        if id > lastClearedReadID { sizes.store(entityTag: received.entityTag, for: key) }
         // A recheck that brought new pixels swaps them in without a fade.
         let loadedAt = previous.phase == .loaded ? previous.loadedAt : Date.timeIntervalSinceReferenceDate
         set(key, Entry(phase: .loaded, size: size, loadedAt: loadedAt))
-        sizes.store(size, for: key)
+        if id > lastClearedReadID { sizes.store(size, for: key) }
       }
       failures[key] = nil
       retrying[key] = nil
@@ -854,8 +866,10 @@ final class AgentImagePreviews {
     }
     if !wasMissing { Self.trace("image-shape", ["source": "read", "late": wasOverdue]) }
     // The read's validator comes with its file; until then the shape has none.
-    sizes.store(size, for: key)
-    sizes.store(entityTag: nil, for: key)
+    if id > lastClearedReadID {
+      sizes.store(size, for: key)
+      sizes.store(entityTag: nil, for: key)
+    }
   }
 
   @concurrent

@@ -145,6 +145,73 @@ struct DrawerUsageCard: View {
   }
 }
 
+struct DrawerUsagePage: View {
+  let store: StoreOf<DrawerUsageFeature>
+  let server: OpenCodeServer
+  let navigator: SettingsNavigator
+  let sidebarShown: Bool?
+  let onOpenSessions: () -> Void
+
+  var body: some View {
+    NavigationStack {
+      TimelineView(.everyMinute) { context in
+        list(now: context.date)
+      }
+      .refreshable { await store.send(.refreshTapped(server)).finish() }
+      .navigationTitle("Usage")
+      .navigationBarTitleDisplayMode(.inline)
+      .tabPageRoot(navigator: navigator, sidebarShown: sidebarShown, onOpenSessions: onOpenSessions)
+    }
+    .screenName("Usage")
+  }
+
+  private func list(now: Date) -> some View {
+    List {
+      if let usage = store.usage {
+        if let headline = UsagePaceHeadline.pick(usage: usage, forecast: store.forecast) {
+          Section {
+            UsagePaceHero(headline: headline, now: now)
+              .listRowBackground(Color.clear)
+          }
+        }
+        if usage.reports.isEmpty {
+          Section {
+            Text("No Subscriptions to Show")
+              .foregroundStyle(.secondary)
+          } footer: {
+            updated(usage)
+          }
+        }
+        ForEach(usage.reports.indices, id: \.self) { index in
+          Section {
+            DrawerUsageReportSection(report: usage.reports[index], forecast: store.forecast, now: now)
+              .padding(.vertical, 6)
+          } footer: {
+            if index == usage.reports.count - 1 { updated(usage) }
+          }
+        }
+      } else if store.failed, !store.isLoading {
+        Text("Usage isn’t available on this server")
+          .foregroundStyle(.secondary)
+          .accessibilityIdentifier("drawer-usage-unavailable")
+      } else {
+        HStack(spacing: 8) {
+          ProgressView()
+          Text("Loading usage…")
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+      }
+    }
+    .listSectionSpacing(.compact)
+  }
+
+  private func updated(_ usage: OMPUsage) -> some View {
+    let time = DrawerUsageText.updated(usage.generatedDate)
+    return Text(store.failed ? "Couldn’t refresh usage · Updated \(time)" : "Updated \(time)")
+  }
+}
+
 private struct DrawerUsageReportSection: View {
   let report: OMPUsageReport
   let forecast: OMPUsageForecast?
@@ -197,13 +264,18 @@ private struct DrawerUsageLimitRow: View {
     let runway = window.flatMap { UsageRunway(window: $0, resetsAt: limit.resetDate) }
     let forecast = runway == nil ? nil : window?.forecast
     let resetsAt = window?.resetDate ?? limit.resetDate
-    let summary = forecast.flatMap { UsageRunwayText.accessibilitySummary($0, resetsAt: resetsAt, now: now) }
+    let pace = window?.forecast?.pace
+    let summary = [
+      pace.map(UsagePaceText.accessibilitySummary),
+      forecast.flatMap { UsageRunwayText.accessibilitySummary($0, resetsAt: resetsAt, now: now) },
+    ].compactMap { $0 }.joined(separator: ". ")
     if let runway, let forecast {
       Button {
         withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { isExpanded.toggle() }
       } label: {
         VStack(alignment: .leading, spacing: 5) {
           summaryRows(fraction: fraction, tone: tone, percent: percent, state: state, reset: reset)
+          if let pace { UsagePaceLine(pace: pace) }
           DrawerUsageRunwaySection(
             runway: runway,
             forecast: forecast,
@@ -219,17 +291,18 @@ private struct DrawerUsageLimitRow: View {
       .buttonStyle(.plain)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(limit.label)
-      .accessibilityValue(accessibilityValue(percent: percent, state: state, reset: reset, forecast: summary))
+      .accessibilityValue(accessibilityValue(percent: percent, state: state, reset: reset, forecast: summary.isEmpty ? nil : summary))
       .accessibilityHint(isExpanded ? "Shows a smaller forecast" : "Shows a larger forecast")
       .accessibilityAddTraits(.isButton)
       .accessibilityIdentifier("drawer-usage-runway-\(limit.id)")
     } else {
       VStack(alignment: .leading, spacing: 5) {
         summaryRows(fraction: fraction, tone: tone, percent: percent, state: state, reset: reset)
+        if let pace { UsagePaceLine(pace: pace) }
       }
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(limit.label)
-      .accessibilityValue(accessibilityValue(percent: percent, state: state, reset: reset, forecast: nil))
+      .accessibilityValue(accessibilityValue(percent: percent, state: state, reset: reset, forecast: summary.isEmpty ? nil : summary))
     }
   }
 
@@ -277,6 +350,53 @@ private struct DrawerUsageLimitRow: View {
 
   private func accessibilityValue(percent: String?, state: String?, reset: String?, forecast: String?) -> String {
     [percent.map { "\($0) used" }, state, reset, forecast].compactMap { $0 }.joined(separator: ", ")
+  }
+}
+
+private struct UsagePaceLine: View {
+  let pace: OMPUsageForecast.Pace
+
+  var body: some View {
+    let color = UsagePaceText.color(pace.advice)
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      Text(UsagePaceText.verdict(pace.advice))
+        .font(.footnote.weight(.semibold))
+        .frame(maxWidth: .infinity, alignment: .leading)
+      Text("\(UsagePaceText.index(pace)) at reset")
+        .font(.footnote.monospacedDigit())
+    }
+    .foregroundStyle(color)
+    .padding(.top, 2)
+  }
+}
+
+private struct UsagePaceHero: View {
+  let headline: UsagePaceHeadline
+  let now: Date
+
+  var body: some View {
+    let pace = headline.pace
+    let window = "\(DrawerUsageText.providerName(headline.provider)) \(headline.limit.label)"
+    let reset = DrawerUsageText.reset(headline.resetsAt, now: now)
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        Text(UsagePaceText.verdict(pace.advice))
+          .font(.title2.weight(.bold))
+          .foregroundStyle(UsagePaceText.color(pace.advice))
+        Text("\(UsagePaceText.index(pace)) at reset")
+          .font(.subheadline.monospacedDigit())
+          .foregroundStyle(.secondary)
+      }
+      Text([window, reset].compactMap { $0 }.joined(separator: " · "))
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .ignore)
+    .accessibilityAddTraits(.isHeader)
+    .accessibilityLabel(window)
+    .accessibilityValue([UsagePaceText.accessibilitySummary(pace), reset].compactMap { $0 }.joined(separator: ". "))
+    .accessibilityIdentifier("usage-pace-headline")
   }
 }
 

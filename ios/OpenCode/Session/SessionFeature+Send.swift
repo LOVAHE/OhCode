@@ -211,8 +211,12 @@ extension SessionFeature {
       guard state.session?.id == sessionID else { return .none }
       if committed {
         state.clearUntouchedUndoDraft()
-        state.dropUndone()
+        state.transcriptWatermark = nil
+        let droppedLocally = state.dropUndone()
         state.setRevertMessageID(nil)
+        if !droppedLocally {
+          state.noteMissedEvents()
+        }
       } else {
         if messageID == nil { state.clearUntouchedUndoDraft() }
         state.setRevertMessageID(messageID)

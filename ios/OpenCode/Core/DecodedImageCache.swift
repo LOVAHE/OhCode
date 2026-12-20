@@ -115,6 +115,8 @@ nonisolated final class DecodedImageCache: Sendable {
   }
   var retainedBytes: Int { state.withLock { $0.bytes } }
 
+  func clear() { state.withLock { $0 = State() } }
+
   static func pixelBytes(_ image: UIImage) -> Int {
     guard let cg = image.cgImage else { return Int.max }
     let cost = cg.bytesPerRow.multipliedReportingOverflow(by: cg.height)

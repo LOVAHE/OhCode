@@ -21,8 +21,11 @@ struct SessionSettingsView: View {
   let home: StoreOf<HomeFeature>
   /// Settings' stack, for the swipe back and VoiceOver's escape.
   let navigator: SettingsNavigator
-  /// Back at the root closes Settings.
-  let onClose: () -> Void
+  /// Back at the root closes Settings; the Settings tab has the sessions
+  /// button there instead.
+  let onClose: (() -> Void)?
+  var sidebarShown: Bool? = nil
+  var onOpenSessions: () -> Void = {}
   @Shared(.appTheme) private var appTheme = .system
 #if !APP_STORE
   @Shared(.developerMode) private var developerMode = false
@@ -35,8 +38,12 @@ struct SessionSettingsView: View {
       page
         .toolbar {
           ToolbarItem(placement: .topBarLeading) {
-            Button("Back", systemImage: "chevron.backward", action: onClose)
-              .accessibilityIdentifier("BackButton")
+            if let onClose {
+              Button("Back", systemImage: "chevron.backward", action: onClose)
+                .accessibilityIdentifier("BackButton")
+            } else {
+              TabPageSessionsButton(sidebarShown: sidebarShown, action: onOpenSessions)
+            }
           }
         }
         .background { SettingsNavigationReader(navigator: navigator).frame(width: 0, height: 0) }
@@ -91,7 +98,7 @@ struct SessionSettingsView: View {
           SettingsRow("Sessions", symbol: "bubble.left.fill", color: .blue)
         }
         .accessibilityIdentifier("settings-sessions")
-        StorageSettingsRow()
+        StorageSettingsRow(home: home)
         if ExperimentalFeature.hideModels.isActive(hideModelsExperiment) {
           NavigationLink {
             ModelVisibilitySettingsView(server: home.server)

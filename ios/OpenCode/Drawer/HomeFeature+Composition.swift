@@ -117,7 +117,7 @@ extension HomeFeature {
       effects.append(contentSearchCacheChanged(&state))
     }
     // Only the screen on top shows its transcript: a subagent pushed over
-    // it, its browser or Settings covers it (what arrives is new there).
+    // it, its browser, Settings or Usage covers it (what arrives is new there).
     if old.transcriptCoverIsStale != state.transcriptCoverIsStale {
       state.syncTranscriptCover()
     }
@@ -176,10 +176,10 @@ extension HomeFeature {
       state.drawerOpenRequest = nil
     }
 
-    // The label steps aside for the drawer, Settings, Catch Up, and the
+    // The label steps aside for the drawer, Settings, Usage, Catch Up, and the
     // session it names once that's on screen.
     if var notice = state.inAppNotice {
-      if state.isDrawerOpen || state.isSettingsShown || state.catchUp != nil {
+      if state.isDrawerOpen || state.coversSessionWithPage || state.catchUp != nil {
         state.inAppNotice = nil
         effects.append(.cancel(id: CancelID.inAppNotice))
       } else {

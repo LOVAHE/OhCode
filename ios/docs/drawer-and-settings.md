@@ -1004,7 +1004,21 @@ window and every path below is off there (`SceneWindows.isSupported`,
   returns to the drawer as it was. VoiceOver escape goes back one level. The push runs on
   `Motion.surface`; a swipe's release commits by `MotionRelease.shouldCommit` and settles
   from the finger's speed. Reduce Motion cross-fades, a swipe's release included. Every way
-  in sets `HomeFeature.State.isSettingsShown`.
+  in sets `HomeFeature.State.isSettingsShown`. That push is Classic navigation only.
+- Settings › Appearance › Navigation chooses Tabs (default) or Classic
+  (`SessionNavigationStyle`). With Tabs the session card carries a bottom bar
+  (`SessionTabBar`): New Session, Usage and Settings in one glass capsule with a sliding
+  selection droplet (tap or drag across it), and Search in its own circle. Usage and
+  Settings are full pages inside the card (`SessionTabPages`), each with the drawer button
+  leading and the bar beneath, kept mounted so they keep their place; tapping the selected
+  tab pops Settings to its root or scrolls the page to the top. New Session always starts
+  (or shows the empty) draft; it's highlighted only on a draft. Opening any session lands
+  on the session page. Search covers the card: results above, Sessions / Messages /
+  Projects scope chips and the field docked at the bottom, ✕ leaves it as it was. On the
+  session page the bar hides while reading older messages and returns toward the newest
+  (`SessionTabBarCollapse`); the composer never hides. The drawer then holds only the
+  list and an Archived pill where New Session sits in Classic; Classic keeps New Session,
+  Settings, Usage and search in the drawer.
 - Root (D-145 option 2): the connection card; then Appearance, Sessions, Voice, and
   Notifications; What’s New, **Controls & Shortcuts** (`settings-controls-and-shortcuts`) and
   **Send Feedback** (`settings-feedback`); Server Details while

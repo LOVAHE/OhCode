@@ -19,6 +19,7 @@ struct SettingsPresentation: ViewModifier {
   var focusesServers = false
   /// Tells Home when Settings covers it completely and at rest.
   let cover: SettingsCover
+  var presentsSettings = true
   @Environment(\.accessibilityReduceMotion) private var reducedMotion
   /// 0 closed, 1 open: the push, the swipe back, and the cross-fade.
   @State private var progress: CGFloat = 0
@@ -32,6 +33,8 @@ struct SettingsPresentation: ViewModifier {
   /// How far Home moves left, and how much it dims, under open Settings.
   static let parallax: CGFloat = 0.3
   static let dim = 0.12
+
+  private var isShown: Bool { presentsSettings && store.isSettingsShown }
 
   func body(content: Content) -> some View {
     content
@@ -68,13 +71,13 @@ struct SettingsPresentation: ViewModifier {
         OnboardingPlaygroundView(store: playground)
       }
 #endif
-      .onChange(of: store.isSettingsShown, initial: true) { _, shown in
+      .onChange(of: isShown, initial: true) { _, shown in
         shown ? present() : dismiss()
       }
 #if DEBUG
       .onAppear { SettingsLabTrigger.bridge }
       .onReceive(NotificationCenter.default.publisher(for: SettingsLabTrigger.escape.notification)) { _ in
-        if store.isSettingsShown { navigator.escape() }
+        if isShown { navigator.escape() }
       }
 #endif
   }
@@ -126,7 +129,7 @@ struct SettingsPresentation: ViewModifier {
     progress = 0
     isMounted = true
     DispatchQueue.main.async {
-      guard store.isSettingsShown else { return }
+      guard isShown else { return }
       open()
     }
   }
@@ -137,7 +140,7 @@ struct SettingsPresentation: ViewModifier {
     withAnimation(Motion.surface.animation(reduceMotion: reducedMotion), completionCriteria: .logicallyComplete) {
       progress = 1
     } completion: {
-      if store.isSettingsShown { cover.landedOpen(move) }
+      if isShown { cover.landedOpen(move) }
     }
   }
 
@@ -149,7 +152,7 @@ struct SettingsPresentation: ViewModifier {
     withAnimation(Motion.surface.animation(.exit, reduceMotion: reducedMotion), completionCriteria: .removed) {
       progress = 0
     } completion: {
-      if !store.isSettingsShown { isMounted = false }
+      if !isShown { isMounted = false }
     }
   }
 
@@ -178,7 +181,7 @@ struct SettingsPresentation: ViewModifier {
     let step: (CGFloat) -> Void = { setProgress(1 - $0 / width) }
     let finishClose = {
       isSwipeClosing = false
-      if !store.isSettingsShown { isMounted = false }
+      if !isShown { isMounted = false }
     }
     if closes {
       cover.moving()
@@ -196,7 +199,7 @@ struct SettingsPresentation: ViewModifier {
     } else {
       // Covered again once the spring back has settled fully open.
       let move = cover.moving()
-      let opened = { if store.isSettingsShown { cover.landedOpen(move) } }
+      let opened = { if isShown { cover.landedOpen(move) } }
       guard !reducedMotion else {
         withAnimation(Motion.release.animation(reduceMotion: true), completionCriteria: .logicallyComplete) {
           progress = 1
@@ -251,6 +254,7 @@ final class SettingsNavigator: NSObject {
     didSet { installSwipe() }
   }
   var close: () -> Void = {}
+  var swipeCloses = true
   /// The swipe's travel and, on release, its velocity, in screen points.
   var onSwipeChange: (CGFloat) -> Void = { _ in }
   var onSwipeEnd: (_ translation: CGFloat, _ velocity: CGFloat) -> Void = { _, _ in }
@@ -268,8 +272,25 @@ final class SettingsNavigator: NSObject {
     }
   }
 
-  private func installSwipe() {
+  func reselect() {
     guard let navigationController else { return }
+    guard isAtRoot else {
+      navigationController.popToRootViewController(animated: true)
+      return
+    }
+    guard let scrollView = Self.firstScrollView(in: navigationController.topViewController?.view) else { return }
+    let inset = scrollView.adjustedContentInset
+    scrollView.setContentOffset(CGPoint(x: -inset.left, y: -inset.top), animated: true)
+  }
+
+  private static func firstScrollView(in view: UIView?) -> UIScrollView? {
+    guard let view else { return nil }
+    if let scrollView = view as? UIScrollView { return scrollView }
+    return view.subviews.lazy.compactMap { firstScrollView(in: $0) }.first
+  }
+
+  private func installSwipe() {
+    guard let navigationController, swipeCloses else { return }
     let systemRecognizers = [
       navigationController.interactiveContentPopGestureRecognizer,
       navigationController.interactivePopGestureRecognizer,

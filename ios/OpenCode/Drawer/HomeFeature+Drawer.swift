@@ -2,11 +2,23 @@ import ComposableArchitecture
 import Foundation
 
 extension HomeFeature {
+  private func uncoverTabPage(_ state: inout State) -> Effect<Action> {
+    @SharedReader(.sessionNavigationStyle) var style
+    guard style.showsTabBar, state.coversSessionWithPage else { return .none }
+    state.popSubagents(toDepth: 0, now: now)
+    guard state.sessionDetail?.browser.pageID != nil else { return .none }
+    return .send(.sessionDetail(.presented(.browser(.closeTapped))))
+  }
+
   func reduceDrawer(into state: inout State, action: Action) -> Effect<Action> {
     switch action {
     case .settingsTapped:
       state.showSettings()
-      return .none
+      return uncoverTabPage(&state)
+
+    case let .tabSelected(tab):
+      state.selectTab(tab)
+      return uncoverTabPage(&state)
 
     case let .sessionDrawerArrived(isOpen):
       state.isDrawerOpen = isOpen
@@ -82,6 +94,7 @@ extension HomeFeature {
       // a phone, so a retrying connection must not dead-end the button.
       // Only a confirmed outage blocks it.
       guard state.connectionStatus != .disconnected else { return .none }
+      state.showSessionPage()
       state.leaveCatchUp()
       state.sessionDetail = state.makeDraft(reason: "you tapped New Session")
       return .none
@@ -135,6 +148,7 @@ extension HomeFeature {
     case let .sessionTapped(sessionID):
       // Navigation and cached transcripts do not require a live event stream.
       guard let session = state.sessions.first(where: { $0.id == sessionID }) else { return .none }
+      state.showSessionPage()
       let moveReason = state.nextMoveReason
       if state.pendingSubagentPush?.parentID != sessionID { state.pendingSubagentPush = nil }
       // A subagent (a link, a notification, the voice agent) lands pushed

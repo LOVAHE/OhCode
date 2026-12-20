@@ -20,6 +20,7 @@ nonisolated struct DiagnosticsClient: Sendable {
   var includesTranscripts: @Sendable () -> Bool = { false }
   var setIncludesTranscripts: @Sendable (Bool) -> Void = { _ in }
   var clear: @Sendable () -> Void = {}
+  var waitForClear: @Sendable () -> Void = {}
   var isMotionWatchActive: @Sendable () -> Bool = { false }
   var setMotionWatchEnabled: @Sendable (Bool) -> Void = { _ in }
   var developerModeChanged: @MainActor @Sendable (Bool) -> Void = { _ in }
@@ -56,6 +57,10 @@ nonisolated extension DiagnosticsClient: DependencyKey {
       DiagnosticsRecorder.shared.clear()
       MotionWatch.shared.clear()
       MetricKitClient.liveValue.clear()
+    },
+    waitForClear: {
+      DiagnosticsRecorder.shared.waitForClear()
+      MetricKitClient.liveValue.waitForClear()
     },
     isMotionWatchActive: { MotionWatch.shared.isActive },
     setMotionWatchEnabled: { MotionWatch.shared.setEnabled($0) },

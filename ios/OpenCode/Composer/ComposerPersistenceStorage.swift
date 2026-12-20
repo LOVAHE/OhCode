@@ -18,6 +18,7 @@ nonisolated struct ComposerPersistenceStorage: Sendable {
   /// Deletes every blob not in `keeping`; returns the IDs left on disk.
   var removeAttachments: @Sendable (_ keeping: Set<UUID>) -> Set<UUID>
   var removeAll: @Sendable () -> Void
+  var attachmentSizes: @Sendable () -> [UUID?: Int64] = { [:] }
 
   private static func applyProtection(to url: URL) {
     try? FileManager.default.setAttributes(
@@ -97,6 +98,17 @@ nonisolated struct ComposerPersistenceStorage: Sendable {
       removeAll: {
         try? FileManager.default.removeItem(at: stateFileURL)
         try? FileManager.default.removeItem(at: attachmentsDirectoryURL)
+      },
+      attachmentSizes: {
+        let urls = (try? FileManager.default.contentsOfDirectory(
+          at: attachmentsDirectoryURL, includingPropertiesForKeys: [.fileSizeKey]
+        )) ?? []
+        var sizes: [UUID?: Int64] = [:]
+        for url in urls {
+          let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+          sizes[UUID(uuidString: url.lastPathComponent), default: 0] += Int64(bytes)
+        }
+        return sizes
       }
     )
   }
@@ -131,6 +143,11 @@ nonisolated struct ComposerPersistenceStorage: Sendable {
       },
       removeAll: {
         memory.withLock { $0 = Memory() }
+      },
+      attachmentSizes: {
+        memory.withLock { state in
+          Dictionary(uniqueKeysWithValues: state.attachments.map { (Optional($0.key), Int64($0.value.count)) })
+        }
       }
     )
   }

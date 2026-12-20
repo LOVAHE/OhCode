@@ -35,6 +35,7 @@ nonisolated final class AgentImageSizeCache: Sendable {
   private let state = Mutex(State())
   private let reading = Mutex<Task<Void, Never>?>(nil)
   private let pendingSave = Mutex(false)
+  private let diskAccess = Mutex(())
 
   init(url: URL?) {
     self.url = url
@@ -49,7 +50,9 @@ nonisolated final class AgentImageSizeCache: Sendable {
     reading.withLock { reading in
       if let reading { return reading }
       guard url != nil else { return nil }
-      let task = Task.detached(priority: .utility) { [self] in readFromDisk() }
+      let task = Task.detached(priority: .utility) { [self] in
+        diskAccess.withLock { _ in readFromDisk() }
+      }
       reading = task
       return task
     }
@@ -133,6 +136,16 @@ nonisolated final class AgentImageSizeCache: Sendable {
     if merged { save() }
   }
 
+  func clear() {
+    diskAccess.withLock { _ in
+      state.withLock {
+        $0.stored = Stored()
+        $0.warmed = true
+      }
+      if let url { ProtectedFileStorage.removeIfPresent(url) }
+    }
+  }
+
   private func save() {
     guard let url else { return }
     // Before the file is read, a save would write away the shapes it holds.
@@ -143,14 +156,16 @@ nonisolated final class AgentImageSizeCache: Sendable {
     }
     guard scheduled else { return }
     DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { [self] in
-      pendingSave.withLock { $0 = false }
-      let snapshot = state.withLock { $0.stored }
-      guard let data = try? JSONEncoder().encode(snapshot) else { return }
-      do {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
-      } catch {
-        AppLog.app.error("Image size cache: couldn’t save (\((error as NSError).code))")
+      diskAccess.withLock { _ in
+        pendingSave.withLock { $0 = false }
+        let snapshot = state.withLock { $0.stored }
+        guard !snapshot.sizes.isEmpty, let data = try? JSONEncoder().encode(snapshot) else { return }
+        do {
+          try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+          try data.write(to: url, options: .atomic)
+        } catch {
+          AppLog.app.error("Image size cache: couldn’t save (\((error as NSError).code))")
+        }
       }
     }
   }

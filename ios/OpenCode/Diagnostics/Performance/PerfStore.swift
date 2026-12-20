@@ -210,8 +210,13 @@ nonisolated final class PerfStore: @unchecked Sendable {
   func removeMetricKit(_ ids: Set<UUID>) {
     guard !ids.isEmpty else { return }
     lock.withLock {
-      let payloads: [MetricKitPayload] = read(metricKitURL) ?? []
-      write(payloads.filter { !ids.contains($0.id) }, to: metricKitURL)
+      guard let payloads: [MetricKitPayload] = read(metricKitURL) else { return }
+      let remaining = payloads.filter { !ids.contains($0.id) }
+      if remaining.isEmpty {
+        remove(metricKitURL)
+      } else {
+        write(remaining, to: metricKitURL)
+      }
     }
   }
 

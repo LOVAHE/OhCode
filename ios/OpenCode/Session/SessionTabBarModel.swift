@@ -9,7 +9,7 @@ nonisolated enum SessionNavigationStyle: String, CaseIterable, Identifiable, Sen
 
   var title: String {
     switch self {
-    case .tabBar: "Tab Bar"
+    case .tabBar: "Tabs"
     case .classic: "Classic"
     }
   }
@@ -39,7 +39,7 @@ nonisolated enum SessionTabBarTab: Hashable, CaseIterable, Sendable {
   func symbol(selected: Bool) -> String {
     switch self {
     case .newSession: "square.and.pencil"
-    case .usage: "gauge.with.dots.needle.50percent"
+    case .usage: selected ? "chart.bar.fill" : "chart.bar"
     case .settings: selected ? "gearshape.fill" : "gearshape"
     }
   }
@@ -54,36 +54,58 @@ nonisolated enum SessionTabBarTab: Hashable, CaseIterable, Sendable {
 }
 
 nonisolated enum SessionTabBarSelection {
-  static func selected(isDraft: Bool, isUsageShown: Bool, isSettingsShown: Bool) -> SessionTabBarTab? {
-    if isSettingsShown { return .settings }
-    if isUsageShown { return .usage }
-    return isDraft ? .newSession : nil
+  static func selected(page: SessionTabBarTab, isDraft: Bool) -> SessionTabBarTab? {
+    page == .newSession && !isDraft ? nil : page
+  }
+
+  static func index(at x: CGFloat, width: CGFloat, count: Int) -> Int {
+    guard width > 0, count > 0 else { return 0 }
+    return min(max(Int(x / (width / CGFloat(count))), 0), count - 1)
+  }
+}
+
+nonisolated enum SessionSearchScope: String, CaseIterable, Identifiable, Sendable {
+  case sessions
+  case messages
+  case projects
+
+  var id: String { rawValue }
+
+  var title: String {
+    switch self {
+    case .sessions: "Sessions"
+    case .messages: "Messages"
+    case .projects: "Projects"
+    }
   }
 }
 
 nonisolated struct SessionTabBarCollapse: Equatable, Sendable {
   static let travel: CGFloat = 24
-  static let expandsWithin: CGFloat = 8
-  static let minimizesBeyond: CGFloat = 64
+  static let showsWithin: CGFloat = 8
+  static let hidesBeyond: CGFloat = 64
 
-  private(set) var isMinimized = false
+  private(set) var isHidden = false
   private var run: CGFloat = 0
+  private var lastDistance: CGFloat?
 
   @discardableResult
-  mutating func scrolled(by delta: CGFloat, distanceFromBottom: CGFloat) -> Bool {
-    if distanceFromBottom <= Self.expandsWithin {
+  mutating func scrolled(distanceFromBottom distance: CGFloat) -> Bool {
+    let delta = lastDistance.map { distance - $0 } ?? 0
+    lastDistance = distance
+    if distance <= Self.showsWithin {
       run = 0
-      isMinimized = false
-      return isMinimized
+      isHidden = false
+      return isHidden
     }
-    guard delta != 0 else { return isMinimized }
+    guard delta != 0 else { return isHidden }
     if run != 0, (delta > 0) != (run > 0) { run = 0 }
     run += delta
-    if run >= Self.travel, distanceFromBottom > Self.minimizesBeyond {
-      isMinimized = true
+    if run >= Self.travel, distance > Self.hidesBeyond {
+      isHidden = true
     } else if run <= -Self.travel {
-      isMinimized = false
+      isHidden = false
     }
-    return isMinimized
+    return isHidden
   }
 }

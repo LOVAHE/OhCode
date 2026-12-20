@@ -17,7 +17,6 @@ struct SessionsSettingsView: View {
   @Shared(.dictationEngine) private var dictationEngine = .server
   @Shared(.dictationLanguage) private var dictationLanguage = ""
   @Shared(.inAppNoticeMode) private var noticeMode: InAppNoticeMode
-  @Shared(.sessionNavigationStyle) private var navigationStyle: SessionNavigationStyle
   @State private var dictationLanguages: [String] = []
 
   var body: some View {
@@ -43,14 +42,6 @@ struct SessionsSettingsView: View {
         Text("New Sessions")
       } footer: {
         Text(startFooter)
-      }
-      Section {
-        Picker("Navigation", selection: Binding(get: { navigationStyle }, set: { send(.sessionNavigationStyleChanged($0)) })) {
-          ForEach(SessionNavigationStyle.allCases) { Text($0.title).tag($0) }
-        }
-        .accessibilityIdentifier("settings-session-navigation")
-      } footer: {
-        Text("Tab Bar puts New Session, Usage, Settings and Search below the composer. Classic keeps them in the drawer.")
       }
       Section {
         Toggle("Return Key Sends", isOn: Binding(get: { returnKeySends }, set: { send(.returnKeySendsChanged($0)) }))

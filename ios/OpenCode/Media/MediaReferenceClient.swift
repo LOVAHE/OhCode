@@ -32,6 +32,7 @@ nonisolated struct MediaReferenceClient: Sendable {
   /// backed by a lazily warmed disk cache that survives memory eviction.
   var cachedSize: @Sendable (_ hash: String) -> CGSize? = { _ in nil }
   var diskChanged: @Sendable () -> Void = {}
+  var purgeCache: @Sendable () async -> Void = {}
 
   func isUnavailable(_ server: OpenCodeServer? = nil, hash: String) -> Bool {
     isUnavailable(server, hash)
@@ -80,7 +81,8 @@ nonisolated extension MediaReferenceClient: DependencyKey {
         await loader.probe(server: server, hash: hash)
       },
       cachedSize: { loader.cachedSize($0) },
-      diskChanged: { Task { await loader.recountDisk() } }
+      diskChanged: { Task { await loader.recountDisk() } },
+      purgeCache: { await loader.purgeCache() }
     )
   }
 }
@@ -302,6 +304,7 @@ actor MediaReferenceLoader: CoalescedLoaderActor {
   }
 
   private func resolve(server: OpenCodeServer, hash: String) async -> MediaReferenceLoadResult {
+    guard !Task.isCancelled else { return .failed }
     let prefix = Self.shortHash(hash)
     let unavailableKey = UnavailableKey(serverID: server.persistenceID, hash: hash)
     if let cached = memory.withLock({ state -> MediaReferenceLoadResult? in
@@ -320,6 +323,7 @@ actor MediaReferenceLoader: CoalescedLoaderActor {
 
     do throws(OpenCodeClientError) {
       let response = try await fetch(server, hash)
+      guard !Task.isCancelled else { return .failed }
       guard response.data.count <= Self.maxBlobBytes else {
         AppLog.network.notice("Media ref \(prefix): HTTP \(response.statusCode) (\(response.data.count) bytes exceeds limit, cache miss)")
         return .failed
@@ -395,6 +399,13 @@ actor MediaReferenceLoader: CoalescedLoaderActor {
   }
 
   func recountDisk() { diskBytes = nil }
+
+  func purgeCache() {
+    cancelInFlight()
+    memory.withLock { $0 = MemoryState() }
+    sizes.clear()
+    diskBytes = nil
+  }
 
   @concurrent
   static func liveFetch(

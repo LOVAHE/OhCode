@@ -100,6 +100,7 @@ extension HomeFeature {
       return reduceDrawer(into: &state, action: action)
 
     case .settingsTapped,
+         .tabSelected,
          .sessionDrawerArrived,
          .newSessionTapped,
          .selectedTranscriptResponse,

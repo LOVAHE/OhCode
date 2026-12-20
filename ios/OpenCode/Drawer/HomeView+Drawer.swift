@@ -108,7 +108,8 @@ extension HomeView {
       footerReach: drawerControlsReach,
       style: DrawerListStyle(),
       catchUpFocusRequests: catchUpFocusRequests,
-      serverSwap: serverSwapTarget
+      serverSwap: serverSwapTarget,
+      listsArchived: !navigationStyle.showsTabBar
     )
     let actions = DrawerListActions(
       select: { selectSession($0) },
@@ -131,9 +132,9 @@ extension HomeView {
         )
         switch target {
         case .newSession:
-          if store.connectionStatus != .disconnected { startNewSessionFromDrawer() }
+          drawerFooterPillTapped()
         case .settings:
-          openSettings()
+          if !navigationStyle.showsTabBar { openSettings() }
         case nil:
           break
         }
@@ -185,12 +186,14 @@ extension HomeView {
       Color.clear
         .frame(width: drawerNewSessionWidth)
         .contentShape(.rect)
-        .onTapGesture { if store.connectionStatus != .disconnected { startNewSessionFromDrawer() } }
+        .onTapGesture { drawerFooterPillTapped() }
       Spacer(minLength: 0)
-      Color.clear
-        .frame(width: DrawerTunables.footerHeight.value)
-        .contentShape(.rect)
-        .onTapGesture { openSettings() }
+      if !navigationStyle.showsTabBar {
+        Color.clear
+          .frame(width: DrawerTunables.footerHeight.value)
+          .contentShape(.rect)
+          .onTapGesture { openSettings() }
+      }
     }
     .frame(height: drawerControlsReach)
     .padding(.horizontal, DrawerMetrics.rowEdge)
@@ -200,6 +203,20 @@ extension HomeView {
     .ignoresSafeArea()
     .modifier(DrawerSearchFocusHitTesting(state: search))
     .accessibilityHidden(true)
+  }
+
+  private var drawerFooterPill: (title: String, symbol: String, enabled: Bool) {
+    navigationStyle.showsTabBar
+      ? ("Archived", "archivebox", true)
+      : ("New Session", "square.and.pencil", store.connectionStatus != .disconnected)
+  }
+
+  private func drawerFooterPillTapped() {
+    if navigationStyle.showsTabBar {
+      store.send(.archive(.archived(.pageShown(true))))
+    } else if store.connectionStatus != .disconnected {
+      startNewSessionFromDrawer()
+    }
   }
 
   func startNewSessionFromDrawer() {
@@ -236,26 +253,29 @@ extension HomeView {
         // The Spacer is the gap: as an HStack item it would take a second
         // spacing beside the first, room New Session's words need.
         HStack(spacing: 0) {
+          let pill = drawerFooterPill
           Button {
-            startNewSessionFromDrawer()
+            drawerFooterPillTapped()
           } label: {
-            DrawerNewSessionLabel()
+            DrawerNewSessionLabel(title: pill.title, symbolName: pill.symbol)
               .dynamicTypeSize(...DynamicTypeSize.accessibility1)
               // Dim the label, not the glass: a translucent pill lets the list
               // rows scrolling under it read straight through.
-              .foregroundStyle(store.connectionStatus == .disconnected ? .tertiary : .primary)
+              .foregroundStyle(pill.enabled ? .primary : .tertiary)
               .openCodeGlass(in: .capsule, interactive: true)
               .openCodeTapTarget()
           }
           .buttonStyle(.plain)
-          .disabled(store.connectionStatus == .disconnected)
-          .accessibilityLabel("New Session")
+          .disabled(!pill.enabled)
+          .accessibilityLabel(pill.title)
           .accessibilityShowsLargeContentViewer {
-            Label("New Session", systemImage: "square.and.pencil")
+            Label(pill.title, systemImage: pill.symbol)
           }
           .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { drawerNewSessionWidth = $0 }
           Spacer(minLength: 12)
-          DrawerFooterTrailing(store: store, openSettings: openSettings)
+          if !navigationStyle.showsTabBar {
+            DrawerFooterTrailing(store: store, openSettings: openSettings)
+          }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { drawerControlsHeight = $0 }
       }
@@ -333,6 +353,7 @@ extension HomeView {
   /// `.sessionTapped` and pops back to the root, while already viewing that
   /// session on top is a quiet no-op.
   func selectSessionFromShortcut(_ sessionID: String) {
+    showSessionPage()
     guard store.topDetail?.session?.id != sessionID else { return }
     DrawerKeyboardHold.cardWillChange()
     if selectedSessionID != sessionID { chosenSessionID = sessionID }
@@ -341,8 +362,13 @@ extension HomeView {
     closeSessionDrawer()
   }
 
-  /// Opens the sidebar or slide-over drawer if hidden and focuses search (⌘F).
+  /// Opens the sidebar or slide-over drawer if hidden and focuses search
+  /// (⌘F); with Tabs, opens search over the page.
   func focusDrawerSearchFromShortcut() {
+    if navigationStyle.showsTabBar {
+      isTabSearching = true
+      return
+    }
     let usesSidebar = !store.showsDrawerLabel
     if usesSidebar {
       if !store.isSidebarShown {
@@ -371,22 +397,55 @@ extension HomeView {
     setSessionDrawerPresented(false)
   }
 
-  /// Settings pushes over the open drawer, which waits beneath it.
+  /// Settings pushes over the open drawer, which waits beneath it; the
+  /// Settings tab closes it.
   func openSettings() {
+    if navigationStyle.showsTabBar { closeSessionDrawer() }
     store.send(.settingsTapped)
   }
 
   var sessionTabBar: SessionTabBarContext? {
     guard navigationStyle.showsTabBar else { return nil }
+    let isDraft = store.sessionDetail?.session == nil
     return SessionTabBarContext(
-      isDraft: store.sessionDetail?.session == nil,
-      isSettingsShown: store.isSettingsShown,
-      server: store.server,
-      canStartNewSession: store.connectionStatus != .disconnected,
-      onNewSession: { startNewSessionFromDrawer() },
-      onSettings: { openSettings() },
-      onSearch: { focusDrawerSearchFromShortcut() }
+      selected: SessionTabBarSelection.selected(page: store.selectedTab, isDraft: isDraft),
+      canStartNewSession: isDraft || store.connectionStatus != .disconnected,
+      onSelect: { tabTapped($0) },
+      onSearch: { isTabSearching = true }
     )
+  }
+
+  private func tabTapped(_ tab: SessionTabBarTab) {
+    if tab != .newSession, tab == store.selectedTab {
+      tabReselect.request(tab)
+      return
+    }
+    let isDraft = store.sessionDetail?.session == nil
+    if tab != store.selectedTab || !isDraft { haptics.play(.selection) }
+    switch tab {
+    case .newSession:
+      if isDraft {
+        showSessionPage()
+      } else {
+        startNewSessionFromDrawer()
+      }
+    case .usage, .settings:
+      store.send(.tabSelected(tab))
+    }
+  }
+
+  func openTabSearchResult(_ sessionID: String) {
+    selectSessionFromShortcut(sessionID)
+    endTabSearch()
+  }
+
+  func endTabSearch() {
+    isTabSearching = false
+    if !store.search.isEmpty { store.search = "" }
+  }
+
+  func showSessionPage() {
+    if store.selectedTab != .newSession { store.send(.tabSelected(.newSession)) }
   }
 }
 
@@ -428,6 +487,8 @@ private struct DrawerFooterTrailing: View {
 /// leading padding shrinks as the symbol grows; the trailing stays
 /// `footerPadding`.
 struct DrawerNewSessionLabel: View {
+  var title = "New Session"
+  var symbolName = "square.and.pencil"
   /// The symbol's ink height at body size, scaled with the (capped) text.
   @ScaledMetric(relativeTo: .body) private var glyph: CGFloat = 17
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -468,14 +529,14 @@ struct DrawerNewSessionLabel: View {
   private var symbol: some View {
     // Its pencil weighs its mass low: lifted, the symbol's blurred
     // optical centre sits on the end-cap's centre.
-    Image(systemName: "square.and.pencil")
+    Image(systemName: symbolName)
       .offset(y: -DrawerTunables.footerGlyphRise.value * glyph / 17)
       .font(.body.weight(.semibold))
   }
 
   private var label: some View {
     padded(Label {
-      Text("New Session")
+      Text(title)
     } icon: {
       symbol
     }
@@ -488,7 +549,7 @@ struct DrawerNewSessionLabel: View {
   /// get (the symbol doesn't scale), for its smallest width.
   private var smallestLabel: some View {
     padded(Label {
-      Text("New Session")
+      Text(title)
         .font(.system(size: glyph * Self.minimumScale, weight: .semibold))
     } icon: {
       symbol

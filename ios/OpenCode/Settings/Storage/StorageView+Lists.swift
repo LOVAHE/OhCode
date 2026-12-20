@@ -65,32 +65,13 @@ struct StorageBreakdownSection: View {
   }
 
   private func row(id: String, @ViewBuilder content: () -> some View) -> some View {
-    let isSelected = store.selectedRows.contains(id)
-    return HStack(spacing: 12) {
-      if store.isEditing {
-        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-          .font(.title3)
-          .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-          .accessibilityHidden(true)
-      }
-      content()
-    }
-    .contentShape(.rect)
-    .onTapGesture {
-      guard store.isEditing else { return }
-      var selection = store.selectedRows
-      if isSelected { selection.remove(id) } else { selection.insert(id) }
-      store.send(.rowSelectionChanged(selection))
-    }
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(store.isEditing ? (isSelected ? [.isButton, .isSelected] : [.isButton]) : [])
-    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-      if !store.isEditing {
+    content()
+      .accessibilityElement(children: .combine)
+      .swipeActions(edge: .trailing, allowsFullSwipe: true) {
         Button("Delete", systemImage: "trash", role: .destructive) {
           store.send(.rowsDeleted([id]))
         }
       }
-    }
   }
 
   private func empty(_ title: String) -> some View {

@@ -199,6 +199,7 @@ nonisolated final class MetricKitStore: @unchecked Sendable {
 
   private func persistOnQueue() {
     let (snapshot, gen) = state.withLock { ($0.payloads, $0.generation) }
+    guard !snapshot.isEmpty else { return }
     var trimmed = snapshot
     let data = Self.encodeAndTrim(
       &trimmed,
@@ -494,6 +495,7 @@ nonisolated struct MetricKitClient: Sendable {
   var payloads: @Sendable () -> [MetricKitPayload] = { [] }
   var record: @Sendable (MetricKitPayload) -> Void = { _ in }
   var clear: @Sendable () -> Void = {}
+  var waitForClear: @Sendable () -> Void = {}
 }
 
 nonisolated extension MetricKitClient: DependencyKey {
@@ -501,7 +503,8 @@ nonisolated extension MetricKitClient: DependencyKey {
     start: { LiveMetricKitSubscriber.shared.start() },
     payloads: { LiveMetricKitSubscriber.shared.store.payloads() },
     record: { LiveMetricKitSubscriber.shared.store.record($0) },
-    clear: { LiveMetricKitSubscriber.shared.store.clear() }
+    clear: { LiveMetricKitSubscriber.shared.store.clear() },
+    waitForClear: { LiveMetricKitSubscriber.shared.store.flush() }
   )
 
   static let testValue = Self()

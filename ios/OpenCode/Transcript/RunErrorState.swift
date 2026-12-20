@@ -166,15 +166,22 @@ extension SessionFeature.State {
     return .cancel(id: SessionFeature.CancelID.revert)
   }
 
-  /// A new prompt makes an undo final: the server drops what it hid.
-  mutating func dropUndone() {
+  @discardableResult
+  mutating func dropUndone() -> Bool {
     undoSnapshot = nil
-    guard let boundary = session?.revertMessageID else { return }
+    guard let boundary = session?.revertMessageID else { return false }
+    var removed = false
     if let index = items.firstIndex(where: { Self.item($0, startsMessage: boundary) }) {
+      if let insertionID = earlierHistoryInsertionID,
+         items[index...].contains(where: { $0.id == insertionID }) {
+        earlierHistoryInsertionID = nil
+      }
       items.removeSubrange(index...)
       syncShellToolStatuses()
+      removed = true
     }
     setRevertMessageID(nil)
+    return removed
   }
 
   private static func item(_ item: OpenCodeTranscriptItem, startsMessage messageID: String) -> Bool {

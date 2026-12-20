@@ -93,9 +93,9 @@ extension HomeFeature.State {
   }
 
   /// Whether each screen's transcript is covered: everything but the top
-  /// screen, and that one under its browser or Settings.
+  /// screen, and that one under its browser, Settings or Usage.
   private func coversTranscript(_ detail: SessionFeature.State, onTop: Bool) -> Bool {
-    !onTop || isSettingsShown || detail.browser.isOpen
+    !onTop || coversSessionWithPage || detail.browser.isOpen
   }
 
   var transcriptCoverIsStale: Bool {
@@ -121,7 +121,7 @@ extension HomeFeature.State {
   private func pausesPolling(_ detail: SessionFeature.State, onTop: Bool) -> Bool {
     // A draft has no timers; the session it becomes is paused on creation.
     guard detail.session != nil, coversTranscript(detail, onTop: onTop) else { return false }
-    return !(onTop && !isSettingsShown && detail.browserAskIsLive)
+    return !(onTop && !coversSessionWithPage && detail.browserAskIsLive)
   }
 
   var pollingPauseIsStale: Bool {
@@ -241,7 +241,7 @@ extension HomeFeature.State {
   mutating func publishTranscript(sessionID: String, items: [OpenCodeTranscriptItem], watermark: Int64? = nil) {
     dirtyCachedTranscriptIDs.removeAll { $0 == sessionID }
     if transcriptWatermarks[sessionID] != watermark { transcriptWatermarks[sessionID] = watermark }
-    let bounded = Array(items.suffix(SessionFeature.initialFetchLimit))
+    let bounded = CachedTranscriptSnapshots.restorable(items)
     guard transcriptCache[sessionID] != bounded else { return }
     transcriptCache[sessionID] = bounded
     trimTranscriptCache()
@@ -291,7 +291,7 @@ extension HomeFeature.State {
     let key = StorageSessionKey(serverID: serverID, sessionID: sessionID)
     @Shared(.storageClearedSessions) var clearedSessions
     if clearedSessions.contains(key) {
-      guard sessionID == openID else { return }
+      guard sessionID == openID, !coversSessionWithPage else { return }
       $clearedSessions.withLock { _ = $0.remove(key) }
     }
     let pinnedKeys = Set(pinnedSessionKeys)

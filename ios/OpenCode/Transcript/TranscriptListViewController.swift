@@ -786,12 +786,12 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
       perfRenderPending = true
       reportRenderedSnapshot()
     }
-    let earlierWindowAdvanced = !sessionChanged
+    let earlierWindowChanged = !sessionChanged
       && !newConfiguration.isLoadingEarlier
-      && newConfiguration.hasEarlierItems
-      && oldConfiguration.entries.first?.id != newConfiguration.entries.first?.id
+      && (oldConfiguration.entries.first?.id != newConfiguration.entries.first?.id
+        || oldConfiguration.hasEarlierItems != newConfiguration.hasEarlierItems)
     if oldConfiguration.isLoadingEarlier && !newConfiguration.isLoadingEarlier
-      || earlierWindowAdvanced {
+      || earlierWindowChanged {
       execute(visit.behavior.handle(.earlierHistoryRequestCompleted))
     }
 

@@ -481,8 +481,8 @@ extension SessionFeature {
       pendingNoticeIDs: state.pendingNoticeIDs
     )
     if !state.isLoadingEarlier, let pageCursor,
-       allDurableRowsInWindow,
-       merged.first?.id == items.first?.id {
+       merged.first?.id == items.first?.id,
+       !merged.contains(where: { isDurable($0) && !windowItemIDs.contains($0.id) }) {
       if let next = pageCursor.next {
         state.earlierHistory = .paging(cursor: next)
         state.earlierHistoryInsertionID = items.first?.id
@@ -588,15 +588,19 @@ extension SessionFeature {
     let placed = replacement.flatMap { item in [item] + notices.filter { $0.after == item.id }.map(\.item) }
       + notices.filter { !replacementIDs.contains($0.after) }.map(\.item)
     let previousFirstID = state.firstVisibleItemID
+    let replacesInsertionAnchor = state.earlierHistoryInsertionID.map { anchor in
+      indexes.contains { state.items[$0].id == anchor }
+    } ?? false
     let range = insertion...indexes.last!
-    // Check before entering the observable array's mutation accessor. Equal
-    // remove/insert still copies storage and invalidates transcript observers.
-    // Comparing the whole span also detects interleaved non-message rows,
-    // whose existing remove/insert semantics must be preserved.
     if !state.items[range].elementsEqual(placed) {
       state.items.removeAll { rows.contains($0) || noticeIDs.contains($0.id) }
       state.items.insert(contentsOf: placed, at: min(insertion, state.items.endIndex))
       state.syncShellToolStatuses()
+    }
+    if replacesInsertionAnchor {
+      let target = min(insertion, state.items.endIndex)
+      state.earlierHistoryInsertionID = placed.first?.id
+        ?? (state.items.indices.contains(target) ? state.items[target].id : nil)
     }
     reconcilePromptEchoes(in: fetched, state: &state)
     for (id, text) in state.liveText where id.hasPrefix("\(messageID)-") {
@@ -645,7 +649,7 @@ extension SessionFeature {
       }
       guard !rows.isEmpty else { continue }
       let isOrdered = id.hasPrefix("msg_")
-      if isOrdered, let oldestHeld, oldestHeld.hasPrefix("msg_"), id < oldestHeld { continue }
+      if !anchored, isOrdered, let oldestHeld, oldestHeld.hasPrefix("msg_"), id < oldestHeld { continue }
       if let next = messageIDs.indices.dropFirst(index + 1).first(where: { isHeld[$0] }) {
         plan.append(UpdateStep(id: id, rows: rows, placement: .before(messageIDs[next])))
       } else if anchored || newestHeld == nil

@@ -33,18 +33,32 @@ nonisolated struct StorageSessionUsage: Equatable, Identifiable, Sendable {
 nonisolated struct StorageReport: Equatable, Sendable {
   var categories: [StorageCategory: Int64] = [:]
   var freeDiskBytes: Int64?
+  var totalDiskBytes: Int64?
   var sessions: [StorageSessionUsage] = []
   var images: [StorageItem] = []
   var files: [StorageItem] = []
 
   var total: Int64 { categories.values.reduce(0, +) }
 
+  struct DiskUsage: Equatable, Sendable {
+    var app: Int64
+    var used: Int64
+    var capacity: Int64
+  }
+
+  var diskUsage: DiskUsage? {
+    guard let capacity = totalDiskBytes, capacity > 0, let freeDiskBytes else { return nil }
+    let app = min(capacity, max(0, total))
+    let used = max(app, capacity - max(0, freeDiskBytes))
+    return DiskUsage(app: app, used: used, capacity: capacity)
+  }
+
   func bytes(_ category: StorageCategory) -> Int64 { categories[category] ?? 0 }
 }
 
 nonisolated struct StorageClient: Sendable {
-  var report: @Sendable (_ titles: [StorageSessionKey: String]) async -> StorageReport = { _ in StorageReport() }
-  var clear: @Sendable (_ categories: Set<StorageCategory>) async -> Void = { _ in }
+  var report: @Sendable (_ titles: [StorageSessionKey: String], _ openDrafts: Set<ComposerDraftKey>) async -> StorageReport = { _, _ in StorageReport() }
+  var clear: @Sendable (_ categories: Set<StorageCategory>, _ openDrafts: Set<ComposerDraftKey>) async -> Void = { _, _ in }
   var removeItems: @Sendable (_ items: [StorageItem]) async -> Void = { _ in }
   var removeMedia: @Sendable (_ sessions: Set<StorageSessionKey?>) async -> Void = { _ in }
   var enforce: @Sendable () async -> Void = {}
@@ -56,9 +70,16 @@ nonisolated extension StorageClient: DependencyKey, TestDependencyKey {
   static var liveValue: Self {
     @Dependency(\.transcriptCachePersistence) var transcripts
     @Dependency(\.mediaReferenceClient) var media
+    @Dependency(\.transcriptImageCache) var images
     @Dependency(\.composerPersistence) var composer
     @Dependency(\.diagnostics) var diagnostics
-    let engine = StorageEngine(roots: .live, transcripts: transcripts)
+    @Dependency(\.linkPreviewClient) var links
+    @Dependency(\.projectIconClient) var icons
+    let engine = StorageEngine(roots: .live, transcripts: transcripts, composer: composer) { [diagnostics] in
+      PerfStore.live.clearReports()
+      diagnostics.clear()
+      diagnostics.waitForClear()
+    }
     let diskChanged = media.diskChanged
     let enforce: @Sendable () async -> Void = {
       await Task.detached(priority: .utility) {
@@ -66,20 +87,26 @@ nonisolated extension StorageClient: DependencyKey, TestDependencyKey {
       }.value
     }
     return Self(
-      report: { titles in
-        await Task.detached(priority: .userInitiated) { await engine.report(titles: titles) }.value
-      },
-      clear: { categories in
-        if categories.contains(.drafts) { composer.removeAll() }
-        if categories.contains(.diagnostics) {
-          diagnostics.clear()
-          PerfStore.live.clearReports()
-        }
-        if categories.contains(.other) { URLCache.shared.removeAllCachedResponses() }
+      report: { titles, openDrafts in
         await Task.detached(priority: .userInitiated) {
-          await engine.clear(categories)
+          await engine.report(titles: titles, openDrafts: openDrafts)
         }.value
-        if categories.contains(.images) { diskChanged() }
+      },
+      clear: { [media, images, links, icons] categories, openDrafts in
+        await Task.detached(priority: .userInitiated) {
+          if categories.contains(.images) {
+            await media.purgeCache()
+            images.clear()
+            await AgentImagePreviews.shared.purgeCache()
+            AgentImageSizeCache.live.clear()
+          }
+          if categories.contains(.files) { URLCache.shared.removeAllCachedResponses() }
+          if categories.contains(.linkPreviews) {
+            await links.purgeCache()
+            await icons.purgeCache()
+          }
+          await engine.clear(categories, openDrafts: openDrafts)
+        }.value
       },
       removeItems: { items in
         await Task.detached(priority: .userInitiated) { engine.remove(items) }.value

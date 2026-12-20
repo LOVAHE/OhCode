@@ -257,6 +257,7 @@ struct DrawerListInputs: Equatable {
   var catchUpFocusRequests = 0
   /// Server Flow: the server the drawer shows, which may still be connecting.
   var serverSwap: ServerSwapTarget?
+  var listsArchived = true
 }
 
 /// What the list does that only `HomeView` can: its navigation and menus.
@@ -438,7 +439,7 @@ extension DrawerListModel {
       model.footer = footer
       model.pagesRead = state.sessionPages.pagesRead
       recentItems.append(.footer)
-    } else if state.search.isEmpty, state.hasConnected || state.snapshotLoaded, state.hasArchivedSessions {
+    } else if inputs.listsArchived, state.search.isEmpty, state.hasConnected || state.snapshotLoaded, state.hasArchivedSessions {
       recentItems.append(.archived)
     }
     model.sections = [.top: top, .pinned: pinnedItems, .recents: recentItems]

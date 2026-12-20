@@ -63,7 +63,10 @@ struct HomeView: View {
   /// (`SessionDrawerContainer.onWindowBottomInset`, OC-528).
   @State private var drawerWindowBottom: CGFloat?
   /// Manage Servers… opens Settings at its server page.
-  @State private var settingsFocusesServers = false
+  @State var settingsFocusesServers = false
+  @State var isTabSearching = false
+  @State var tabSearchScope: SessionSearchScope = .sessions
+  @State var tabReselect = SessionTabReselect()
   @State private var settingsCover = SettingsCover()
 
   // The body is split so each piece type-checks quickly: as one chain of
@@ -81,15 +84,17 @@ struct HomeView: View {
         let sidebarShown: Bool? = usesSidebar ? isSidebarShown : nil
         let drawerPresented: Binding<Bool> = usesSidebar ? .constant(false) : $isSessionDrawerPresented
         let onCatchUpOpen: (() -> Void)? = store.catchUp == nil ? nil : { _ = store.send(.catchUpOpenTapped) }
+        let openSessions = {
+          if usesSidebar {
+            store.send(.settings(.sidebarToggled))
+          } else {
+            setSessionDrawerPresented(true)
+          }
+        }
+        let tabBar = sessionTabBar
         let sessionContent = SessionView(
           store: sessionStore,
-          onOpenSessions: {
-            if usesSidebar {
-              store.send(.settings(.sidebarToggled))
-            } else {
-              setSessionDrawerPresented(true)
-            }
-          },
+          onOpenSessions: openSessions,
           onNoticeTapped: { (target: InAppNotice.Target) in
             // Several sessions: the drawer lists them all.
             if target == .drawer, !usesSidebar {
@@ -101,8 +106,21 @@ struct HomeView: View {
           listContext: openSessionContext,
           onConnectionAction: serverConnectionAction,
           sidebarShown: sidebarShown,
-          tabBar: sessionTabBar
+          tabBar: tabBar
         )
+        .modifier(SessionTabPages(
+          store: store,
+          tabBar: tabBar,
+          sidebarShown: sidebarShown,
+          focusesServers: settingsFocusesServers,
+          isSuspended: onCatchUpOpen != nil,
+          reselect: tabReselect,
+          isSearching: $isTabSearching,
+          searchScope: $tabSearchScope,
+          onOpenSessions: openSessions,
+          onOpenSession: { openTabSearchResult($0) },
+          onEndSearch: { endTabSearch() }
+        ))
         SessionDrawerContainer(
           isPresented: drawerPresented,
           width: drawerWidth,
@@ -145,7 +163,7 @@ struct HomeView: View {
           },
           contentSessionID: DrawerKeyboard.closingSession(chosen: chosenSessionID, shown: selectedSessionID),
           pages: stackPages(root: sessionStore, sidebarShown: sidebarShown).map(\.page),
-          isCovered: store.isSettingsShown,
+          isCovered: store.coversSessionWithPage,
           settingsCover: settingsCover,
           onPagesPopped: { depth in
             // The reader went back one page: a web page closes; a subagent
@@ -204,7 +222,12 @@ struct HomeView: View {
     .screenName(visibleScreenName)
     .screenContext("server", store.server.friendlyName)
     .screenContext("session", sessionID)
-    .modifier(SettingsPresentation(store: store, focusesServers: settingsFocusesServers, cover: settingsCover))
+    .modifier(SettingsPresentation(
+      store: store,
+      focusesServers: settingsFocusesServers,
+      cover: settingsCover,
+      presentsSettings: !navigationStyle.showsTabBar
+    ))
     // Keyed by the server: a switch from the drawer swaps Home's state in
     // place, and the new server's Home starts here like a fresh one.
     .task(id: store.server.persistenceID) {
@@ -489,25 +512,30 @@ struct HomeView: View {
   }
 
   /// The drawer's top, pinned above the list: its title (the server in use)
-  /// and the search button, whose glass
+  /// and, in Classic, Usage and the search button, whose glass
   /// stretches over the title into the search field (`DrawerSearchPill`).
   var drawerHeader: some View {
-    ZStack(alignment: .trailing) {
+    let classic = !navigationStyle.showsTabBar
+    return ZStack(alignment: .trailing) {
       HStack(spacing: DrawerTunables.searchGap.value) {
         drawerTitle
           .frame(maxWidth: .infinity, alignment: .leading)
-        DrawerUsageButton(server: store.server)
+        if classic {
+          DrawerUsageButton(server: store.server)
+        }
       }
       .padding(.leading, DrawerMetrics.textInset)
-      .padding(.trailing, DrawerSearchPill.size + DrawerTunables.searchGap.value)
+      .padding(.trailing, classic ? DrawerSearchPill.size + DrawerTunables.searchGap.value : 0)
       .frame(maxWidth: .infinity, alignment: .leading)
       .modifier(DrawerSearchTitleFade(state: search))
-      DrawerSearchPill(
-        state: search,
-        store: store,
-        reducedMotion: reducedMotion,
-        onEnd: endSearch
-      )
+      if classic {
+        DrawerSearchPill(
+          state: search,
+          store: store,
+          reducedMotion: reducedMotion,
+          onEnd: endSearch
+        )
+      }
     }
     .windowControlsClearance()
   }

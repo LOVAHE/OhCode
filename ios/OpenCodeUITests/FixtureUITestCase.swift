@@ -31,6 +31,7 @@ class FixtureUITestCase: XCTestCase {
       arguments: [
         "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         "-AppleKeyboards", "(\"en_US@sw=QWERTY;hw=Automatic\")",
+        "-session-navigation-style", "classic",
       ] + additionalLaunchArguments + arguments,
       environment: environment ?? launchEnvironment
     )

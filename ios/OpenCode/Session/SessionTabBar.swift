@@ -1,13 +1,9 @@
-import ComposableArchitecture
 import SwiftUI
 
 struct SessionTabBarContext {
-  var isDraft: Bool
-  var isSettingsShown: Bool
-  var server: OpenCodeServer
+  var selected: SessionTabBarTab?
   var canStartNewSession: Bool
-  var onNewSession: () -> Void
-  var onSettings: () -> Void
+  var onSelect: (SessionTabBarTab) -> Void
   var onSearch: () -> Void
 }
 
@@ -16,6 +12,8 @@ nonisolated enum SessionTabBarMetrics {
   static let glassSpacing: CGFloat = 6
   static let composerGap: CGFloat = 10
   static let highlightInset: CGFloat = 4
+  static let heldScale = CGSize(width: 1.33, height: 1.27)
+  static let bulge: CGFloat = 1.16
 }
 
 extension View {
@@ -33,8 +31,8 @@ private struct SessionTabBarSlot: ViewModifier {
     VStack(spacing: 0) {
       content
       if let context {
-        SessionTabBarRoom {
-          SessionTabBar(context: context, bridge: bridge)
+        SessionTabBarRoom(isHidden: bridge.tabBarHidden) {
+          SessionTabBar(context: context)
             .hiddenUnderComposerPanel(isCovered)
         }
       }
@@ -43,12 +41,15 @@ private struct SessionTabBarSlot: ViewModifier {
 }
 
 private struct SessionTabBarRoom<Bar: View>: View {
+  let isHidden: Bool
   @ViewBuilder let bar: Bar
   @Environment(ComposerKeyboardProgress.self) private var keyboard
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let shown = min(max(1 - keyboard.progress, 0), 1)
-    SessionTabBarReveal(fraction: shown) {
+    let keys = min(max(1 - keyboard.progress, 0), 1)
+    let shown = isHidden ? 0 : keys
+    SessionTabBarReveal(fraction: reduceMotion ? keys : shown) {
       bar.padding(.top, SessionTabBarMetrics.composerGap)
     }
     .opacity(shown)
@@ -81,101 +82,141 @@ private struct SessionTabBarReveal: Layout {
   }
 }
 
-private struct SessionTabBar: View {
+struct SessionTabPageBar: View {
   let context: SessionTabBarContext
-  let bridge: SessionScrollEdgeBridge
+  @Binding var room: CGFloat
+  @State private var windowBottom: CGFloat?
 
   var body: some View {
-    SessionTabBarContent(context: context, isMinimized: bridge.tabBarMinimized)
-      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    Color.clear
+      .overlay(alignment: .bottom) {
+        SessionTabBar(context: context)
+          .padding(.horizontal, ComposerTunables.horizontalMargin.value)
+          .padding(.bottom, ComposerTunables.restingBottomGap(windowBottom: windowBottom))
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
+      }
+      .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { windowBottom = $0 }
+      .ignoresSafeArea(.keyboard, edges: .bottom)
   }
 }
 
-private struct SessionTabBarContent: View {
+private struct SessionTabBar: View {
   let context: SessionTabBarContext
-  let isMinimized: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorSchemeContrast) private var contrast
-  @ScaledMetric(relativeTo: .body) private var expandedHeight: CGFloat = 56
-  @ScaledMetric(relativeTo: .body) private var minimizedHeight: CGFloat = 44
-  @ScaledMetric(relativeTo: .body) private var minimizedSegmentWidth: CGFloat = 48
-  @Namespace private var selectionNamespace
-  @State private var isUsageShown = false
-  @State private var usageSlot = MadeOnce<StoreOf<DrawerUsageFeature>>()
+  @ScaledMetric(relativeTo: .body) private var height: CGFloat = 56
+  @State private var width: CGFloat = 0
+  @State private var heldX: CGFloat?
+  @State private var bulges = false
 
-  private var usageStore: StoreOf<DrawerUsageFeature> {
-    usageSlot.make {
-      Store(initialState: DrawerUsageFeature.State()) { DrawerUsageFeature() }
-    }
-  }
+  private let tabs = SessionTabBarTab.allCases
 
   var body: some View {
-    let height = isMinimized ? minimizedHeight : expandedHeight
-    let selected = SessionTabBarSelection.selected(
-      isDraft: context.isDraft,
-      isUsageShown: isUsageShown,
-      isSettingsShown: context.isSettingsShown
-    )
     GlassEffectContainer(spacing: SessionTabBarMetrics.glassSpacing) {
       HStack(spacing: 0) {
-        segments(selected: selected, height: height)
+        segments
           .layoutPriority(1)
         Spacer(minLength: SessionTabBarMetrics.gap)
-        searchButton(height: height)
+        searchButton
       }
     }
-    .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: selected)
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    .excludedFromDrawerPan()
+    .onChange(of: context.selected) { _, selected in
+      guard selected != nil, !reduceMotion else { return }
+      withAnimation(Motion.press.animation(reduceMotion: reduceMotion)) {
+        bulges = true
+      } completion: {
+        withAnimation(Motion.layout.animation(reduceMotion: reduceMotion)) { bulges = false }
+      }
+    }
   }
 
-  private func segments(selected: SessionTabBarTab?, height: CGFloat) -> some View {
+  private var segments: some View {
     HStack(spacing: 0) {
-      ForEach(SessionTabBarTab.allCases, id: \.self) { tab in
-        segment(tab, isSelected: selected == tab, height: height)
+      ForEach(tabs, id: \.self) { tab in
+        segment(tab)
       }
     }
-    .frame(maxWidth: isMinimized ? nil : .infinity)
+    .frame(maxWidth: .infinity)
+    .background(alignment: .leading) { droplet }
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    .contentShape(.rect)
+    .gesture(drag)
     .glassEffect(.regular.interactive(), in: .capsule)
-    .openCodeTapTarget(accessibility: false)
+    .openCodeTapTarget()
+    .accessibilityElement(children: .contain)
+    .accessibilityAddTraits(.isTabBar)
   }
 
-  private func segment(_ tab: SessionTabBarTab, isSelected: Bool, height: CGFloat) -> some View {
-    let enabled = tab != .newSession || context.canStartNewSession
-    return Button {
-      tapped(tab)
-    } label: {
-      Image(systemName: tab.symbol(selected: isSelected))
-        .font(.body.weight(.semibold))
-        .foregroundStyle(enabled ? .primary : .tertiary)
-        .frame(width: isMinimized ? minimizedSegmentWidth : nil, height: height)
-        .frame(maxWidth: isMinimized ? nil : .infinity)
-        .background { highlight(isSelected) }
-        .openCodeTapTarget()
-    }
-    .buttonStyle(.plain)
-    .disabled(!enabled)
-    .accessibilityLabel(tab.title)
-    .accessibilityAddTraits(isSelected ? .isSelected : [])
-    .accessibilityIdentifier(tab.identifier)
-    .accessibilityShowsLargeContentViewer {
-      Label(tab.title, systemImage: tab.symbol(selected: isSelected))
-    }
-    .popover(isPresented: tab == .usage ? $isUsageShown : .constant(false)) {
-      DrawerUsageCard(store: usageStore, server: context.server)
-        .presentationCompactAdaptation(.popover)
-    }
-  }
+  private var tabWidth: CGFloat { width / CGFloat(tabs.count) }
 
   @ViewBuilder
-  private func highlight(_ isSelected: Bool) -> some View {
-    if isSelected {
+  private var droplet: some View {
+    let index = context.selected.flatMap { tabs.firstIndex(of: $0) }
+    if heldX != nil || index != nil, tabWidth > 0 {
+      let center = heldX.map { min(max($0, tabWidth / 2), width - tabWidth / 2) }
+        ?? (CGFloat(index ?? 0) + 0.5) * tabWidth
+      let held = heldX != nil
       Capsule()
         .fill(Color.primary.opacity(contrast == .increased ? 0.22 : 0.12))
         .padding(SessionTabBarMetrics.highlightInset)
-        .matchedGeometryEffect(id: "selection", in: selectionNamespace)
+        .frame(width: tabWidth, height: height)
+        .scaleEffect(
+          x: held ? SessionTabBarMetrics.heldScale.width : 1,
+          y: held ? SessionTabBarMetrics.heldScale.height : bulges ? SessionTabBarMetrics.bulge : 1
+        )
+        .offset(x: center - tabWidth / 2)
+        .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: center)
+        .animation(Motion.press.animation(held ? .enter : .exit, reduceMotion: reduceMotion), value: held)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
   }
 
-  private func searchButton(height: CGFloat) -> some View {
+  private var drag: some Gesture {
+    DragGesture(minimumDistance: 0)
+      .onChanged { value in
+        guard !reduceMotion else { return }
+        heldX = value.location.x
+      }
+      .onEnded { value in
+        heldX = nil
+        let index = SessionTabBarSelection.index(at: value.location.x, width: width, count: tabs.count)
+        select(tabs[index])
+      }
+  }
+
+  private func enabled(_ tab: SessionTabBarTab) -> Bool {
+    tab != .newSession || context.canStartNewSession
+  }
+
+  private func select(_ tab: SessionTabBarTab) {
+    guard enabled(tab) else { return }
+    context.onSelect(tab)
+  }
+
+  private func segment(_ tab: SessionTabBarTab) -> some View {
+    let isSelected = context.selected == tab
+    let symbol = tab.symbol(selected: isSelected)
+    return Image(systemName: symbol)
+      .font(.body.weight(.semibold))
+      .foregroundStyle(enabled(tab) ? .primary : .tertiary)
+      .frame(maxWidth: .infinity)
+      .frame(height: height)
+      .contentShape(.rect)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(tab.title)
+      .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+      .accessibilityRespondsToUserInteraction(enabled(tab))
+      .accessibilityAction { select(tab) }
+      .accessibilityIdentifier(tab.identifier)
+      .accessibilityShowsLargeContentViewer {
+        Label(tab.title, systemImage: symbol)
+      }
+  }
+
+  private var searchButton: some View {
     Button {
       context.onSearch()
     } label: {
@@ -190,14 +231,6 @@ private struct SessionTabBarContent: View {
     .accessibilityIdentifier("session-tab-search")
     .accessibilityShowsLargeContentViewer {
       Label("Search", systemImage: "magnifyingglass")
-    }
-  }
-
-  private func tapped(_ tab: SessionTabBarTab) {
-    switch tab {
-    case .newSession: context.onNewSession()
-    case .usage: isUsageShown = true
-    case .settings: context.onSettings()
     }
   }
 }

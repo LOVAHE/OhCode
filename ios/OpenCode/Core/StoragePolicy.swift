@@ -28,7 +28,9 @@ nonisolated enum StorageCategory: String, CaseIterable, Codable, Hashable, Ident
 
   static let limited: Set<Self> = [.images, .files, .conversations]
 
-  static let clearedByDefault: Set<Self> = [.images, .files, .conversations, .linkPreviews, .other]
+  static let clearedByDefault: Set<Self> = [.images, .files, .conversations, .linkPreviews]
+
+  var isClearable: Bool { self != .other }
 
   var defaultAutoRemove: StorageAutoRemove {
     self == .conversations ? .never : .month

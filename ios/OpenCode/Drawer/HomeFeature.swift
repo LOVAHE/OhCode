@@ -321,9 +321,10 @@ struct HomeFeature {
     var pendingRename: SessionRenamePrompt?
     var deletionError: String?
     var recentlyDeletedIDs: Set<String> = []
-    /// Settings, pushed full screen over the drawer and the session; Back
-    /// returns to whichever was showing.
+    /// Settings over the drawer and the session: pushed full screen (Back
+    /// returns to whichever was showing), or the Settings tab.
     var isSettingsShown = false
+    var isUsageShown = false
     @Presents var sessionDetail: SessionFeature.State?
     @Presents var sendTo: SendToFeature.State?
 #if !APP_STORE
@@ -383,7 +384,7 @@ struct HomeFeature {
 
     var presentsOverHome: Bool {
       catchUp != nil
-        || isSettingsShown
+        || coversSessionWithPage
         || presentsOnboardingPlayground
         || sendTo != nil
         || pendingDeletion != nil
@@ -396,7 +397,23 @@ struct HomeFeature {
 
     /// Settings pushed as Settings (the cog).
     mutating func showSettings() {
-      isSettingsShown = true
+      selectTab(.settings)
+    }
+
+    var coversSessionWithPage: Bool { isSettingsShown || isUsageShown }
+
+    var selectedTab: SessionTabBarTab {
+      isSettingsShown ? .settings : isUsageShown ? .usage : .newSession
+    }
+
+    mutating func selectTab(_ tab: SessionTabBarTab) {
+      isSettingsShown = tab == .settings
+      isUsageShown = tab == .usage
+    }
+
+    mutating func showSessionPage() {
+      @SharedReader(.sessionNavigationStyle) var style
+      if style.showsTabBar { selectTab(.newSession) } else { isUsageShown = false }
     }
 
     /// Where arriving shares are taking the screen: until it's there, the
@@ -688,6 +705,7 @@ struct HomeFeature {
     /// Opens this app's iOS Settings page (e.g. for Local Network permission).
     case openIOSSettingsRequested
     case settingsTapped
+    case tabSelected(SessionTabBarTab)
     /// The drawer visually reached the other edge: its haptic.
     case sessionDrawerArrived(isOpen: Bool)
     case newSessionTapped

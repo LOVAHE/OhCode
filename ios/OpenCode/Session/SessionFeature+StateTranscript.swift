@@ -208,6 +208,19 @@ extension SessionFeature.State {
           && !(items.isEmpty && initialTranscriptIsFresh && earlierHistory == .unknownEdge))
     }
 
+    var needsEarlierHistoryPage: Bool {
+      guard earlierHistory != .exhausted else { return false }
+      if visibleLimit >= items.count { return true }
+      if case .paging = earlierHistory,
+         let insertionID = earlierHistoryInsertionID,
+         let insertionIndex = items.firstIndex(where: { $0.id == insertionID }),
+         insertionIndex > 0,
+         windowStart <= insertionIndex {
+        return true
+      }
+      return false
+    }
+
     /// Whether a transcript request is in flight or the first load has not yet been attempted.
     var isTranscriptLoading: Bool {
       isLoading || isLoadingEarlier

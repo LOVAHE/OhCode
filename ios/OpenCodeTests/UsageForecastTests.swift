@@ -241,4 +241,79 @@ struct UsageForecastTests {
       reasons: reasons
     )
   }
+
+  private static func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+    try JSONDecoder().decode(type, from: Data(json.utf8))
+  }
+
+  @Test
+  func decodesPaceAndToleratesItsAbsenceOrDamage() throws {
+    let paced = try Self.decode(OMPUsageForecast.Projection.self, """
+    {"points":[],"confidence":"medium","pace":{"projectedAtReset":1.38,"range":[1.2,1.5],"advice":"less",
+     "targetPerHour":0.014,"currentPerHour":0.02}}
+    """)
+    let pace = try #require(paced.pace)
+    #expect(pace.projectedAtReset == 1.38)
+    #expect(pace.advice == .less)
+    #expect(pace.range == [1.2, 1.5])
+
+    let old = try Self.decode(OMPUsageForecast.Projection.self, #"{"points":[],"confidence":"medium"}"#)
+    #expect(old.pace == nil)
+
+    let broken = try Self.decode(OMPUsageForecast.Projection.self, #"{"points":[],"pace":{"advice":"more"}}"#)
+    #expect(broken.pace == nil)
+
+    let unknownAdvice = try Self.decode(OMPUsageForecast.Projection.self, #"{"points":[],"pace":{"projectedAtReset":0.72,"advice":"later"}}"#)
+    #expect(unknownAdvice.pace?.advice == .more)
+  }
+
+  @Test
+  func paceVerdictAndAdvice() {
+    let less = OMPUsageForecast.Pace(projectedAtReset: 1.38, advice: .less, targetPerHour: 0.014, currentPerHour: 0.02)
+    #expect(UsagePaceText.verdict(less.advice) == "Use Less")
+    #expect(UsagePaceText.index(less) == 1.38.formatted(.percent.precision(.fractionLength(0))))
+    #expect(UsagePaceText.advice(less) == "Slow to about \(0.7.formatted(.number.precision(.fractionLength(1))))× to last until reset")
+
+    let more = OMPUsageForecast.Pace(projectedAtReset: 0.72, advice: .more, targetPerHour: 0.028, currentPerHour: 0.02)
+    #expect(UsagePaceText.verdict(more.advice) == "Use More")
+    #expect(UsagePaceText.advice(more) == "Room for about \(1.4.formatted(.number.precision(.fractionLength(1))))× your current pace")
+
+    let idle = OMPUsageForecast.Pace(projectedAtReset: 0.3, advice: .more, targetPerHour: 0.03, currentPerHour: 0)
+    #expect(UsagePaceText.advice(idle) == nil)
+    #expect(OMPUsageForecast.Pace(projectedAtReset: 1.0).advice == .onPace)
+  }
+
+  @Test
+  func headlineIsTheMostConstrainingWindow() throws {
+    let usage = try Self.decode(OMPUsage.self, """
+    {"generatedAt":1800000000000,"reports":[{"provider":"anthropic","plan":null,"limits":[
+      {"id":"anthropic:5h","label":"5 Hour","window":null,"usedFraction":0.2,"resetsAt":1800010000000,"status":"ok"},
+      {"id":"anthropic:7d","label":"7 Day","window":null,"usedFraction":0.5,"resetsAt":1800500000000,"status":"ok"}]}]}
+    """)
+    func window(_ id: String, projected: Double?, resetsAt: Double) -> OMPUsageForecast.Window {
+      OMPUsageForecast.Window(
+        limitId: id,
+        resetsAt: resetsAt,
+        forecast: OMPUsageForecast.Projection(points: [], pace: projected.map { OMPUsageForecast.Pace(projectedAtReset: $0) })
+      )
+    }
+    func forecast(_ windows: [OMPUsageForecast.Window]) -> OMPUsageForecast {
+      OMPUsageForecast(generatedAt: 0, providers: [.init(provider: "anthropic", label: nil, windows: windows)])
+    }
+
+    let highest = UsagePaceHeadline.pick(usage: usage, forecast: forecast([
+      window("anthropic:5h", projected: 0.8, resetsAt: 1_800_010_000_000),
+      window("anthropic:7d", projected: 1.3, resetsAt: 1_800_500_000_000),
+    ]))
+    #expect(highest?.limit.id == "anthropic:7d")
+
+    let tie = UsagePaceHeadline.pick(usage: usage, forecast: forecast([
+      window("anthropic:5h", projected: 1.1, resetsAt: 1_800_010_000_000),
+      window("anthropic:7d", projected: 1.1, resetsAt: 1_800_500_000_000),
+    ]))
+    #expect(tie?.limit.id == "anthropic:5h")
+
+    #expect(UsagePaceHeadline.pick(usage: usage, forecast: forecast([window("anthropic:5h", projected: nil, resetsAt: 0)])) == nil)
+    #expect(UsagePaceHeadline.pick(usage: usage, forecast: nil) == nil)
+  }
 }

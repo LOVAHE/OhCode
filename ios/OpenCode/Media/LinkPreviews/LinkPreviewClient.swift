@@ -17,6 +17,7 @@ nonisolated struct LinkPreviewClient: Sendable {
   /// The same for a registrable domain's icon.
   var cachedIcon: @Sendable (String) -> SiteIconResult? = { _ in nil }
   var loadIcon: @Sendable (String) async -> SiteIconResult = { _ in .missing }
+  var purgeCache: @Sendable () async -> Void = {}
 }
 
 nonisolated extension LinkPreviewClient: DependencyKey {
@@ -41,7 +42,11 @@ nonisolated extension LinkPreviewClient: DependencyKey {
       stale: { loader.stale($0) },
       load: { await loader.load($0) },
       cachedIcon: { icons.cached($0) },
-      loadIcon: { await icons.load($0) }
+      loadIcon: { await icons.load($0) },
+      purgeCache: {
+        await loader.purgeCache()
+        await icons.purgeCache()
+      }
     )
   }
 }
@@ -98,6 +103,7 @@ nonisolated final class CoalescedDiskCache<
 
   /// Keeps `entry` in memory, within `memoryLimit`.
   func remember(_ entry: MemoryEntry, key: String) {
+    guard !Task.isCancelled else { return }
     memory.withLock { values in
       values[key] = entry
       guard values.count > memoryLimit else { return }
@@ -108,6 +114,7 @@ nonisolated final class CoalescedDiskCache<
   }
 
   func store(_ entry: MemoryEntry, disk record: DiskRecord, key: String) {
+    guard !Task.isCancelled else { return }
     remember(entry, key: key)
     writeDisk(record, key: key)
   }
@@ -287,12 +294,17 @@ actor CoalescedReadQueue<Output: Sendable, Progress: Sendable> {
 }
 
 extension CoalescedLoaderActor {
+  func cancelInFlight() {
+    for task in inFlight.values { task.cancel() }
+    inFlight.removeAll()
+  }
+
   func coalesce(_ key: String, resolve: @escaping @Sendable () async -> Output) async -> Output {
     if let task = inFlight[key] { return await task.value }
     let task = Task { await resolve() }
     inFlight[key] = task
     let result = await task.value
-    inFlight[key] = nil
+    if inFlight[key] == task { inFlight[key] = nil }
     return result
   }
 }
@@ -372,6 +384,11 @@ actor LinkPreviewLoader: CoalescedLoaderActor {
       return nil
     }
     return record.metadata
+  }
+
+  func purgeCache() {
+    cancelInFlight()
+    cache.memory.withLock { $0.removeAll() }
   }
 
   func load(_ target: LinkPreviewTarget) async -> LinkPreviewResult {

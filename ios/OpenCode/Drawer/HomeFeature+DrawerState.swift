@@ -686,9 +686,9 @@ extension HomeFeature.State {
   }
 
   /// Whether a notice may show now: the app is in front on a session, and
-  /// neither the drawer, Settings, nor Catch Up is up.
+  /// neither the drawer, Settings, Usage, nor Catch Up is up.
   var canShowInAppNotice: Bool {
-    sessionDetail?.isVisible == true && !isDrawerOpen && !isSettingsShown && catchUp == nil
+    sessionDetail?.isVisible == true && !isDrawerOpen && !coversSessionWithPage && catchUp == nil
   }
 
   /// The open session and its family's root.

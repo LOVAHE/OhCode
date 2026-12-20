@@ -30,6 +30,7 @@ private struct VisibleScreenTag: ViewModifier {
 #if !APP_STORE
   @Environment(\.isTuningPlayground) private var isTuningPlayground
 #endif
+  @Environment(\.isScreenHidden) private var isHidden
   @State private var token = UUID()
 
   func body(content: Content) -> some View {
@@ -46,10 +47,15 @@ private struct VisibleScreenTag: ViewModifier {
 
   private func track(_ view: some View) -> some View {
     view
-      .onAppear { VisibleScreen.set(name, token: token, promote: true) }
-      .onChange(of: name) { _, name in VisibleScreen.set(name, token: token, promote: false) }
+      .onAppear { if !isHidden { VisibleScreen.set(name, token: token, promote: true) } }
+      .onChange(of: name) { _, name in if !isHidden { VisibleScreen.set(name, token: token, promote: false) } }
+      .onChange(of: isHidden) { _, hidden in VisibleScreen.set(hidden ? nil : name, token: token, promote: !hidden) }
       .onDisappear { VisibleScreen.set(nil, token: token, promote: false) }
   }
+}
+
+extension EnvironmentValues {
+  @Entry var isScreenHidden = false
 }
 
 /// The screen `.screenName` names on top now, for the voice delegator's

@@ -89,13 +89,17 @@ nonisolated final class DiagnosticsJournal: @unchecked Sendable {
   /// Application Support/OpenCode/Diagnostics, following the app's
   /// foreground state for the unclean-exit marker.
   static func live() -> DiagnosticsJournal {
-    let journal = DiagnosticsJournal(
-      directory: .applicationSupportDirectory
-        .appending(component: "OpenCode", directoryHint: .isDirectory)
-        .appending(component: "Diagnostics", directoryHint: .isDirectory)
-    )
+    let journal = DiagnosticsJournal(directory: liveDirectory)
     journal.followApplicationState()
     return journal
+  }
+
+  static let liveDirectory = URL.applicationSupportDirectory
+    .appending(component: "OpenCode", directoryHint: .isDirectory)
+    .appending(component: "Diagnostics", directoryHint: .isDirectory)
+
+  func waitForClear() {
+    queue.sync {}
   }
 
   /// Sets the previous run aside and starts this one. Call once, before appending.

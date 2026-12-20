@@ -270,6 +270,16 @@ nonisolated final class DiagnosticsRecorder: Observable, @unchecked Sendable {
     notifyChange()
   }
 
+  func waitForClear() {
+    if let journal {
+      journal.waitForClear()
+    } else {
+      let previous = DiagnosticsJournal(directory: DiagnosticsJournal.liveDirectory)
+      previous.clear()
+      previous.waitForClear()
+    }
+  }
+
   /// The kept events, oldest first. Only the chunks are copied under the
   /// lock; they're joined into one array after it, so recording never waits
   /// on a copy of the whole timeline.

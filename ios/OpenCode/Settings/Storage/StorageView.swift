@@ -3,9 +3,11 @@ import ComposableArchitecture
 import SwiftUI
 
 struct StorageSettingsRow: View {
+  let home: StoreOf<HomeFeature>
+
   var body: some View {
     NavigationLink {
-      StorageView()
+      StorageView(home: home)
     } label: {
       SettingsRow("Storage", symbol: "internaldrive.fill", color: .gray)
     }
@@ -14,12 +16,27 @@ struct StorageSettingsRow: View {
 }
 
 struct StorageView: View {
+  let home: StoreOf<HomeFeature>
   @State private var storeSlot = MadeOnce<StoreOf<StorageFeature>>()
   @State private var limitIndex: Double?
 
   private var store: StoreOf<StorageFeature> {
     storeSlot.make {
-      Store(initialState: StorageFeature.State()) { StorageFeature() }
+      Store(initialState: StorageFeature.State()) {
+        StorageFeature(openDrafts: { [home] in
+          var keys = Set<ComposerDraftKey>()
+          if let detail = home.sessionDetail {
+            keys.insert(ComposerDraftKey(serverID: detail.server.persistenceID, sessionID: detail.session?.id))
+          }
+          for child in home.subagentStack {
+            keys.insert(ComposerDraftKey(serverID: child.server.persistenceID, sessionID: child.session?.id))
+          }
+          if let catchUp = home.catchUp {
+            keys.insert(ComposerDraftKey(serverID: home.server.persistenceID, sessionID: catchUp.composerTargetSessionID))
+          }
+          return keys
+        })
+      }
     }
   }
 
@@ -36,37 +53,6 @@ struct StorageView: View {
     .navigationTitle("Storage")
     .screenName("Settings › Storage")
     .navigationBarTitleDisplayMode(.inline)
-    .toolbar {
-      if !store.listIsEmpty {
-        ToolbarItem(placement: .topBarTrailing) {
-          Button(store.isEditing ? "Done" : "Edit") { store.send(.editTapped) }
-            .accessibilityIdentifier("storage-edit")
-        }
-      }
-      if store.isEditing {
-        ToolbarItem(placement: .bottomBar) {
-          Button(role: .destructive) {
-            store.send(.deleteSelectedTapped)
-          } label: {
-            Text(store.selectedRows.isEmpty ? "Delete" : "Delete \(StorageFormat.bytes(store.selectedRowBytes))")
-          }
-          .disabled(store.selectedRows.isEmpty)
-          .accessibilityIdentifier("storage-delete-selected")
-        }
-      }
-    }
-    .confirmationDialog(
-      confirmationTitle,
-      isPresented: Binding(
-        get: { store.confirmation != nil },
-        set: { if !$0 { store.send(.confirmationDismissed) } }
-      ),
-      titleVisibility: .visible
-    ) {
-      Button(confirmationAction, role: .destructive) { store.send(.confirmed) }
-    } message: {
-      Text("They stay on your server and download again when you open them.")
-    }
     .task { await store.send(.task).finish() }
   }
 
@@ -76,16 +62,18 @@ struct StorageView: View {
       VStack(spacing: 16) {
         StorageDonut(report: store.report)
           .frame(height: 200)
-        if let report = store.report, let free = report.freeDiskBytes, free > 0 {
-          let share = min(1, Double(report.total) / Double(free))
+        if let report = store.report {
           VStack(alignment: .leading, spacing: 6) {
-            ProgressView(value: share)
-              .tint(.accentColor)
-            Text("OhCode uses \(StorageFormat.percent(share)) of your free disk space")
-              .font(.footnote)
-              .foregroundStyle(.secondary)
+            if let disk = report.diskUsage {
+              StorageDiskBar(disk: disk)
+            }
+            if let free = report.freeDiskBytes, free > 0 {
+              let share = min(1, Double(report.total) / Double(free))
+              Text("OhCode uses \(StorageFormat.percent(share)) of your free disk space")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
           }
-          .accessibilityElement(children: .combine)
         }
       }
       .padding(.vertical, 8)
@@ -106,7 +94,7 @@ struct StorageView: View {
         }
       }
     } footer: {
-      Text("Sessions, images and files stay on your server and download again when you open them.")
+      Text("Sessions, images and files download again from your server. Open drafts, pending messages and their attachments are kept. Other includes these items, session settings, Home and usage data, active recordings, temporary files and system caches. It can’t be cleared here.")
     }
   }
 
@@ -125,7 +113,19 @@ struct StorageView: View {
         .frame(maxWidth: .infinity)
       }
       .openCodePrimaryButton()
-      .disabled(store.selectedBytes == 0 || store.isClearing)
+      .disabled(store.selectedBytes == 0 || store.isClearing || store.isMeasuring)
+      .confirmationDialog(
+        confirmationTitle,
+        isPresented: Binding(
+          get: { store.confirmation != nil },
+          set: { if !$0 { store.send(.confirmationDismissed) } }
+        ),
+        titleVisibility: .visible
+      ) {
+        Button(confirmationAction, role: .destructive) { store.send(.confirmed) }
+      } message: {
+        Text("They stay on your server and download again when you open them.")
+      }
       .listRowInsets(EdgeInsets())
       .listRowBackground(Color.clear)
       .accessibilityIdentifier("storage-clear-selected")
@@ -195,8 +195,6 @@ struct StorageView: View {
     switch store.confirmation {
     case let .clearSelected(categories, _):
       categories.count == 1 ? "Clear \(categories.first?.title ?? "")?" : "Clear \(categories.count) Categories?"
-    case let .deleteRows(list, ids, _):
-      ids.count == 1 ? "Delete 1 Item?" : "Delete \(ids.count) \(list.title)?"
     case nil:
       ""
     }
@@ -205,9 +203,31 @@ struct StorageView: View {
   private var confirmationAction: String {
     switch store.confirmation {
     case let .clearSelected(_, bytes): "Clear \(StorageFormat.bytes(bytes))"
-    case let .deleteRows(_, _, bytes): "Delete \(StorageFormat.bytes(bytes))"
     case nil: "Clear"
     }
+  }
+}
+
+private struct StorageDiskBar: View {
+  let disk: StorageReport.DiskUsage
+
+  var body: some View {
+    GeometryReader { geometry in
+      let width = geometry.size.width
+      let scale = width / CGFloat(disk.capacity)
+      let appWidth = min(width, max(disk.app > 0 ? 3 : 0, CGFloat(disk.app) * scale))
+      HStack(spacing: 0) {
+        Color.accentColor.frame(width: appWidth)
+        Color.gray.frame(width: max(0, CGFloat(disk.used) * scale - appWidth))
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(Color(.systemFill))
+      .clipShape(.capsule)
+    }
+    .frame(height: 8)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("iPhone Storage")
+    .accessibilityValue("OhCode \(StorageFormat.bytes(disk.app)), other used space \(StorageFormat.bytes(disk.used - disk.app)), free space \(StorageFormat.bytes(disk.capacity - disk.used))")
   }
 }
 
@@ -219,39 +239,48 @@ struct StorageCategoryRow: View {
   let onToggle: () -> Void
 
   var body: some View {
-    Button(action: onToggle) {
-      HStack(spacing: 12) {
-        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-          .font(.title3)
-          .foregroundStyle(isSelected ? AnyShapeStyle(category.color) : AnyShapeStyle(.tertiary))
-          .accessibilityHidden(true)
-        SettingsIcon(symbol: category.symbol, color: category.color)
-        Text(category.title)
-          .foregroundStyle(.primary)
-        Spacer(minLength: 8)
-        if let bytes {
-          VStack(alignment: .trailing, spacing: 2) {
-            Text(StorageFormat.bytes(bytes))
-              .foregroundStyle(.secondary)
-              .monospacedDigit()
-            if total > 0 {
-              Text(StorageFormat.percent(Double(bytes) / Double(total)))
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .monospacedDigit()
-            }
-          }
-        } else {
-          ProgressView()
-        }
+    Group {
+      if category.isClearable {
+        Button(action: onToggle) { label }
+          .buttonStyle(.plain)
+          .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+          .accessibilityHint("Includes it in Clear Selected")
+      } else {
+        label
       }
-      .contentShape(.rect)
     }
-    .buttonStyle(.plain)
     .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-    .accessibilityHint("Includes it in Clear Selected")
     .accessibilityIdentifier("storage-category-\(category.rawValue)")
+  }
+
+  private var label: some View {
+    HStack(spacing: 12) {
+      Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+        .font(.title3)
+        .foregroundStyle(isSelected ? AnyShapeStyle(category.color) : AnyShapeStyle(.tertiary))
+        .opacity(category.isClearable ? 1 : 0)
+        .accessibilityHidden(true)
+      SettingsIcon(symbol: category.symbol, color: category.color)
+      Text(category.title)
+        .foregroundStyle(.primary)
+      Spacer(minLength: 8)
+      if let bytes {
+        VStack(alignment: .trailing, spacing: 2) {
+          Text(StorageFormat.bytes(bytes))
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+          if total > 0 {
+            Text(StorageFormat.percent(Double(bytes) / Double(total)))
+              .font(.caption)
+              .foregroundStyle(.tertiary)
+              .monospacedDigit()
+          }
+        }
+      } else {
+        ProgressView()
+      }
+    }
+    .contentShape(.rect)
   }
 }
 

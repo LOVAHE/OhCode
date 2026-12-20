@@ -151,8 +151,31 @@ struct StorageTests {
     #expect(merged.map(\.id) == ["m0", "m1", "m2", "m3", "m5"])
     #expect(merged[3] == .userText(id: "m3", text: "Edited 3"))
     let gap: [OpenCodeTranscriptItem] = [.userText(id: "m9", text: "Far ahead")]
-    #expect(CachedTranscriptSnapshots.merged(older, gap).map(\.id) == ["m0", "m1", "m2", "m3", "m4", "m9"])
+    #expect(CachedTranscriptSnapshots.merged(older, gap).map(\.id) == ["m9"])
+    let rewritten: [OpenCodeTranscriptItem] = [
+      .userText(id: "m0", text: "Old 0"),
+      .userText(id: "m1", text: "Old 1"),
+      .userText(id: "m6", text: "After delete"),
+    ]
+    #expect(CachedTranscriptSnapshots.merged(Array(older.dropFirst()), rewritten).map(\.id) == ["m0", "m1", "m6"])
     #expect(CachedTranscriptSnapshots.merged([], tail) == tail)
+  }
+
+  @Test func restorableDoesNotSplitLeadingMultiPartMessage() {
+    let split = (0..<5).map {
+      OpenCodeTranscriptItem.tool(
+        id: "msg_001-tool-\($0)",
+        call: OpenCodeToolCall(
+          callID: "c\($0)", messageID: "msg_001", name: "read", status: .completed,
+          input: .null, output: [], error: nil, metadata: [:]
+        )
+      )
+    }
+    let trailing = (2..<30).map {
+      OpenCodeTranscriptItem.userText(id: String(format: "msg_%03d", $0), text: "Message \($0)")
+    }
+    let restored = CachedTranscriptSnapshots.restorable(split + trailing)
+    #expect(restored.map(\.id) == trailing.map(\.id))
   }
 
   @Test func upsertKeepsEveryLoadedMessageButRestoresOnlyTheTail() {
@@ -357,9 +380,11 @@ struct StorageTests {
     let engine = StorageEngine(
       roots: StorageRoots(
         mediaReferences: media, agentFiles: agentFiles, transcripts: [], linkPreviews: [previews],
-        drafts: [], diagnostics: [], other: [], temporary: nil, caches: nil
+        diagnostics: [], other: [], temporary: nil, caches: nil
       ),
-      transcripts: persistence
+      transcripts: persistence,
+      composer: .inMemory(),
+      clearDiagnostics: {}
     )
     let report = await engine.report(titles: [:])
     #expect(report.images.count == 2)
@@ -399,8 +424,8 @@ struct StorageTests {
     state.selectedCategories = [.conversations]
     let cleared = LockIsolated<Set<StorageCategory>>([])
     let store = TestStore(initialState: state) { StorageFeature() } withDependencies: {
-      $0.storage.clear = { categories in cleared.setValue(categories) }
-      $0.storage.report = { _ in StorageReport() }
+      $0.storage.clear = { categories, _ in cleared.setValue(categories) }
+      $0.storage.report = { _, _ in StorageReport() }
     }
     await store.send(.clearSelectedTapped) {
       $0.confirmation = .clearSelected([.conversations], bytes: 2_000)
@@ -411,22 +436,207 @@ struct StorageTests {
       $0.$transcripts.withLock { $0.entries = [] }
       $0.$clearedSessions.withLock { $0 = [key] }
     }
-    await store.receive(.cleared) {
-      $0.isClearing = false
-      $0.isMeasuring = true
-    }
+    await store.receive(.cleared) { $0.isMeasuring = true }
     await store.receive(.reportLoaded(StorageReport())) {
+      $0.isClearing = false
       $0.isMeasuring = false
       $0.report = StorageReport()
     }
     #expect(cleared.value == [.conversations])
   }
 
+  @Test func clearSelectedMeasuresAllClearableCategoriesAgainAndKeepsOther() async throws {
+    let root = try Self.temporaryDirectory("clear")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let caches = root.appending(component: "Caches", directoryHint: .isDirectory)
+    let temporary = root.appending(component: "tmp", directoryHint: .isDirectory)
+    let support = root.appending(component: "Support", directoryHint: .isDirectory)
+    let diagnostics = support.appending(component: "Diagnostics", directoryHint: .isDirectory)
+    let performance = diagnostics.appending(component: "Performance", directoryHint: .isDirectory)
+    let journal = DiagnosticsJournal(directory: diagnostics)
+    let metrics = MetricKitStore(directory: diagnostics.appending(component: "MetricKit"))
+    let perf = PerfStore(directory: performance)
+    let legacy = support.appending(component: "transcript-snapshots.json")
+    let directory = TranscriptCacheDirectory(root: support.appending(component: "Transcripts"), legacy: legacy)
+    let transcripts = TranscriptCachePersistence.make(backing: .directory(directory))
+    let composer = ComposerPersistence.make(storage: .live(support), debounce: .seconds(60))
+    let roots = StorageRoots(
+      mediaReferences: caches.appending(component: "media-references"),
+      agentFiles: caches.appending(component: "AgentFiles"),
+      transcripts: [directory.root, legacy],
+      linkPreviews: ["link-previews", "site-icons", "project-icons"].map { caches.appending(component: $0) },
+      diagnostics: StorageRoots.diagnosticFiles(in: diagnostics),
+      other: [diagnostics.appending(component: "foreground"), performance.appending(component: "active")],
+      temporary: temporary,
+      caches: caches
+    )
+    let engine = StorageEngine(roots: roots, transcripts: transcripts, composer: composer) {
+      perf.clearReports()
+      journal.clear()
+      metrics.clear()
+      journal.waitForClear()
+      metrics.flush()
+    }
+    func write(_ file: URL) throws {
+      try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try Data(count: 127).write(to: file)
+    }
+    try write(roots.mediaReferences.appending(component: "photo.blob"))
+    for size in roots.imageSizes { try write(size) }
+    try write(roots.agentFiles.appending(path: "key/photo.pdf"))
+    try write(roots.agentFiles.appending(path: "orphan/photo.pdf.validators"))
+    for folder in roots.linkPreviews { try write(folder.appending(component: "entry.json")) }
+    for file in roots.diagnostics {
+      try write(file.lastPathComponent == "reports" ? file.appending(component: "index.json") : file)
+    }
+    try write(temporary.appending(path: "ComposerFiles/live"))
+    try write(caches.appending(component: "home-snapshots.json"))
+    try write(caches.appending(component: "Cache.db-wal"))
+    try write(diagnostics.appending(component: "foreground"))
+    try write(performance.appending(path: "active/meta.json"))
+    let snapshots = CachedTranscriptSnapshots(entries: [
+      .init(serverID: "s", sessionID: "old", updatedAt: Self.now, items: [.userText(id: "1", text: "Old")]),
+    ])
+    transcripts.schedule(snapshots)
+    await transcripts.flush()
+    try write(directory.root.appending(component: "orphan.json"))
+    try write(legacy)
+    composer.scheduleDraft("s", "closed", nil, .init(text: "Draft"))
+    let before = await engine.report(titles: [:])
+    let categories = Set(StorageCategory.allCases.filter(\.isClearable))
+    for category in categories { #expect(before.bytes(category) > 0) }
+    #expect(before.bytes(.other) == 5 * 127)
+    var state = StorageFeature.State()
+    state.selectedCategories = categories
+    state.report = before
+    let store = TestStore(initialState: state) { StorageFeature() } withDependencies: {
+      $0.storage.clear = { categories, keeping in
+        transcripts.schedule(snapshots)
+        await engine.clear(categories, openDrafts: keeping)
+      }
+      $0.storage.report = { titles, keeping in
+        var report = await engine.report(titles: titles, openDrafts: keeping)
+        report.totalDiskBytes = nil
+        report.freeDiskBytes = nil
+        return report
+      }
+    }
+    await store.send(.categoryToggled(.other))
+    await store.send(.clearSelectedTapped) {
+      $0.confirmation = .clearSelected(categories, bytes: before.total - before.bytes(.other))
+    }
+    await store.send(.confirmed) {
+      $0.confirmation = nil
+      $0.isClearing = true
+    }
+    await store.receive(.cleared) { $0.isMeasuring = true }
+    let expected = StorageReport(categories: Dictionary(uniqueKeysWithValues: StorageCategory.allCases.map {
+      ($0, $0 == .other ? before.bytes(.other) : 0)
+    }))
+    await store.receive(.reportLoaded(expected)) {
+      $0.isClearing = false
+      $0.isMeasuring = false
+      $0.report = expected
+    }
+    #expect(store.state.selectedBytes == 0)
+    await transcripts.flush()
+    await composer.flush()
+    let repeated = await engine.report(titles: [:])
+    for category in categories { #expect(repeated.bytes(category) == 0) }
+    #expect(repeated.bytes(.other) == before.bytes(.other))
+    #expect(transcripts.load() == nil)
+  }
+
+  @Test func clearingDraftsKeepsOpenDraftsAndPendingMessagesIncludingSharedAttachments() async throws {
+    let root = try Self.temporaryDirectory("drafts")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let composer = ComposerPersistence.make(storage: .live(root), debounce: .seconds(60))
+    let live = OpenCodeOutgoingAttachment(id: UUID(), data: Data([1, 2]), mime: "image/jpeg")
+    let shared = OpenCodeOutgoingAttachment(id: UUID(), data: Data([3, 4]), mime: "image/jpeg")
+    let discarded = OpenCodeOutgoingAttachment(id: UUID(), data: Data(count: 5_000), mime: "image/jpeg")
+    let open: Set<ComposerDraftKey> = [.init(serverID: "s", sessionID: nil)]
+    composer.scheduleDraft("s", nil, nil, .init(text: "Writing", attachments: [live]))
+    composer.scheduleDraft("s", "closed", nil, .init(text: "Parked", attachments: [shared, discarded]))
+    let pending = SessionFeature.PendingPrompt(
+      messageID: "pending", text: "Sending", attachments: [shared], files: [],
+      wasRunning: false, delivery: .steer, requestEpoch: 1, model: nil
+    )
+    composer.recordOutbox("s", "closed", nil, nil, "unused", nil, pending, false, nil)
+    let before = await composer.draftUsage(open)
+    #expect(before.clearable > Int64(discarded.data.count))
+    #expect(before.retained > 0)
+    await composer.clearDrafts(open)
+    await composer.flush()
+    let after = await composer.draftUsage(open)
+    #expect(after.clearable == 0)
+    #expect(after.retained == before.retained)
+    #expect(composer.loadDraft("s", "closed") == nil)
+    #expect(composer.retainedAttachmentBytes() == live.data.count + shared.data.count)
+    let restored = ComposerPersistence.make(storage: .live(root))
+    #expect(restored.loadDraft("s", nil)?.draft.attachments.first?.data == live.data)
+    #expect(restored.loadOutbox("s", "closed").first?.pending.attachments.first?.data == shared.data)
+    #expect(restored.loadDraft("s", "closed") == nil)
+    #expect(!FileManager.default.fileExists(atPath: root.appending(path: "ComposerAttachments/\(discarded.id.uuidString)").path))
+  }
+
+  @Test func anImageFetchStartedBeforeClearingCannotRepopulateTheCache() async throws {
+    let root = try Self.temporaryDirectory("pending-image")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let started = AsyncStream<Void>.makeStream()
+    let release = AsyncStream<Void>.makeStream()
+    defer {
+      started.continuation.finish()
+      release.continuation.finish()
+    }
+    let client = MediaReferenceClient.live(directory: root, fetch: { _, _ throws(OpenCodeClientError) in
+      started.continuation.yield()
+      for await _ in release.stream { break }
+      return .init(statusCode: 200, data: Data([1, 2, 3]))
+    })
+    let server = OpenCodeServer(url: "http://127.0.0.1:4096", username: "opencode", password: "")
+    let hash = String(repeating: "ab", count: 32)
+    let load = Task { await client.load(server, hash: hash) }
+    for await _ in started.stream { break }
+    await client.purgeCache()
+    release.continuation.yield()
+    _ = await load.value
+    #expect(client.cachedData(hash) == nil)
+    #expect(StorageEngine.size(of: root) == 0)
+  }
+
+  @Test func anUnreadableComposerManifestKeepsItsAttachmentsOutOfClearSelected() async throws {
+    let root = try Self.temporaryDirectory("unreadable-drafts")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let storage = ComposerPersistenceStorage.live(root)
+    let attachment = UUID()
+    let bytes = Data([1, 2, 3])
+    #expect(storage.writeAttachment(attachment, bytes))
+    #expect(storage.writeStateData(Data("invalid".utf8)))
+    let composer = ComposerPersistence.make(storage: storage)
+    let usage = await composer.draftUsage([])
+    #expect(usage.clearable == 0)
+    #expect(usage.retained == 10)
+    await composer.clearDrafts([])
+    #expect(storage.readAttachment(attachment) == bytes)
+    #expect(try storage.readStateData() == Data("invalid".utf8))
+  }
+
+  @Test func wholeDiskUsageSeparatesAppOtherUsedAndFreeSpace() {
+    var report = StorageReport(categories: [.files: 10, .other: 5], freeDiskBytes: 400, totalDiskBytes: 1_000)
+    #expect(report.diskUsage == .init(app: 15, used: 600, capacity: 1_000))
+    report.freeDiskBytes = 1_100
+    #expect(report.diskUsage == .init(app: 15, used: 15, capacity: 1_000))
+    report.freeDiskBytes = 0
+    #expect(report.diskUsage == .init(app: 15, used: 1_000, capacity: 1_000))
+    report.totalDiskBytes = nil
+    #expect(report.diskUsage == nil)
+  }
+
   @Test func changingALimitAppliesItAndMeasuresAgain() async {
     let enforced = LockIsolated(0)
     let store = TestStore(initialState: StorageFeature.State()) { StorageFeature() } withDependencies: {
       $0.storage.enforce = { enforced.withValue { $0 += 1 } }
-      $0.storage.report = { _ in StorageReport() }
+      $0.storage.report = { _, _ in StorageReport() }
     }
     defer {
       store.state.$cacheLimit.withLock { $0 = StorageCacheLimit.defaultValue }

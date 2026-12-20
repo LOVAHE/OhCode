@@ -224,7 +224,13 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
       return Array(stored[..<anchor]) + incoming
     }
     let incomingIDs = Set(incoming.map(\.id))
-    return stored.filter { !incomingIDs.contains($0.id) } + incoming
+    let incomingMessageIDs = SessionFeature.windowMessageIDs(in: incoming)
+    if let overlap = stored.firstIndex(where: {
+      incomingIDs.contains($0.id) || incomingMessageIDs.contains(SessionFeature.messageID(for: $0))
+    }) {
+      return Array(stored[..<overlap]) + incoming
+    }
+    return incoming
   }
 
   /// Encodes each entry once and splices the retained ones into the empty
@@ -285,7 +291,17 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
   static let restoredItemLimit = 30
 
   static func restorable(_ items: [OpenCodeTranscriptItem]) -> [OpenCodeTranscriptItem] {
-    items.count > restoredItemLimit ? Array(items.suffix(restoredItemLimit)) : items
+    guard items.count > restoredItemLimit else { return items }
+    var start = items.count - restoredItemLimit
+    let boundaryMessageID = SessionFeature.messageID(for: items[start])
+    if SessionFeature.messageID(for: items[start - 1]) == boundaryMessageID {
+      var next = start + 1
+      while next < items.count, SessionFeature.messageID(for: items[next]) == boundaryMessageID {
+        next += 1
+      }
+      if next < items.count { start = next }
+    }
+    return Array(items[start...])
   }
 
   func validItems(

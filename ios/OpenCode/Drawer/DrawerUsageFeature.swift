@@ -193,3 +193,70 @@ enum DrawerUsageText {
     date.formatted(date: .omitted, time: .shortened)
   }
 }
+
+nonisolated struct UsagePaceHeadline: Equatable, Sendable {
+  var provider: String
+  var limit: OMPUsageLimit
+  var pace: OMPUsageForecast.Pace
+  var resetsAt: Date?
+
+  static func pick(usage: OMPUsage, forecast: OMPUsageForecast?) -> Self? {
+    guard let forecast else { return nil }
+    let candidates = usage.reports.flatMap { report in
+      report.limits.compactMap { limit -> Self? in
+        let window = forecast.window(provider: report.provider, limitID: limit.id)
+        guard let pace = window?.forecast?.pace else { return nil }
+        return Self(provider: report.provider, limit: limit, pace: pace, resetsAt: window?.resetDate ?? limit.resetDate)
+      }
+    }
+    return candidates.min { a, b in
+      if a.pace.projectedAtReset != b.pace.projectedAtReset { return a.pace.projectedAtReset > b.pace.projectedAtReset }
+      return (a.resetsAt ?? .distantFuture) < (b.resetsAt ?? .distantFuture)
+    }
+  }
+}
+
+nonisolated enum UsagePaceText {
+  static func verdict(_ advice: OMPUsageForecast.Pace.Advice) -> String {
+    switch advice {
+    case .more: "Use More"
+    case .less: "Use Less"
+    case .onPace: "On Pace"
+    }
+  }
+
+  @MainActor
+  static func color(_ advice: OMPUsageForecast.Pace.Advice) -> Color {
+    switch advice {
+    case .more: .green
+    case .less: .red
+    case .onPace: ThemePalette.accent
+    }
+  }
+
+  static func index(_ pace: OMPUsageForecast.Pace) -> String {
+    max(pace.projectedAtReset, 0).formatted(.percent.precision(.fractionLength(0)))
+  }
+
+  static func ratio(_ pace: OMPUsageForecast.Pace) -> Double? {
+    guard let target = pace.targetPerHour, let current = pace.currentPerHour,
+          target.isFinite, current.isFinite, target >= 0, current > 0.000_1 else { return nil }
+    return target / current
+  }
+
+  static func advice(_ pace: OMPUsageForecast.Pace) -> String? {
+    guard let ratio = ratio(pace) else { return nil }
+    let times = ratio.formatted(.number.precision(.fractionLength(1))) + "×"
+    switch pace.advice {
+    case .more: return "Room for about \(times) your current pace"
+    case .less: return "Slow to about \(times) to last until reset"
+    case .onPace: return nil
+    }
+  }
+
+  static func accessibilitySummary(_ pace: OMPUsageForecast.Pace) -> String {
+    let lead = "\(verdict(pace.advice)), on track for \(index(pace)) at reset"
+    guard let advice = advice(pace) else { return lead }
+    return lead + ". " + advice.replacingOccurrences(of: "×", with: " times")
+  }
+}

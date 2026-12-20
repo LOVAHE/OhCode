@@ -68,7 +68,7 @@ extension HomeFeature {
     _ destination: SystemAction.Destination,
     _ state: inout State
   ) -> Effect<Action> {
-    state.isSettingsShown = false
+    state.selectTab(.newSession)
     let session: OpenCodeSession?
     switch destination {
     case let .session(id):

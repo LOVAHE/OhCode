@@ -155,6 +155,16 @@ nonisolated enum AgentFileLoader {
     var lastModified: String?
   }
 
+  private static let cacheGeneration = Mutex(0)
+
+  static func clearCache(in root: URL) {
+    cacheGeneration.withLock { generation in
+      if root.standardizedFileURL.path == cacheRoot.standardizedFileURL.path { generation += 1 }
+      let urls = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+      urls.forEach(ProtectedFileStorage.removeIfPresent)
+    }
+  }
+
   static var cacheRoot: URL {
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
       .appending(path: "AgentFiles", directoryHint: .isDirectory)
@@ -227,6 +237,9 @@ nonisolated enum AgentFileLoader {
     },
     progress: @escaping @Sendable (Int64, Int64?) -> Void
   ) async throws -> URL {
+    let root = destination.deletingLastPathComponent().deletingLastPathComponent()
+    let inCache = root.standardizedFileURL.path == cacheRoot.standardizedFileURL.path
+    let generation = cacheGeneration.withLock { $0 }
     let sidecar = destination.appendingPathExtension("validators")
     var request = authorizedRequest(request, server: server)
     if FileManager.default.fileExists(atPath: destination.path),
@@ -259,20 +272,23 @@ nonisolated enum AgentFileLoader {
       throw error
     }
     noteContact(contact, server: server, requestURL: request.url, responseURL: http.url)
-    let folder = destination.deletingLastPathComponent()
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    try? FileManager.default.removeItem(at: destination)
-    try FileManager.default.moveItem(at: temporary, to: destination)
-    let probe = AgentFileProbe(response: http)
-    let validators = Validators(entityTag: probe.entityTag, lastModified: probe.lastModified)
-    if validators.entityTag != nil || validators.lastModified != nil, let data = try? JSONEncoder().encode(validators) {
-      try? data.write(to: sidecar)
-    } else {
-      try? FileManager.default.removeItem(at: sidecar)
+    try cacheGeneration.withLock { current in
+      if inCache, current != generation { throw CancellationError() }
+      let folder = destination.deletingLastPathComponent()
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try? FileManager.default.removeItem(at: destination)
+      try FileManager.default.moveItem(at: temporary, to: destination)
+      let probe = AgentFileProbe(response: http)
+      let validators = Validators(entityTag: probe.entityTag, lastModified: probe.lastModified)
+      if validators.entityTag != nil || validators.lastModified != nil, let data = try? JSONEncoder().encode(validators) {
+        try? data.write(to: sidecar)
+      } else {
+        try? FileManager.default.removeItem(at: sidecar)
+      }
+      StorageAttribution.record(StorageAttribution.current(), at: destination)
+      StorageAttribution.markUsed(destination)
     }
-    StorageAttribution.record(StorageAttribution.current(), at: destination)
-    StorageAttribution.markUsed(destination)
-    if destination.path.hasPrefix(cacheRoot.path), let limit = StoragePolicy.current().limit.bytes {
+    if inCache, let limit = StoragePolicy.current().limit.bytes {
       trimCache(to: limit, keeping: destination)
     }
     return destination

@@ -76,6 +76,60 @@ nonisolated struct OMPUsageForecast: Codable, Equatable, Sendable {
     let typical: Double?
   }
 
+  struct Pace: Codable, Equatable, Sendable {
+    enum Advice: String, Codable, Equatable, Sendable {
+      case more
+      case less
+      case onPace
+    }
+
+    let projectedAtReset: Double
+    let range: [Double]?
+    let advice: Advice
+    let targetPerHour: Double?
+    let currentPerHour: Double?
+
+    private enum CodingKeys: String, CodingKey {
+      case projectedAtReset, range, advice, targetPerHour, currentPerHour
+    }
+
+    init(
+      projectedAtReset: Double,
+      range: [Double]? = nil,
+      advice: Advice? = nil,
+      targetPerHour: Double? = nil,
+      currentPerHour: Double? = nil
+    ) {
+      self.projectedAtReset = projectedAtReset
+      self.range = range
+      self.advice = advice ?? Self.advice(for: projectedAtReset)
+      self.targetPerHour = targetPerHour
+      self.currentPerHour = currentPerHour
+    }
+
+    init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      let projected = try container.decode(Double.self, forKey: .projectedAtReset)
+      guard projected.isFinite else {
+        throw DecodingError.dataCorruptedError(forKey: .projectedAtReset, in: container, debugDescription: "Not finite")
+      }
+      let advice = (try? container.decodeIfPresent(String.self, forKey: .advice)).flatMap { Advice(rawValue: $0) }
+      self.init(
+        projectedAtReset: projected,
+        range: (try? container.decodeIfPresent([Double].self, forKey: .range)) ?? nil,
+        advice: advice,
+        targetPerHour: (try? container.decodeIfPresent(Double.self, forKey: .targetPerHour)) ?? nil,
+        currentPerHour: (try? container.decodeIfPresent(Double.self, forKey: .currentPerHour)) ?? nil
+      )
+    }
+
+    static func advice(for projected: Double) -> Advice {
+      if projected < 0.95 { return .more }
+      if projected > 1.05 { return .less }
+      return .onPace
+    }
+  }
+
   struct Projection: Codable, Equatable, Sendable {
     let points: [Point]
     let exhaustsAt: Double?
@@ -84,6 +138,7 @@ nonisolated struct OMPUsageForecast: Codable, Equatable, Sendable {
     let ratePerHour: Rate?
     let confidence: String
     let reasons: [String]
+    let pace: Pace?
 
     var exhaustsDate: Date? { exhaustsAt.map(OMPUsageForecast.date) }
 
@@ -96,7 +151,7 @@ nonisolated struct OMPUsageForecast: Codable, Equatable, Sendable {
     var isRough: Bool { confidence.lowercased() == "low" }
 
     private enum CodingKeys: String, CodingKey {
-      case points, exhaustsAt, exhaustsRange, remainingAtReset, ratePerHour, confidence, reasons
+      case points, exhaustsAt, exhaustsRange, remainingAtReset, ratePerHour, confidence, reasons, pace
     }
 
     init(
@@ -106,7 +161,8 @@ nonisolated struct OMPUsageForecast: Codable, Equatable, Sendable {
       remainingAtReset: Double? = nil,
       ratePerHour: Rate? = nil,
       confidence: String = "medium",
-      reasons: [String] = []
+      reasons: [String] = [],
+      pace: Pace? = nil
     ) {
       self.points = points
       self.exhaustsAt = exhaustsAt
@@ -115,6 +171,7 @@ nonisolated struct OMPUsageForecast: Codable, Equatable, Sendable {
       self.ratePerHour = ratePerHour
       self.confidence = confidence
       self.reasons = reasons
+      self.pace = pace
     }
 
     init(from decoder: any Decoder) throws {
@@ -126,6 +183,7 @@ nonisolated struct OMPUsageForecast: Codable, Equatable, Sendable {
       ratePerHour = try container.decodeIfPresent(Rate.self, forKey: .ratePerHour)
       confidence = try container.decodeIfPresent(String.self, forKey: .confidence) ?? "low"
       reasons = try container.decodeIfPresent([String].self, forKey: .reasons) ?? []
+      pace = (try? container.decodeIfPresent(Pace.self, forKey: .pace)) ?? nil
     }
   }
 
