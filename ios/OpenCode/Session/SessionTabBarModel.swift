@@ -35,6 +35,14 @@ nonisolated enum SessionTabBarTab: Hashable, CaseIterable, Sendable {
     }
   }
 
+  var searchPlaceholder: String {
+    switch self {
+    case .chat: "Message"
+    case .usage: "Search Models"
+    case .settings: "Search Settings"
+    }
+  }
+
   var symbol: String {
     switch self {
     case .chat: "bubble.left"

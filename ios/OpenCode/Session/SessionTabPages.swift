@@ -27,19 +27,10 @@ struct SessionTabSearchPage<Content: View>: View {
   let placeholder: String
   @Binding var query: String
   let navigator: SettingsNavigator
+  let accessory: TabAccessoryBridge
   @ViewBuilder let content: (String) -> Content
   @FocusState private var focused: Bool
   @Environment(\.accessibilityReduceMotion) private var reducedMotion
-
-  init(
-    _ placeholder: String, query: Binding<String>, navigator: SettingsNavigator,
-    @ViewBuilder content: @escaping (String) -> Content
-  ) {
-    self.placeholder = placeholder
-    _query = query
-    self.navigator = navigator
-    self.content = content
-  }
 
   var body: some View {
     content(query.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -60,6 +51,13 @@ struct SessionTabSearchPage<Content: View>: View {
         }
         .readableColumn()
         .modifier(ComposerKeyboardStepHold())
+        .modifier(AccessoryRest(rests: !focused))
+      }
+      .onChange(of: focused, initial: true) { _, focused in
+        accessory.rests = !focused
+      }
+      .onAppear {
+        accessory.focus = { focused = true }
       }
       .onChange(of: query) {
         if !navigator.isAtRoot { navigator.navigationController?.popToRootViewController(animated: false) }

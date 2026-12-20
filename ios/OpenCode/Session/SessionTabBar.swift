@@ -29,7 +29,9 @@ struct SessionTabs<Chat: View>: View {
   @State private var settingsIdentity = 0
   @State private var usageQuery = ""
   @State private var settingsQuery = ""
-  @State private var composerAccessory = ComposerAccessoryBridge()
+  @State private var composerAccessory = TabAccessoryBridge()
+  @State private var usageAccessory = TabAccessoryBridge()
+  @State private var settingsAccessory = TabAccessoryBridge()
 
   private var usageStore: StoreOf<DrawerUsageFeature> {
     usageSlot.make {
@@ -70,7 +72,7 @@ struct SessionTabs<Chat: View>: View {
           .environment(\.composerAccessory, composerAccessory)
       }
       Tab(SessionTabBarTab.usage.title, systemImage: SessionTabBarTab.usage.symbol, value: SessionTabItem.page(.usage)) {
-        SessionTabSearchPage("Search Models", query: $usageQuery, navigator: usageNavigator) { query in
+        SessionTabSearchPage(placeholder: SessionTabBarTab.usage.searchPlaceholder, query: $usageQuery, navigator: usageNavigator, accessory: usageAccessory) { query in
           let session = query.isEmpty ? nil : store.sessionDetail
           let models = session?.models ?? []
           DrawerUsagePage(
@@ -87,7 +89,7 @@ struct SessionTabs<Chat: View>: View {
         .environment(\.isScreenHidden, isSearching || store.selectedTab != .usage)
       }
       Tab(SessionTabBarTab.settings.title, systemImage: SessionTabBarTab.settings.symbol, value: SessionTabItem.page(.settings)) {
-        SessionTabSearchPage("Search Settings", query: $settingsQuery, navigator: settingsNavigator) { query in
+        SessionTabSearchPage(placeholder: SessionTabBarTab.settings.searchPlaceholder, query: $settingsQuery, navigator: settingsNavigator, accessory: settingsAccessory) { query in
           settings(query: query)
             .id(settingsIdentity)
         }
@@ -95,19 +97,25 @@ struct SessionTabs<Chat: View>: View {
       }
       Tab(value: SessionTabItem.search, role: .search) {
         SessionSearchResults(store: store, scope: searchScope, sessionsButton: sessionsButton, onOpen: onOpenSession)
+          .searchable(text: $store.search)
+          .searchScopes($searchScope) {
+            ForEach(SessionSearchScope.allCases) { Text($0.title).tag($0) }
+          }
       }
     }
     .tint(ThemePalette.accent)
     .tabBarMinimizeBehavior(.onScrollUp)
-    .modifier(ComposerAccessorySlot(
-      bridge: composerAccessory,
-      isEnabled: composerAccessory.rests && !isSearching && store.selectedTab == .chat
-    ))
-    .searchable(text: $store.search)
+    .modifier(TabAccessorySlot(isEnabled: !isSearching && accessory.rests) {
+      switch store.selectedTab {
+      case .chat:
+        ComposerAccessoryFace(bridge: composerAccessory)
+      case .usage:
+        SearchAccessoryFace(placeholder: SessionTabBarTab.usage.searchPlaceholder, query: $usageQuery, bridge: usageAccessory)
+      case .settings:
+        SearchAccessoryFace(placeholder: SessionTabBarTab.settings.searchPlaceholder, query: $settingsQuery, bridge: settingsAccessory)
+      }
+    })
     .tabViewSearchActivation(.searchTabSelection)
-    .searchScopes($searchScope) {
-      ForEach(SessionSearchScope.allCases) { Text($0.title).tag($0) }
-    }
     .onChange(of: store.selectedTab, initial: true) { _, tab in
       if tab == .usage { usageStore.send(.opened(store.server)) }
     }
@@ -123,6 +131,14 @@ struct SessionTabs<Chat: View>: View {
       case .settings: settingsNavigator.reselect()
       case .chat, nil: break
       }
+    }
+  }
+
+  private var accessory: TabAccessoryBridge {
+    switch store.selectedTab {
+    case .chat: composerAccessory
+    case .usage: usageAccessory
+    case .settings: settingsAccessory
     }
   }
 
@@ -157,7 +173,7 @@ struct SessionTabs<Chat: View>: View {
 }
 
 @MainActor @Observable
-final class ComposerAccessoryBridge {
+final class TabAccessoryBridge {
   nonisolated deinit {}  // swiftlang/swift#88036; see ConnectionMonitor
   var rests = false
   var isRunning = false
@@ -166,28 +182,68 @@ final class ComposerAccessoryBridge {
 }
 
 extension EnvironmentValues {
-  @Entry var composerAccessory: ComposerAccessoryBridge? = nil
+  @Entry var composerAccessory: TabAccessoryBridge? = nil
 }
 
-private struct ComposerAccessorySlot: ViewModifier {
-  let bridge: ComposerAccessoryBridge
+private struct TabAccessorySlot<Face: View>: ViewModifier {
   let isEnabled: Bool
+  @ViewBuilder let face: Face
 
   func body(content: Content) -> some View {
     if #available(iOS 26.1, *) {
-      content.tabViewBottomAccessory(isEnabled: isEnabled) {
-        ComposerAccessoryFace(bridge: bridge)
-      }
+      content.tabViewBottomAccessory(isEnabled: isEnabled) { face }
     } else {
       content.tabViewBottomAccessory {
-        if isEnabled { ComposerAccessoryFace(bridge: bridge) }
+        if isEnabled { face }
       }
     }
   }
 }
 
+private struct SearchAccessoryFace: View {
+  let placeholder: String
+  @Binding var query: String
+  let bridge: TabAccessoryBridge
+
+  var body: some View {
+    HStack(spacing: ComposerTunables.leadingSpacing.value) {
+      Image(systemName: "magnifyingglass")
+        .font(.body.weight(.medium))
+        .foregroundStyle(.secondary)
+        .frame(width: 32, height: 32)
+        .accessibilityHidden(true)
+      Text(query.isEmpty ? placeholder : query)
+        .font(ComposerTunables.textStyle.value.font)
+        .foregroundStyle(query.isEmpty ? Color(.placeholderText) : .primary)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      if !query.isEmpty {
+        Button {
+          query = ""
+        } label: {
+          Image(systemName: "xmark.circle.fill")
+            .foregroundStyle(.secondary)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Clear Search")
+      }
+    }
+    .padding(.horizontal, 10)
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    .contentShape(.rect)
+    .onTapGesture { bridge.focus() }
+    .accessibilityElement(children: .contain)
+    .accessibilityAction { bridge.focus() }
+    .accessibilityLabel(placeholder)
+    .accessibilityValue(query)
+    .accessibilityAddTraits(.isButton)
+  }
+}
+
 private struct ComposerAccessoryFace: View {
-  let bridge: ComposerAccessoryBridge
+  let bridge: TabAccessoryBridge
   @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
   var body: some View {
@@ -227,5 +283,17 @@ private struct ComposerAccessoryFace: View {
     .accessibilityLabel("Message")
     .accessibilityAddTraits(.isButton)
     .accessibilityIdentifier("composer-accessory")
+  }
+}
+
+struct AccessoryRest: ViewModifier {
+  let rests: Bool
+
+  func body(content: Content) -> some View {
+    content
+      .frame(height: rests ? 0 : nil, alignment: .bottom)
+      .opacity(rests ? 0 : 1)
+      .allowsHitTesting(!rests)
+      .accessibilityHidden(rests)
   }
 }

@@ -46,7 +46,7 @@ extension SessionView {
             .hiddenUnderComposerPanel(composerPanelCovers)
       }
       composerCapsule
-        .modifier(ComposerAccessoryRest(rests: composerRestsInAccessory))
+        .modifier(AccessoryRest(rests: composerRestsInAccessory))
         .environment(\.composerGlassOwnedByOnePicker, composerGlassOwnedByOnePicker)
         .background {
           OnePickerComposerProbe(controller: onePicker)
@@ -1151,17 +1151,5 @@ private struct FullScreenAttachmentCameraCover: View {
     }
     .background(Color.black, ignoresSafeAreaEdges: .all)
     .environment(\.colorScheme, .dark)
-  }
-}
-
-private struct ComposerAccessoryRest: ViewModifier {
-  let rests: Bool
-
-  func body(content: Content) -> some View {
-    content
-      .frame(height: rests ? 0 : nil, alignment: .bottom)
-      .opacity(rests ? 0 : 1)
-      .allowsHitTesting(!rests)
-      .accessibilityHidden(rests)
   }
 }

@@ -1020,13 +1020,15 @@ window and every path below is off there (`SceneWindows.isSupported`,
   session when it shows a draft); selecting it again there starts a new session.
   Selecting Usage or Settings again pops to its root or scrolls to the top. Opening any
   session lands on Chat. Search's results (`SessionSearchResults`) follow the
-  Sessions / Messages / Projects scopes; a result opens on Chat. On Chat the resting
-  composer is the tab bar's bottom accessory (`ComposerAccessoryBridge`): reading older
-  messages minimizes the bar (`tabBarMinimizeBehavior(.onScrollUp)`, the transcript
-  named its bottom content scroll view) so the tab sits as one circle beside the
-  composer, and scrolling back expands it. Tapping the accessory focuses the real
-  composer above the keyboard; anything that opens the composer (a draft, text,
-  attachments, dictation, an answer) shows it above the bar instead. The
+  Sessions / Messages / Projects scopes, and only the Search tab is `searchable`; a
+  result opens on Chat. Each page's resting field is the tab bar's bottom accessory
+  (`TabAccessoryBridge`): the composer on Chat, Search Models on Usage, Search Settings
+  on Settings (`SessionTabSearchPage`). Scrolling up minimizes the bar
+  (`tabBarMinimizeBehavior(.onScrollUp)`; the transcript names itself the bottom content
+  scroll view) so the tab sits as one circle beside that field, and scrolling back
+  expands it. Tapping the accessory focuses the real field above the keyboard, keeping
+  each tab's own query; anything that opens the composer (a draft, text, attachments,
+  dictation, an answer) shows it above the bar instead. The
   drawer then holds only the list and an Archived pill where New Session sits in
   Classic; Classic keeps New Session, Settings, Usage and search in the drawer.
 - Usage (the Tabs page `DrawerUsagePage`, and Classic's drawer popover `DrawerUsageCard`)
