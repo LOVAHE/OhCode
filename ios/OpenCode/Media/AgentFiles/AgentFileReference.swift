@@ -114,12 +114,17 @@ nonisolated struct AgentFileReference: Equatable, Hashable, Codable, Identifiabl
     var value = trimmed.replacingOccurrences(of: "\\", with: "/")
     guard !value.isEmpty, !value.hasPrefix("#"), !value.hasPrefix("?"), !value.hasPrefix("//") else { return nil }
     var fragmentLine: Int?
-    if value.lowercased().hasPrefix("file:") {
-      guard let url = URL(string: value), url.host == nil || url.host == "" || url.host == "localhost" else { return nil }
+    let lowercased = value.lowercased()
+    if lowercased.hasPrefix("file:") || lowercased.hasPrefix("sandbox:") {
+      let isSandbox = lowercased.hasPrefix("sandbox:")
+      guard let url = URL(string: value),
+            url.host == nil || url.host == "" || url.host?.lowercased() == "localhost"
+      else { return nil }
       if let fragment = url.fragment {
         fragmentLine = Self.trailingGitHubLine("#" + fragment)?.line
       }
       value = url.path
+      if isSandbox, !value.hasPrefix("/") { return nil }
       // `file:///C:/Users/kit/a.pdf` names a Windows path.
       if value.range(of: #"^/[A-Za-z]:/"#, options: .regularExpression) != nil { value.removeFirst() }
     } else if MachinePath(trimmed) != nil {

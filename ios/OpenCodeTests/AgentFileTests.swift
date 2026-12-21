@@ -101,6 +101,19 @@ struct AgentFileReferenceTests {
     #expect(AgentFileReference.fromLink("mailto:kit@example.com") == nil)
     #expect(AgentFileReference.fromLink("#section") == nil)
     #expect(AgentFileReference.fromLink("README.md?plain=1")?.path == "README.md")
+    #expect(AgentFileReference.fromLink("sandbox:/tmp/example/report.pdf") == AgentFileReference(path: "/tmp/example/report.pdf"))
+    #expect(AgentFileReference.fromLink("sandbox:///tmp/example/report.pdf") == AgentFileReference(path: "/tmp/example/report.pdf"))
+    #expect(AgentFileReference.fromLink("sandbox://localhost/tmp/example/report.pdf") == AgentFileReference(path: "/tmp/example/report.pdf"))
+    #expect(AgentFileReference.fromLink("sandbox:/tmp/example/my%20report.pdf") == AgentFileReference(path: "/tmp/example/my report.pdf"))
+    #expect(AgentFileReference.fromLink("sandbox:/tmp/example/app.swift:42") == AgentFileReference(path: "/tmp/example/app.swift", line: 42))
+    #expect(AgentFileReference.fromLink("sandbox:/tmp/example/app.swift#L42") == AgentFileReference(path: "/tmp/example/app.swift", line: 42))
+    #expect(AgentFileReference.fromLink("sandbox:/tmp/example/report.pdf")?.target(in: "/tmp/work")?.machine == nil)
+    #expect(AgentFileReference.fromLink("sandbox://other-host/tmp/example/report.pdf") == nil)
+    #expect(AgentFileReference.fromLink("sandbox:relative/report.pdf") == nil)
+    #expect(AgentFileReference.fromLink("sandbox:~/report.pdf") == nil)
+    #expect(AgentFileReference.fromLink("sandbox:./report.pdf") == nil)
+    #expect(AgentFileReference.fromLink("sandbox:/") == nil)
+    #expect(AgentFileReference.fromLink("sandbox/report.pdf")?.path == "sandbox/report.pdf")
   }
 
   @Test func kindsChooseTheViewer() {
