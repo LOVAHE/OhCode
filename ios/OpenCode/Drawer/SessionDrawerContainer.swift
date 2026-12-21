@@ -1097,7 +1097,7 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
     guard gestureRecognizer === panRecognizer, catchUp == nil else { return true }
-    return allowsDrawerPan && !DirectionalPanGestureRecognizer.startsOnTabBar(touch.view)
+    return allowsDrawerPan && !DirectionalPanGestureRecognizer.yieldsToNavigation(from: touch.view, drawerPresented: isPresented)
   }
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

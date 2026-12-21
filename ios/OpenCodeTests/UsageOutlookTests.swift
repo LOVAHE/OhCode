@@ -80,6 +80,23 @@ struct UsageOutlookTests {
   }
 
   @Test
+  @MainActor
+  func rippleResumesUntilUsageRefreshes() {
+    let clock = UsageRippleClock()
+    let first = Date(timeIntervalSince1970: 100)
+    let second = first.addingTimeInterval(60)
+    #expect(clock.time(at: 10, refreshedAt: first) == 0)
+    #expect(clock.time(at: 12, refreshedAt: first) == 2)
+    clock.pause()
+    #expect(clock.time(at: 50, refreshedAt: first) == 2)
+    #expect(clock.time(at: 55, refreshedAt: first) == 7)
+    #expect(clock.time(at: 70, refreshedAt: second) == 0)
+    #expect(clock.time(at: 71, refreshedAt: second) == 1)
+    clock.pause()
+    #expect(clock.time(at: 90, refreshedAt: second.addingTimeInterval(20)) == 0)
+  }
+
+  @Test
   func energyGrowsWithPressureAndIsBounded() {
     #expect(UsageOutlook.energy(pressure: 0.3) == 0)
     #expect(UsageOutlook.energy(pressure: 3.5) == 1)

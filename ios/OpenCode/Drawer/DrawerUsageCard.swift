@@ -4,6 +4,7 @@ import SwiftUI
 struct DrawerUsageButton: View {
   let server: OpenCodeServer
   @State private var storeSlot = MadeOnce<StoreOf<DrawerUsageFeature>>()
+  @State private var ripple = UsageRippleClock()
   @State private var isPresented = false
 
   private var store: StoreOf<DrawerUsageFeature> {
@@ -30,7 +31,7 @@ struct DrawerUsageButton: View {
       Label("Usage", systemImage: DrawerUsageText.symbol)
     }
     .popover(isPresented: $isPresented) {
-      DrawerUsageCard(store: store, server: server)
+      DrawerUsageCard(store: store, server: server, ripple: ripple)
         .presentationCompactAdaptation(.popover)
     }
   }
@@ -39,12 +40,14 @@ struct DrawerUsageButton: View {
 struct DrawerUsageCard: View {
   let store: StoreOf<DrawerUsageFeature>
   let server: OpenCodeServer
+  let ripple: UsageRippleClock
   @ScaledMetric(relativeTo: .body) private var width: CGFloat = 300
   @State private var contentHeight: CGFloat?
 
-  init(store: StoreOf<DrawerUsageFeature>, server: OpenCodeServer) {
+  init(store: StoreOf<DrawerUsageFeature>, server: OpenCodeServer, ripple: UsageRippleClock) {
     self.store = store
     self.server = server
+    self.ripple = ripple
   }
 
   private static let estimatedHeight: CGFloat = 120
@@ -109,7 +112,7 @@ struct DrawerUsageCard: View {
     if let usage {
       VStack(alignment: .leading, spacing: 18) {
         if let outlook = UsageOutlook(usage: usage, forecast: store.forecast) {
-          UsageOutlookCard(outlook: outlook, isCompact: true)
+          UsageOutlookCard(outlook: outlook, clock: ripple, refreshedAt: store.usageFetchedAt, isCompact: true)
         }
         if usage.reports.isEmpty {
           Text("No Subscriptions to Show")
@@ -206,6 +209,7 @@ nonisolated struct UsageSearch {
 
 struct DrawerUsagePage: View {
   let store: StoreOf<DrawerUsageFeature>
+  let ripple: UsageRippleClock
   let server: OpenCodeServer
   let navigator: SettingsNavigator
   let sessionsButton: TabPageSessionsButton
@@ -231,7 +235,7 @@ struct DrawerUsagePage: View {
         let reports = search.reports(in: usage, forecast: store.forecast)
         if query.isEmpty, let outlook = UsageOutlook(usage: usage, forecast: store.forecast) {
           Section {
-            UsageOutlookCard(outlook: outlook)
+            UsageOutlookCard(outlook: outlook, clock: ripple, refreshedAt: store.usageFetchedAt)
               .listRowInsets(EdgeInsets())
           }
         }

@@ -1,8 +1,31 @@
 import MetalKit
 import SwiftUI
 
+final class UsageRippleClock {
+  private var refreshedAt: Date?
+  private var elapsed: CFTimeInterval = 0
+  private var lastFrame: CFTimeInterval?
+
+  func pause() {
+    lastFrame = nil
+  }
+
+  func time(at now: CFTimeInterval, refreshedAt refresh: Date?) -> Float {
+    if refreshedAt != refresh {
+      refreshedAt = refresh
+      elapsed = 0
+    } else if let lastFrame {
+      elapsed += max(0, now - lastFrame)
+    }
+    lastFrame = now
+    return Float(elapsed)
+  }
+}
+
 struct UsageOutlookCard: View {
   let outlook: UsageOutlook
+  let clock: UsageRippleClock
+  let refreshedAt: Date?
   var isCompact = false
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -13,7 +36,6 @@ struct UsageOutlookCard: View {
   @Environment(\.self) private var environment
   @ScaledMetric(relativeTo: .largeTitle) private var height: CGFloat = 148
   @ScaledMetric(relativeTo: .title) private var compactHeight: CGFloat = 92
-  @State private var appearance = 0
   @State private var titleSize: CGSize = .zero
 
   private static let compactRadius: CGFloat = 20
@@ -41,9 +63,6 @@ struct UsageOutlookCard: View {
       }
     }
     .clipShape(.rect(cornerRadius: isCompact ? Self.compactRadius : 0, style: .continuous))
-    .onChange(of: isScreenHidden) { _, hidden in
-      if !hidden { appearance += 1 }
-    }
     .accessibilityElement(children: .ignore)
     .accessibilityAddTraits(.isHeader)
     .accessibilityLabel(outlook.accessibilityLabel)
@@ -69,7 +88,7 @@ struct UsageOutlookCard: View {
       clear: [Float(titleSize.width / 2 + 14), Float(titleSize.height / 2 + 10)],
       cornerRadius: Float(isCompact ? Self.compactRadius : Self.pageRadius),
       highContrast: contrast == .increased,
-      appearance: appearance
+      refreshedAt: refreshedAt
     )
     return DotScopeMetalView(
       state: config,
@@ -77,9 +96,9 @@ struct UsageOutlookCard: View {
       isStill: reduceMotion,
       isPaused: isScreenHidden || scenePhase != .active,
       isDark: dark,
-      makeRenderer: UsageRippleRenderer.make
+      makeRenderer: { UsageRippleRenderer.make(clock: clock) }
     ) { renderer in
-      renderer.update(config)
+      renderer.config = config
       return true
     }
     .allowsHitTesting(false)
@@ -101,11 +120,7 @@ final class UsageRippleRenderer: NSObject, MTKViewDelegate, DotScopeMetalRendere
     var clear: SIMD2<Float>
     var cornerRadius: Float
     var highContrast: Bool
-    var appearance: Int
-
-    func restarts(from previous: Config) -> Bool {
-      energy != previous.energy || tint != previous.tint || appearance != previous.appearance
-    }
+    var refreshedAt: Date?
   }
 
   private struct Uniforms {
@@ -122,33 +137,25 @@ final class UsageRippleRenderer: NSObject, MTKViewDelegate, DotScopeMetalRendere
 
   var device: MTLDevice { shared.device }
   private let shared: DotScopeMetalShared
-  private(set) var config: Config?
-  private var startedAt: CFTimeInterval?
+  var config: Config?
+  private let clock: UsageRippleClock
   var isDark = true
   var isStill = false
 
   nonisolated private static let sharedPipeline = DotScopeMetalShared.make(fragment: "usageRippleFragment")
 
-  static func make() -> UsageRippleRenderer? {
-    sharedPipeline.map(UsageRippleRenderer.init)
+  static func make(clock: UsageRippleClock) -> UsageRippleRenderer? {
+    sharedPipeline.map { UsageRippleRenderer($0, clock: clock) }
   }
 
-  private init(_ shared: DotScopeMetalShared) {
+  private init(_ shared: DotScopeMetalShared, clock: UsageRippleClock) {
     self.shared = shared
+    self.clock = clock
     super.init()
   }
 
-  func update(_ next: Config) {
-    if let config, !next.restarts(from: config) {
-      self.config = next
-      return
-    }
-    config = next
-    startedAt = nil
-  }
-
   func resetClock() {
-    startedAt = nil
+    clock.pause()
   }
 
   func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
@@ -180,10 +187,7 @@ final class UsageRippleRenderer: NSObject, MTKViewDelegate, DotScopeMetalRendere
     let wave = Self.wave(energy: config.energy)
     let centre = SIMD2<Float>(widthPt / 2, heightPt / 2)
     let reach = (centre.x * centre.x + centre.y * centre.y).squareRoot() + 2 * wave.wavelength
-    let now = AnimationTimeScale.shared.now()
-    let start = startedAt ?? now
-    startedAt = start
-    let elapsed = isStill ? wave.duration : max(0, Float(now - start))
+    let elapsed = isStill ? wave.duration : clock.time(at: AnimationTimeScale.shared.now(), refreshedAt: config.refreshedAt)
     let progress = min(1, elapsed / wave.duration)
     let eased = 1 - (1 - progress) * (1 - progress)
     let cycles = 2 * elapsed / wave.duration

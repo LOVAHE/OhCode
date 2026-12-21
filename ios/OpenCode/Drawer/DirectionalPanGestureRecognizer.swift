@@ -85,10 +85,13 @@ class DirectionalPanGestureRecognizer: UIPanGestureRecognizer {
     return .begin
   }
 
-  static func startsOnTabBar(_ view: UIView?) -> Bool {
+  static func yieldsToNavigation(from view: UIView?, drawerPresented: Bool) -> Bool {
     var ancestor = view
     while let current = ancestor {
       if current is UITabBar { return true }
+      if !drawerPresented, let navigation = current.next as? UINavigationController, navigation.viewControllers.count > 1 {
+        return true
+      }
       ancestor = current.superview
     }
     return false
@@ -136,10 +139,11 @@ class DirectionalPanGestureRecognizer: UIPanGestureRecognizer {
       var isDrawerRow = false
       var horizontalScrollerOwnsRightwardDrag = false
       var horizontalScrollerOwnsLeftwardDrag = false
+      let presented = isDrawerPresented()
       var isPushedPage = false
       while let current = candidate {
         if current is UICollectionView { isDrawerList = true }
-        if let navigation = current.next as? UINavigationController, navigation.viewControllers.count > 1 { isPushedPage = true }
+        if presented, let navigation = current.next as? UINavigationController, navigation.viewControllers.count > 1 { isPushedPage = true }
         if current is UICollectionViewCell { isDrawerRow = true }
         if let scroller = current as? UIScrollView,
            scroller.contentSize.width > scroller.bounds.width + 1 {
@@ -165,7 +169,7 @@ class DirectionalPanGestureRecognizer: UIPanGestureRecognizer {
         scrollerOwnsRightwardDrag: horizontalScrollerOwnsRightwardDrag,
         scrollerOwnsLeftwardDrag: horizontalScrollerOwnsLeftwardDrag
       )
-      if isDrawerPresented() {
+      if presented {
         touchOnDrawerPage = isPushedPage && hitDrawer
         if isDrawerRow, hitDrawer {
           touchOrigin = .drawerRow

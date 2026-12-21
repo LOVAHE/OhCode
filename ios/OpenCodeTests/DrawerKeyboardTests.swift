@@ -14,7 +14,7 @@ struct DrawerKeyboardTests {
 
   @Test
   @MainActor
-  func startsOnTabBarMatchesTabBarAndDescendantsOnly() {
+  func drawerYieldsToTabBarAndDescendants() {
     let tabBar = UITabBar()
     let child = UIView()
     let nested = UIView()
@@ -24,12 +24,35 @@ struct DrawerKeyboardTests {
     let plainChild = UIView()
     plain.addSubview(plainChild)
 
-    #expect(DirectionalPanGestureRecognizer.startsOnTabBar(tabBar))
-    #expect(DirectionalPanGestureRecognizer.startsOnTabBar(child))
-    #expect(DirectionalPanGestureRecognizer.startsOnTabBar(nested))
-    #expect(!DirectionalPanGestureRecognizer.startsOnTabBar(plain))
-    #expect(!DirectionalPanGestureRecognizer.startsOnTabBar(plainChild))
-    #expect(!DirectionalPanGestureRecognizer.startsOnTabBar(nil))
+    for presented in [false, true] {
+      #expect(DirectionalPanGestureRecognizer.yieldsToNavigation(from: tabBar, drawerPresented: presented))
+      #expect(DirectionalPanGestureRecognizer.yieldsToNavigation(from: child, drawerPresented: presented))
+      #expect(DirectionalPanGestureRecognizer.yieldsToNavigation(from: nested, drawerPresented: presented))
+      #expect(!DirectionalPanGestureRecognizer.yieldsToNavigation(from: plain, drawerPresented: presented))
+      #expect(!DirectionalPanGestureRecognizer.yieldsToNavigation(from: plainChild, drawerPresented: presented))
+      #expect(!DirectionalPanGestureRecognizer.yieldsToNavigation(from: nil, drawerPresented: presented))
+    }
+  }
+
+  @Test
+  @MainActor
+  func drawerYieldsUntilTheLastPageIsPopped() {
+    let navigation = UINavigationController(rootViewController: UIViewController())
+    let content = UIView()
+    navigation.view.addSubview(content)
+    func yields() -> Bool {
+      DirectionalPanGestureRecognizer.yieldsToNavigation(from: content, drawerPresented: false)
+    }
+
+    #expect(!yields())
+    navigation.pushViewController(UIViewController(), animated: false)
+    #expect(yields())
+    #expect(!DirectionalPanGestureRecognizer.yieldsToNavigation(from: content, drawerPresented: true))
+    navigation.pushViewController(UIViewController(), animated: false)
+    navigation.popViewController(animated: false)
+    #expect(yields())
+    navigation.popViewController(animated: false)
+    #expect(!yields())
   }
 }
 

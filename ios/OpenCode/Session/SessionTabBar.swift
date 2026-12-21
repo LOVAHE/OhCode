@@ -32,6 +32,7 @@ struct SessionTabs<Chat: View>: View {
   let onEndSearch: () -> Void
   @ViewBuilder let chat: Chat
   @State private var usageSlot = MadeOnce<StoreOf<DrawerUsageFeature>>()
+  @State private var usageRipple = UsageRippleClock()
   @State private var usageNavigator = SettingsNavigator.tabPage()
   @State private var settingsNavigator = SettingsNavigator.tabPage()
   @State private var settingsIdentity = 0
@@ -91,6 +92,7 @@ struct SessionTabs<Chat: View>: View {
           let models = session?.models ?? []
           DrawerUsagePage(
             store: usageStore,
+            ripple: usageRipple,
             server: store.server,
             navigator: usageNavigator,
             sessionsButton: sessionsButton(for: .usage),

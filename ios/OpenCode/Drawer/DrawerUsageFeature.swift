@@ -23,6 +23,10 @@ struct DrawerUsageFeature {
       serverID.flatMap { cacheByServer[$0]?.usage }
     }
 
+    var usageFetchedAt: Date? {
+      serverID.flatMap { cacheByServer[$0]?.usageFetchedAt }
+    }
+
     var forecast: OMPUsageForecast? {
       serverID.flatMap { cacheByServer[$0]?.forecast }
     }
