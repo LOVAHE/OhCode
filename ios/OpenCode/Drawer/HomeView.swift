@@ -100,7 +100,7 @@ struct HomeView: View {
         let sessionContent = SessionTabs(
           store: store,
           keyboard: drawerKeyboard,
-          windowBottomInset: drawerWindowBottom,
+          windowBottomInset: drawerWindowBottom ?? 0,
           isTabbed: isTabbed,
           sidebarShown: sidebarShown,
           focusesServers: settingsFocusesServers,
