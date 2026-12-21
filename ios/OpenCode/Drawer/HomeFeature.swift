@@ -273,6 +273,7 @@ struct HomeFeature {
     /// a burst that cancels one request can't drop them; a new stream clears
     /// them, since it may have missed events.
     @ObservationStateIgnored var runChangesDuringRefresh: [String: Bool] = [:]
+    @ObservationStateIgnored var revertChangesDuringRefresh: Set<String> = []
     @Shared(.pinnedSessionKeys) var pinnedSessionKeys: [String]
     @Shared(.lastViewedSessionIDs) var lastViewedSessionIDs: [String: String]
     @Shared(.openAtLaunchChoices) var openAtLaunchChoices: [String: OpenAtLaunch]

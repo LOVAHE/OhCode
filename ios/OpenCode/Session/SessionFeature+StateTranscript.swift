@@ -119,7 +119,10 @@ extension SessionFeature.State {
     /// never starts partway through a tool group or a send's rows.
     var windowStart: Int {
       let latestStart = latestWindowStart
-      let start = min(latestStart, browsingStartIndex ?? latestStart)
+      var start = min(latestStart, browsingStartIndex ?? latestStart)
+      if start > 0, let boundary = revertBoundaryIndex, boundary < start {
+        start = max(0, boundary - SessionFeature.baseVisibleLimit)
+      }
       return TranscriptEntry.entryStart(at: start, in: items)
     }
 

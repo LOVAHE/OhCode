@@ -748,6 +748,16 @@ extension HomeFeature.State {
     return rootID
   }
 
+  mutating func noteRevert(sessionID: String, messageID: String?) {
+    revertChangesDuringRefresh.insert(sessionID)
+    if let index = sessions.firstIndex(where: { $0.id == sessionID }), sessions[index].revertMessageID != messageID {
+      sessions[index].revertMessageID = messageID
+    }
+    if let snapshot = sessionSnapshots[sessionID], snapshot.session.revertMessageID != messageID {
+      sessionSnapshots[sessionID]?.session.revertMessageID = messageID
+    }
+  }
+
   mutating func invalidateSnapshotFamilyReads(
     where matching: (SessionFeature.SwitchSnapshot) -> Bool = { _ in true }
   ) {

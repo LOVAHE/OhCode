@@ -159,13 +159,6 @@ extension SessionFeature.State {
     return Array(items[..<index]) + [.undone(id: "undone-\(boundary)", messages: max(1, hidden))]
   }
 
-  /// A new prompt, plain or command, ends any staged revert still in flight.
-  mutating func settleRevertForNewPrompt() -> Effect<SessionFeature.Action> {
-    isUndoingLastMessage = false
-    dropUndone()
-    return .cancel(id: SessionFeature.CancelID.revert)
-  }
-
   @discardableResult
   mutating func dropUndone() -> Bool {
     undoSnapshot = nil
@@ -175,6 +168,9 @@ extension SessionFeature.State {
       if let insertionID = earlierHistoryInsertionID,
          items[index...].contains(where: { $0.id == insertionID }) {
         earlierHistoryInsertionID = nil
+      }
+      if !liveText.isEmpty {
+        for row in items[index...] { liveText[row.id] = nil }
       }
       items.removeSubrange(index...)
       syncShellToolStatuses()

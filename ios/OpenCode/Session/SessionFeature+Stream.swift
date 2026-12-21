@@ -419,6 +419,10 @@ extension SessionFeature {
             ? .send(.firstContentFrameRendered) : .none
         )
       case let .success(refresh):
+        if state.isSubmittingPrompt, state.session?.revertMessageID == nil,
+           refresh.observedIsRead, refresh.observed.revertMessageID != nil {
+          return .merge(settleCue, followup)
+        }
         if !state.isExternallyActive {
           // Any read can be the first to echo a prompt delivered after idle.
           // Retire its wait before deciding whether projection can settle.

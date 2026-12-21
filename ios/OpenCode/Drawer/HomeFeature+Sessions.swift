@@ -37,7 +37,17 @@ extension HomeFeature {
       // draft and is awaiting its reply. Recents lists roots.
       guard let sessionID = state.noteScreenSendIfAccepted(detail: state.sessionDetail, action: action, at: now) else { return .none }
       if action != .browser(.askSent), let session = state.sessions.first(where: { $0.id == sessionID }) {
+        if session.revertMessageID != nil, state.sessionDetail?.session?.id == sessionID,
+           state.sessionDetail?.session?.revertMessageID == nil {
+          state.noteRevert(sessionID: sessionID, messageID: nil)
+        }
         shareInbox.donateSuggestion(state.server.persistenceID, sessionID, session.title)
+      }
+      return .none
+
+    case let .messageReverted(id, _, _, nil), let .lastMessageUndone(id, _, _, nil), let .redone(id, nil):
+      if let session = state.sessionDetail?.session, session.id == id {
+        state.noteRevert(sessionID: id, messageID: session.revertMessageID)
       }
       return .none
 

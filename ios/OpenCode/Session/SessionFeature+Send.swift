@@ -211,16 +211,14 @@ extension SessionFeature {
       guard state.session?.id == sessionID else { return .none }
       if committed {
         state.clearUntouchedUndoDraft()
-        state.transcriptWatermark = nil
-        let droppedLocally = state.dropUndone()
-        state.setRevertMessageID(nil)
-        if !droppedLocally {
+        let cancel = abandonPreRevertReads(&state)
+        if !state.dropUndone() {
           state.noteMissedEvents()
         }
-      } else {
-        if messageID == nil { state.clearUntouchedUndoDraft() }
-        state.setRevertMessageID(messageID)
+        return .merge(cancel, .send(.refreshRequested(.invalidation)))
       }
+      if messageID == nil { state.clearUntouchedUndoDraft() }
+      state.setRevertMessageID(messageID)
       return .send(.refreshRequested(.invalidation))
 
     case let .nonSendNewlineInserted(text):
@@ -341,7 +339,7 @@ extension SessionFeature {
         nil
       }
       state.sharedSessionID = nil
-      let cancelRevert = state.settleRevertForNewPrompt()
+      let cancelRevert = settleRevertForNewPrompt(&state)
       state.noteOwnSend()
       state.supersedeRunWork()
       let windowReset = state.browsingWindowStartID != nil ? scheduleWindowReset(state) : .none
@@ -519,7 +517,7 @@ extension SessionFeature {
     }
     // A new prompt makes a staged undo final on the server, which drops what
     // it hid: they go here too, rather than coming back with the next read.
-    let cancelRevert = state.settleRevertForNewPrompt()
+    let cancelRevert = settleRevertForNewPrompt(&state)
     // Like a chat app, sending reads everything above it.
     state.noteOwnSend()
     // The composer's model as it is now, even for a retry: a pick made

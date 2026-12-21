@@ -707,6 +707,51 @@ struct RunErrorTests {
     #expect(hapticsLog.value.isEmpty)
   }
 
+  @Test func lateReadsCannotRestoreARetriedTurnAfterReplacement() async throws {
+    let ids = ServerIDClient.incrementing
+    let retry = TestStore(initialState: state(failedTurn)) { SessionFeature() } withDependencies: {
+      $0.serverID = ids
+      $0.uuid = .incrementing
+      $0.openCodeClient.sendPrompt = { _, _, _, _, _, _, _ in }
+      $0.openCodeClient.waitForIdle = OpenCodeClient.idleNotUnderTest
+    }
+    retry.exhaustivity = .off(showSkippedAssertions: false)
+    await retry.send(.runErrorActionTapped(.tryAgain))
+    let turn = try #require(retry.state.items.last)
+    #expect(turn == .userText(id: turn.id, text: "Continue"))
+    await retry.skipInFlightEffects()
+
+    let old = failedTurn + [turn, .assistantMarkdown(id: "msg_retry-text-0", blocks: OpenCodeMarkdownBlock.blocks(from: "Old reply"))]
+    var initial = state(old)
+    initial.nextRefreshID = 1
+    initial.refresh = .init(id: 1, reason: .runState)
+    initial.earlierHistory = .loading(cursor: "older", reachedLoadedItems: true)
+    let observed = try #require(initial.session)
+    let store = TestStore(initialState: initial) { SessionFeature() } withDependencies: {
+      $0.serverID = ids
+      $0.uuid = .incrementing
+      $0.openCodeClient.stageRevert = { _, _, _ in }
+      $0.openCodeClient.sendPrompt = { _, _, _, _, _, _, _ in }
+      $0.openCodeClient.waitForIdle = OpenCodeClient.idleNotUnderTest
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.revertToHereTapped(turn.id))
+    await store.receive(\.messageReverted)
+    #expect(store.state.draft == "Continue")
+    #expect(store.state.visibleItems.last?.id == "undone-\(turn.id)")
+    await store.send(.sendTapped)
+    let replacement = try #require(store.state.items.last)
+    #expect(replacement.id != turn.id)
+    await store.send(.refreshResponse(sessionID: "ses_1", requestID: 1, .success(.init(
+      observed: observed, items: old, scope: .page, observedIsRead: true
+    ))))
+    await store.send(.earlierHistoryResponse(sessionID: "ses_1", generation: 0, cursor: "older", .success(.init(
+      items: [turn], next: nil
+    ))))
+    #expect(store.state.items == failedTurn + [replacement])
+    await store.skipInFlightEffects()
+  }
+
   @Test func inFlightPageRefreshDoesNotClobberRevertMessageID() async {
     var initial = state(failedTurn, draft: "Earlier")
     initial.refresh = SessionFeature.State.Refresh(id: 1, reason: .open)

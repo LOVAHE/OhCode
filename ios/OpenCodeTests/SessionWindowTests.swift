@@ -98,6 +98,16 @@ struct SessionWindowTests {
     #expect(state.settledVisibleLimit == 91)
   }
 
+  @Test func aRevertBeforeTheVisibleWindowDoesNotExposeTheHiddenTail() {
+    var state = SessionFeature.State(server: server, session: session, cachedItems: messages(100))
+    state.visibleLimit = 20
+    state.setRevertMessageID("m30")
+    #expect(state.visibleItems.last?.id == "undone-m30")
+    #expect(state.visibleItems.dropLast().last?.id == "m29")
+    state.setRevertMessageID(nil)
+    #expect(state.visibleItems.last?.id == "m99")
+  }
+
   /// After Revert to Here the undone turns stay folded: the window keeps
   /// the boundary and spends its entries above it.
   @Test func settledWindowKeepsRevertToHeresBoundary() {

@@ -12,6 +12,38 @@ private var newerSession: OpenCodeSession {
 }
 
 extension HomeFeatureTests {
+  @Test func staleListCannotUndoARevertOrBringItBackAfterRedo() async {
+    let server = OpenCodeServer(url: "http://localhost:9", username: "", password: "")
+    let session = openSession
+    let snapshot = OpenCodeHomeSnapshot(projects: [], sessions: [session], activeSessionIDs: [])
+    let rows: [OpenCodeTranscriptItem] = [.userText(id: "msg_retry", text: "Continue")]
+    var initial = HomeFeature.State(server: server, snapshot: snapshot)
+    initial.sessionDetail = SessionFeature.State(server: server, session: session, cachedItems: rows)
+    initial.sessionDetail?.streamIsHealthy = true
+    let store = TestStore(initialState: initial) { HomeFeature() } withDependencies: {
+      $0.openCodeClient.stageRevert = { _, _, _ in }
+      $0.openCodeClient.clearRevert = { _, _ in }
+      $0.openCodeClient.homeAttention = { _, _, _ in [] }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.sessionDetail(.presented(.revertToHereTapped("msg_retry"))))
+    await store.receive(\.sessionDetail.messageReverted)
+    await store.send(.snapshotRefreshed(snapshot))
+    await store.receive(\.sessionDetail.sessionSnapshotUpdated)
+    #expect(store.state.sessionDetail?.visibleItems.last?.id == "undone-msg_retry")
+    #expect(store.state.sessionDetail?.draft == "Continue")
+
+    var stale = snapshot
+    stale.sessions[0].revertMessageID = "msg_retry"
+    await store.send(.sessionDetail(.presented(.redoTapped)))
+    await store.receive(\.sessionDetail.redone)
+    await store.send(.snapshotRefreshed(stale))
+    await store.receive(\.sessionDetail.sessionSnapshotUpdated)
+    #expect(store.state.sessionDetail?.visibleItems == rows)
+    #expect(store.state.sessionDetail?.draft == "")
+    await store.finish()
+  }
+
   @Test func sendingMovesTheSessionToTheTopOfRecentsBeforeTheServerCatchesUp() async {
     let store = recentsSendStore(now: Date(timeIntervalSince1970: 100))
     #expect(store.state.recentSessions.map(\.id) == [newerSession.id, openSession.id])

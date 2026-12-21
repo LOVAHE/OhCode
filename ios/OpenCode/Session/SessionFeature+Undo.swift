@@ -2,6 +2,25 @@ import ComposableArchitecture
 import Foundation
 
 extension SessionFeature {
+  func settleRevertForNewPrompt(_ state: inout State) -> Effect<Action> {
+    state.isUndoingLastMessage = false
+    let cancel = Effect<Action>.cancel(id: CancelID.revert)
+    let staged = state.session?.revertMessageID != nil
+    state.dropUndone()
+    return staged ? .merge(cancel, abandonPreRevertReads(&state)) : cancel
+  }
+
+  func abandonPreRevertReads(_ state: inout State) -> Effect<Action> {
+    state.transcriptWatermark = nil
+    if !state.initialTranscriptRequestIsExternal { state.isLoading = false }
+    let refresh = abandonRefresh(&state)
+    guard state.isLoadingEarlier else { return refresh }
+    state.earlierHistoryGeneration += 1
+    state.earlierHistory = .unknownEdge
+    state.earlierHistoryInsertionID = nil
+    return .merge(refresh, .cancel(id: CancelID.earlierHistory))
+  }
+
   /// A send's words lead the draft (or follow it when reverting a turn), its
   /// attachments and files join the composer's; a shared location comes back
   /// as its card.

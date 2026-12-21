@@ -89,12 +89,7 @@ extension HomeFeature {
       )
 
     case let .revertChanged(sessionID, messageID, committed):
-      if let index = state.sessions.firstIndex(where: { $0.id == sessionID }), state.sessions[index].revertMessageID != messageID {
-        state.sessions[index].revertMessageID = messageID
-      }
-      if let snapshot = state.sessionSnapshots[sessionID], snapshot.session.revertMessageID != messageID {
-        state.sessionSnapshots[sessionID]?.session.revertMessageID = messageID
-      }
+      state.noteRevert(sessionID: sessionID, messageID: messageID)
       state.noteDirtyCachedTranscript(sessionID)
       let cancelStale = cancelUncachedBackgroundRead(&state, sessionID: sessionID)
       guard state.sessionDetail?.session?.id == sessionID else { return cancelStale }

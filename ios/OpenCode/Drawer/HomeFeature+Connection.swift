@@ -192,6 +192,14 @@ extension HomeFeature {
       let previousActiveSessionIDs = state.activeSessionIDs
       for index in snapshot.sessions.indices {
         let sessionID = snapshot.sessions[index].id
+        if state.revertChangesDuringRefresh.contains(sessionID),
+           let current = state.sessions.first(where: { $0.id == sessionID }) {
+          snapshot.sessions[index].revertMessageID = current.revertMessageID
+        } else if snapshot.sessions[index].revertMessageID != nil,
+                  let detail = state.sessionDetail, detail.session?.id == sessionID,
+                  detail.isSubmittingPrompt, detail.session?.revertMessageID == nil {
+          snapshot.sessions[index].revertMessageID = nil
+        }
         if let local = state.localActivity[sessionID] {
           if snapshot.sessions[index].updatedAt > local.serverUpdatedAt {
             state.localActivity[sessionID] = nil
@@ -206,6 +214,7 @@ extension HomeFeature {
           snapshot.sessions[index].viewedMilliseconds = local
         }
       }
+      state.revertChangesDuringRefresh.removeAll()
       // Every run's end reads the projects again, icons and all. Keeping the
       // same array when nothing changed lets every later comparison of it
       // (the open screen's, the share sheet's, the saved snapshot's) stop at
@@ -420,6 +429,7 @@ extension HomeFeature {
   /// response can never land after a newer one and resurrect stale state.
   /// Execution events from here until the response are re-applied over it.
   func refreshSnapshot(_ state: inout State, after delay: Duration = .milliseconds(250)) -> Effect<Action> {
+    state.revertChangesDuringRefresh.removeAll()
     let server = state.server
     return .run { send in
       try await clock.sleep(for: delay)
