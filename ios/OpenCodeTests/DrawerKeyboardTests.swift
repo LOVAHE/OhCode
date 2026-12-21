@@ -132,6 +132,18 @@ struct DrawerKeyboardHoldTests {
     #expect(harness.contentHost?.view.isUserInteractionEnabled == true)
   }
 
+  @Test func closingDrawerReleasesTheScaledCardsSafeAreaCompensation() throws {
+    let harness = try Harness(reducedMotion: false)
+    defer { harness.close() }
+    let controller = harness.controller
+    controller.setPresented(true, animated: false)
+    controller.contentHost.additionalSafeAreaInsets = UIEdgeInsets(top: 22, left: 0, bottom: 22, right: 0)
+    controller.setPresented(false, animated: false)
+    #expect(controller.contentHost.additionalSafeAreaInsets == .zero)
+    controller.holdContentSafeArea()
+    #expect(controller.contentHost.additionalSafeAreaInsets == .zero)
+  }
+
   @Test func openingDrawerWithReducedMotionDismissesFocusAndDoesNotRestoreOnSameSession() throws {
     let harness = try Harness(reducedMotion: true)
     defer { harness.close() }

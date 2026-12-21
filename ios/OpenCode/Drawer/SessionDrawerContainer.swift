@@ -1001,6 +1001,7 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     if progress > 0 { setDrawerAvailable(true) }
     let scale = cardScale(at: offset)
     cardView.transform = DrawerCardScale.transform(offset: offset, scale: scale)
+    if scale == 1 { holdContentSafeArea() }
     cardView.layer.cornerRadius = DrawerCorner.radius(isMoving: isCardMoving, offset: offset, display: displayCornerRadius) / scale
     dimmingView.alpha = progress
     let dimmingHidden = progress == 0 && UIView.inheritedAnimationDuration == 0
@@ -1044,7 +1045,7 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
 
   func holdContentSafeArea() {
     var held = UIEdgeInsets.zero
-    if catchUp == nil, !cardView.locksSafeAreaInsets, isPhoneDrawer {
+    if catchUp == nil, !cardView.locksSafeAreaInsets, isPhoneDrawer, cardView.transform.d < 1 {
       let inherited = cardView.safeAreaInsets
       held.top = max(view.safeAreaInsets.top - inherited.top, 0)
       held.bottom = max(view.safeAreaInsets.bottom - inherited.bottom, 0)
