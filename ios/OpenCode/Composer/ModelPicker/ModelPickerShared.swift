@@ -100,46 +100,10 @@ nonisolated struct LevelArc: Shape {
 nonisolated enum ModelListDetent: Equatable {
   case medium, large
 
-  struct Drag: Equatable {
-    var start: CGFloat
-    var translation: CGFloat
-  }
-
-  static func drag(_ drag: Drag?, drawnReach: CGFloat, translation: CGFloat) -> Drag {
-    Drag(start: drag?.start ?? drawnReach, translation: translation)
-  }
-
-  static func settle(_ drag: Drag, predictedTranslation: CGFloat?, rests: Rests) -> ModelListDetent? {
-    rest(projected: drag.start - (predictedTranslation ?? drag.translation), rests: rests)
-  }
-
   var accessibilityValue: String { self == .large ? "Full" : "Half" }
 
   func adjusted(_ direction: AccessibilityAdjustmentDirection) -> ModelListDetent {
     direction == .increment ? .large : direction == .decrement ? .medium : self
-  }
-
-  struct Rests: Equatable {
-    var large: CGFloat
-    var medium: CGFloat {
-      min(large, max(ModelPickerTunables.mediumMinimum.value, (large * ModelPickerTunables.mediumFraction.value).rounded()))
-    }
-
-    func extent(_ detent: ModelListDetent) -> CGFloat {
-      detent == .large ? large : medium
-    }
-  }
-
-  static func reach(resting: CGFloat, drag: CGFloat, full: CGFloat) -> CGFloat {
-    let raw = resting - drag
-    guard raw > full else { return max(raw, 0) }
-    let over = raw - full
-    return full + ModelPickerTunables.rubberMax.value * (1 - 1 / (over / max(ModelPickerTunables.rubberSoftness.value, 1) + 1))
-  }
-
-  static func rest(projected: CGFloat, rests: Rests) -> ModelListDetent? {
-    if projected < rests.medium * ModelPickerTunables.closeBelow.value { return nil }
-    return abs(projected - rests.large) < abs(projected - rests.medium) ? .large : .medium
   }
 }
 

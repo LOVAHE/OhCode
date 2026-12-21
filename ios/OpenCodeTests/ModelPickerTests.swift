@@ -171,49 +171,73 @@ struct ModelPickerTests {
     #expect(ownership.yields(startLocation: CGPoint(x: 90, y: 10), yieldsNow: true), "A new start decides afresh")
   }
 
-  /// The list's rests: medium about half the large reach (never under
-  /// 300 pt), a throw settling at the nearer rest or closing well below
-  /// medium, and a pull past large rubber-banding.
-  @Test func theListRestsLikeASheetsDetents() {
-    let rests = ModelListDetent.Rests(large: 800)
-    #expect(rests.medium == 400)
-    #expect(ModelListDetent.Rests(large: 420).medium == 300)
-    #expect(ModelListDetent.Rests(large: 200).medium == 200, "Never above large")
-    #expect(ModelListDetent.rest(projected: 700, rests: rests) == .large)
-    #expect(ModelListDetent.rest(projected: 520, rests: rests) == .medium)
-    #expect(ModelListDetent.rest(projected: 230, rests: rests) == .medium)
-    #expect(ModelListDetent.rest(projected: 200, rests: rests) == nil, "Thrown well below medium, it closes")
-    #expect(ModelListDetent.reach(resting: 400, drag: 100, full: 800) == 300)
-    #expect(ModelListDetent.reach(resting: 400, drag: 500, full: 800) == 0)
-    let pulled = ModelListDetent.reach(resting: 800, drag: -400, full: 800)
-    #expect(pulled > 800 && pulled < 848, "Past large it gives a little, never more than 48 pt")
+  private func openedPicker(at detent: ModelListDetent = .medium) -> OnePickerSimulation {
+    var sim = OnePickerSimulation()
+    sim.arm(metrics: sim.metrics, initialDetent: detent, reduceMotion: false)
+    sim.launchOpen()
+    sim.step(dt: 1)
+    return sim
   }
 
-  /// A drag that begins mid-spring starts from where the glass is drawn,
-  /// not from the rest it's heading for, and keeps that start; a drag the
-  /// system cancels (no throw) settles at the nearer rest, never in between.
-  @Test func aDragCatchesTheGlassWhereItIsAndACancelledOneSettles() {
-    let first = ModelListDetent.drag(nil, drawnReach: 523, translation: 4)
-    #expect(first == .init(start: 523, translation: 4), "Caught mid-spring at 523, not at a rest")
-    #expect(ModelListDetent.reach(resting: first.start, drag: first.translation, full: 800) == 519, "No jump")
-    let later = ModelListDetent.drag(first, drawnReach: 610, translation: -30)
-    #expect(later.start == 523, "Later moves keep the catch")
-    let rests = ModelListDetent.Rests(large: 800)
-    #expect(ModelListDetent.rest(projected: 523 - 0, rests: rests) == .medium, "Let go (or cancelled) nearer medium")
-    #expect(ModelListDetent.rest(projected: 700 - 0, rests: rests) == .large)
+  @Test func thePickerFitsItsViewportAndLimitsOverdrag() {
+    var sim = openedPicker()
+    #expect(sim.drawnFrame().rect.height == sim.metrics.compactHeight)
+    var short = sim.metrics
+    short.viewport.size.height = 420
+    #expect(short.restingTopY(for: .medium) == short.ceiling)
+
+    sim.beginDrag()
+    sim.updateDrag(translationY: 100)
+    #expect(sim.drawnFrame().rect.height == sim.metrics.compactHeight - 100)
+    sim.updateDrag(translationY: 800)
+    #expect(sim.drawnFrame().rect.height == 64)
+    sim.updateDrag(translationY: -800)
+    let stretch = sim.metrics.ceiling - sim.drawnFrame().rect.minY
+    #expect(stretch > 0 && stretch < 36)
   }
 
-  /// A drag the system cancels settles from where the finger left the glass,
-  /// not from where it caught it: dragged from Half nearly to Full, it stays Full.
-  @Test func aCancelledDragSettlesFromWhereTheFingerLeftIt() {
-    let rests = ModelListDetent.Rests(large: 800)
-    let nearlyFull = ModelListDetent.Drag(start: 400, translation: -360)
-    #expect(ModelListDetent.settle(nearlyFull, predictedTranslation: nil, rests: rests) == .large)
-    let barely = ModelListDetent.Drag(start: 400, translation: -60)
-    #expect(ModelListDetent.settle(barely, predictedTranslation: nil, rests: rests) == .medium)
-    let downFar = ModelListDetent.Drag(start: 400, translation: 260)
-    #expect(ModelListDetent.settle(downFar, predictedTranslation: nil, rests: rests) == nil, "Left well below medium, it closes")
-    #expect(ModelListDetent.settle(nearlyFull, predictedTranslation: 0, rests: rests) == .medium, "A throw's own prediction wins when there is one")
+  @Test func aListPullCatchesTheMovingPickerAndReturnsToItsDetentOnCancellation() {
+    var sim = openedPicker()
+    sim.setDetent(.large)
+    sim.step(dt: 0.05)
+    let caught = sim.drawnFrame().rect.minY
+    #expect(caught > sim.metrics.ceiling && caught < sim.metrics.compactTopY)
+    sim.beginDrag()
+    sim.updateDrag(translationY: 4)
+    #expect(sim.drawnFrame().rect.minY == caught + 4)
+    sim.step(dt: 1.0 / 120)
+    sim.updateDrag(translationY: 60)
+    #expect(sim.drawnFrame().rect.minY == caught + 60)
+
+    let cancelled = sim.endDrag(translationY: 0, velocityY: 0)
+    #expect(cancelled == .stayAtDetent(.large))
+    sim.step(dt: 1)
+    #expect(sim.drawnFrame().rect.minY == sim.metrics.ceiling)
+  }
+
+  @Test(arguments: [
+    (.medium, -20, 0, .stayAtDetent(.medium)),
+    (.medium, -20, -600, .expandToLarge),
+    (.medium, -80, 0, .expandToLarge),
+    (.medium, 40, 0, .stayAtDetent(.medium)),
+    (.medium, 40, 900, .dismiss),
+    (.medium, 120, 0, .dismiss),
+    (.large, 20, 0, .stayAtDetent(.large)),
+    (.large, 20, 520, .collapseToMedium),
+    (.large, 70, 0, .collapseToMedium),
+    (.large, 70, 1_000, .dismiss),
+    (.large, 440, 0, .dismiss)
+  ] as [(ModelListDetent, CGFloat, CGFloat, OnePickerSimulation.DragOutcome)])
+  func dragReleaseUsesDistanceAndVelocityFromEachDetent(
+    _ start: ModelListDetent, _ distance: CGFloat, _ velocity: CGFloat, _ expected: OnePickerSimulation.DragOutcome
+  ) {
+    var sim = openedPicker(at: start)
+    sim.beginDrag()
+    sim.updateDrag(translationY: distance)
+    let outcome = sim.endDrag(translationY: distance, velocityY: velocity)
+    #expect(outcome == expected)
+    #expect(!sim.isDragging)
+    #expect(sim.phase == (expected == .dismiss ? .closing : .open))
   }
 
   /// VoiceOver's grabber reads and adjusts the rest like a sheet's.

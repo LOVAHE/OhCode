@@ -120,16 +120,18 @@ nonisolated struct DotScopeSimulation: Sendable {
   private var brightness: [[Float]] = [[], []]
   private var previousYs: [[Float]] = [[], []]
   private var speeds: [[Float]] = [[], []]
+  #if DEBUG
   /// Per dot and voice: the beam now (with its spill onto neighbours), its core, and the two afterglow stages.
   private var instant: [Float] = [], core: [Float] = [], head: [Float] = [], tail: [Float] = []
   /// Per dot: your light, the agent's, and how fresh it is (1 on the beam, toward 0 in the afterglow).
   private var lit: [SIMD4<Float>] = []
+  #endif
   private var beamGrid: DotScopeGrid?
   private var primed = false
   private var steps = 0
-  /// Queue beam samples for the GPU (`takeBeams`) instead of lighting the
-  /// dots here.
+  #if DEBUG
   var beamsOnGPU = false
+  #endif
   private var queued = Beams()
 
   /// Beam samples since the last `takeBeams`, oldest first: each is
@@ -166,9 +168,13 @@ nonisolated struct DotScopeSimulation: Sendable {
 
   /// A simulation that queues its beams for `dotScopeBeam`.
   static func lightingOnGPU() -> DotScopeSimulation {
+    #if DEBUG
     var simulation = DotScopeSimulation()
     simulation.beamsOnGPU = true
     return simulation
+    #else
+    return DotScopeSimulation()
+    #endif
   }
 
   /// The quiet state frozen at the bottom of a breath, its flattest, for
@@ -247,6 +253,7 @@ nonisolated struct DotScopeSimulation: Sendable {
     f.head = (f.head + 1) % Self.historyLength
   }
 
+  #if DEBUG
   /// Lights the grid: per dot, how strongly your trace (x) and the agent's (y)
   /// light it, phosphor afterglow included, and how fresh that light is (z).
   mutating func render(grid: DotScopeGrid, into field: UnsafeMutableBufferPointer<SIMD4<Float>>) {
@@ -258,6 +265,7 @@ nonisolated struct DotScopeSimulation: Sendable {
     if !primed { beam(grid: grid, decays: false) }
     for n in 0..<grid.count { field[n] = lit[n] }
   }
+  #endif
 
   /// The beam samples since the last call, for `dotScopeBeam`; primes a
   /// first frame like `render`.
@@ -293,13 +301,14 @@ nonisolated struct DotScopeSimulation: Sendable {
         ys[k] = [Float](repeating: 0, count: samples)
         brightness[k] = ys[k]; previousYs[k] = ys[k]; speeds[k] = ys[k]
       }
-      if beamsOnGPU {
-        queued = Beams(reset: true, samples: samples)
-      } else {
+      queued = Beams(reset: true, samples: samples)
+      #if DEBUG
+      if !beamsOnGPU {
         let zeros = [Float](repeating: 0, count: grid.count * 2)
         instant = zeros; core = zeros; head = zeros; tail = zeros
         lit = [SIMD4<Float>](repeating: .zero, count: grid.count)
       }
+      #endif
     }
     buildTraces(grid: grid, samples: samples)
     let hb = Float(Self.beamEvery) * Float(Self.stepDuration)
@@ -314,11 +323,18 @@ nonisolated struct DotScopeSimulation: Sendable {
         brightness[k][s] *= 1 - Self.dwell + Self.dwell * lingering
       }
     }
-    if beamsOnGPU {
-      queue(decays: decays)
-      primed = true
+    primed = true
+    #if DEBUG
+    if !beamsOnGPU {
+      lightOnCPU(grid: grid, samples: samples, decays: decays, hb: hb)
       return
     }
+    #endif
+    queue(decays: decays)
+  }
+
+  #if DEBUG
+  private mutating func lightOnCPU(grid: DotScopeGrid, samples: Int, decays: Bool, hb: Float) {
     raster(grid: grid, samples: samples)
     let headKeep = decays ? exp(-hb / Self.headDecay) : 1, tailKeep = decays ? exp(-hb / Self.tailDecay) : 1
     for n in 0..<grid.count {
@@ -336,8 +352,8 @@ nonisolated struct DotScopeSimulation: Sendable {
       value.z = min(1, now / max(total, 1e-4))
       lit[n] = value
     }
-    primed = true
   }
+  #endif
 
   private mutating func queue(decays: Bool) {
     if queued.count == Beams.capacity {
@@ -352,6 +368,7 @@ nonisolated struct DotScopeSimulation: Sendable {
     queued.decays.append(decays)
   }
 
+  #if DEBUG
   private mutating func raster(grid: DotScopeGrid, samples: Int) {
     let sub = Self.subsamples, columns = grid.columns, rows = grid.rows
     let dx = 1 / Float(sub)
@@ -380,6 +397,8 @@ nonisolated struct DotScopeSimulation: Sendable {
       }
     }
   }
+
+  #endif
 
   private mutating func buildTraces(grid: DotScopeGrid, samples: Int) {
     let width = grid.width

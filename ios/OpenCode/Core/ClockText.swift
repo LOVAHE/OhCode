@@ -12,9 +12,4 @@ nonisolated enum ClockText {
       ? String(format: "%d:%02d:%02d", hours, minutes, rest)
       : String(format: "%d:%02d", minutes, rest)
   }
-
-  static func minutesAndSeconds(_ totalSeconds: Int) -> String {
-    let clamped = max(0, totalSeconds)
-    return String(format: "%d:%02d", clamped / 60, clamped % 60)
-  }
 }

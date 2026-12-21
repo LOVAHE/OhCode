@@ -37,14 +37,6 @@ extension PlaygroundFixtureEngine {
           return self.seededAttentionIDs.union(activeReqs)
         }
       },
-      searchSessions: { [weak self] _, query, limit in
-        await MainActor.run {
-          guard let self else { return [] }
-          let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-          guard !q.isEmpty else { return Array(self.sessions.prefix(limit)) }
-          return Array(self.sessions.filter { $0.title.lowercased().contains(q) }.prefix(limit))
-        }
-      },
       transcript: { [weak self] _, sessionID, _ in
         await MainActor.run {
           self?.itemsBySession[sessionID] ?? []

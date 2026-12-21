@@ -595,17 +595,6 @@ final class InlineAudioPlayerController {
     return ClipState(phase: .idle, elapsed: 0, duration: duration)
   }
 
-  /// Stores a known finite positive duration for a clip (memory only).
-  func rememberDuration(_ duration: TimeInterval, for key: Key) {
-    guard let valid = Self.validDuration(duration) else { return }
-    if rememberedDurations[key] != valid {
-      rememberedDurations[key] = valid
-    }
-    if activeKey == key, activeDuration != valid {
-      activeDuration = valid
-    }
-  }
-
   /// Plays, pauses, resumes, or retries `file`. Starting a different clip pauses any active one.
   func togglePlayPause(file: AgentFileReference, server: OpenCodeServer, directory: String?) {
     haptics.play(.tap)

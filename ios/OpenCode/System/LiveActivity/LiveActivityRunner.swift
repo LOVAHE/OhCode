@@ -33,8 +33,6 @@ final class LiveActivityRunner {
   private var heartbeat: Task<Void, Never>?
   private var tail: Task<Void, Never>?
 
-  var isHeartbeating: Bool { heartbeat != nil }
-
   init(clock: any Clock<Duration> = ContinuousClock()) {
     self.clock = clock
   }

@@ -141,26 +141,6 @@ nonisolated extension OpenCodeClient {
   }
 
   @concurrent
-  static func requestMessage(
-    _ server: OpenCodeServer,
-    sessionID: String,
-    messageID: String
-  ) async throws(OpenCodeClientError) -> [OpenCodeTranscriptItem] {
-    LabMarks.mark("message_request", sessionID: sessionID)
-    let data = try await perform(
-      path: "/api/session/\(sessionID)/message/\(messageID)",
-      server: server
-    )
-    LabMarks.mark("message_response", sessionID: sessionID)
-    LabMarks.mark("message_bytes(\(data.count))", sessionID: sessionID)
-    let message = try decoded(DataPayload<MessagePayload>.self, from: data, describing: "message").data
-    if let reading = contextUsage(of: message) {
-      TranscriptContextCapture.current?.record(reading, nextCursor: nil)
-    }
-    return parsedItems(for: message)
-  }
-
-  @concurrent
   static func requestTranscriptUpdates(
     _ server: OpenCodeServer,
     sessionID: String,
@@ -567,7 +547,7 @@ nonisolated extension OpenCodeClient {
     return reachedHistoryStart ? .empty : .inconclusive
   }
 
-  private static func contextUsage(of message: MessagePayload) -> OpenCodeContextReading? {
+  static func contextUsage(of message: MessagePayload) -> OpenCodeContextReading? {
     guard message.type == "assistant", let tokens = message.tokens, let model = message.model?.ref else { return nil }
     let total = totalTokens(tokens)
     guard total > 0 else { return .empty }

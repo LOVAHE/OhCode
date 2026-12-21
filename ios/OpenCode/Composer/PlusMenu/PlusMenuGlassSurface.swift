@@ -62,10 +62,6 @@ struct KeyboardBandSurface<Content: View>: View {
   var takesTouches: Bool
   @ViewBuilder let content: () -> Content
 
-  /// The guarded keyboard window is up (`PrivateAPI`'s kill switch off).
-  static func canDrawWhole(on screen: UIScreen?) -> Bool {
-    PrivateAPI.remoteKeyboardWindow(on: screen) != nil
-  }
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var lifetime = KeyboardBandLifetime()

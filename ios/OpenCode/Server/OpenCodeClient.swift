@@ -19,9 +19,6 @@ nonisolated struct OpenCodeClient: Sendable {
   /// directory costs three location-scoped reads that boot that location on
   /// the server; callers pass a bounded hot set, never the whole history.
   var homeAttention: @Sendable (_ server: OpenCodeServer, _ roots: [OpenCodeSession], _ directories: [String]) async throws(OpenCodeClientError) -> Set<String>
-  /// Root sessions whose title contains `query`, newest first
-  /// (`GET /api/session?search=`). Not location-scoped.
-  var searchSessions: @Sendable (_ server: OpenCodeServer, _ query: String, _ limit: Int) async throws(OpenCodeClientError) -> [OpenCodeSession] = { _, _, _ in [] }
   /// One page of root sessions for the drawer: a search's first page, or the
   /// page after a cursor (`GET /api/session`). Not location-scoped.
   var sessionPage: @Sendable (_ server: OpenCodeServer, _ request: OpenCodeSessionPageRequest, _ limit: Int) async throws(OpenCodeClientError) -> OpenCodeSessionPage = { _, _, _ in
@@ -56,11 +53,6 @@ nonisolated struct OpenCodeClient: Sendable {
   var deleteMedia: @Sendable (_ server: OpenCodeServer, _ hash: String) async throws(OpenCodeClientError) -> Void = { _, _ in }
   var waitForIdle: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> Void
   var isSessionActive: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> Bool = { _, _ in false }
-  /// One page of a session's history as a voice watch reads a run, newest
-  /// page first; `cursor` is the previous page's `next`.
-  var runMessages: @Sendable (_ server: OpenCodeServer, _ sessionID: String, _ cursor: String?) async throws(OpenCodeClientError) -> OpenCodeRunMessagesPage = { _, _, _ in
-    OpenCodeRunMessagesPage(messages: [], next: nil)
-  }
   /// Stops the session's run and, like the web app and the TUI, resumes its
   /// pending steering messages in the next one (`resume=true`); queued ones
   /// stay parked. True when a run was going; false for the idle no-op.
@@ -179,9 +171,6 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
     homeSnapshot: requestHomeSnapshotSharingWindows,
     activeSessionParents: requestActiveSessionParents,
     homeAttention: requestHomeAttentionSharingWindows,
-    searchSessions: { server, search, limit throws(OpenCodeClientError) in
-      try await requestRootSessions(server, search: search, includeEmptySearch: true, limit: limit)
-    },
     sessionPage: requestSessionPage,
     archivedSessionPage: requestArchivedSessionPage,
     transcript: requestTranscript,
@@ -199,7 +188,6 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
       try await requestWaitForIdle(server, sessionID: sessionID, clock: clock)
     },
     isSessionActive: requestIsSessionActive,
-    runMessages: requestRunMessages,
     interrupt: requestInterrupt,
     createSession: requestCreateSession,
     deleteSession: requestDeleteSession,
@@ -246,9 +234,7 @@ nonisolated extension OpenCodeClient: DependencyKey, TestDependencyKey {
     commands: requestCommands,
     findFiles: requestFindFiles,
     listMachineFiles: requestListMachineFiles,
-    mentionSessions: { server, search, limit throws(OpenCodeClientError) in
-      try await requestRootSessions(server, search: search, includeEmptySearch: false, limit: limit)
-    },
+    mentionSessions: requestRootSessions,
     sendCommand: requestSendCommand,
     cachedMarkdownImage: {
       @Dependency(\.transcriptImageCache) var cache

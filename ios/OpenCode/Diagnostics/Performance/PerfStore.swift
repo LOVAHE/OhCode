@@ -119,10 +119,6 @@ nonisolated final class PerfStore: @unchecked Sendable {
     }
   }
 
-  var hasActive: Bool {
-    lock.withLock { FileManager.default.fileExists(atPath: metaURL.path) }
-  }
-
   func clearActive() {
     lock.withLock { clearActiveLocked() }
   }

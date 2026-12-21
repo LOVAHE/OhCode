@@ -19,8 +19,6 @@ nonisolated enum MediaCarouselTunables {
 /// Pure aspect-to-width clamping math for uniform-height peeking cards in `MediaCarouselStrip`.
 nonisolated enum MediaCarouselLayout {
   static var defaultCardHeight: CGFloat { MediaCarouselTunables.cardHeight.defaultValue }
-  static var defaultCornerRadius: CGFloat { MediaCarouselTunables.cardCornerRadius.defaultValue }
-  static var defaultSpacing: CGFloat { MediaCarouselTunables.cardSpacing.defaultValue }
   static var defaultMinCardWidth: CGFloat { MediaCarouselTunables.minCardWidth.defaultValue }
   static var defaultMaxCardWidth: CGFloat { MediaCarouselTunables.maxCardWidth.defaultValue }
   static let maxViewportWidthFraction: CGFloat = 0.78

@@ -49,8 +49,6 @@ final class WindowRoster {
   }
 
   var members: [any WindowRosterMember] { entries.compactMap(\.member) }
-  /// Members whose scene is connected.
-  var connectedMembers: [any WindowRosterMember] { entries.filter(\.connected).compactMap(\.member) }
   var primary: (any WindowRosterMember)? { entries.first(where: \.isConnectedPrimary)?.member }
   var appWideOwner: (any WindowRosterMember)? { entries.first(where: \.ownsAppWide)?.member }
 

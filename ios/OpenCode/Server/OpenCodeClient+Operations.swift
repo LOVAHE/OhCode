@@ -2,15 +2,6 @@ import Foundation
 import Synchronization
 
 nonisolated extension OpenCodeClient {
-  /// A voice call's steer moves the session's blocking shells to
-  /// the background first, so the agent reads it next. Silent and tried once;
-  /// the steer goes either way, and an idle session makes it a no-op. Once
-  /// really means once: under the request policy a move that never left would
-  /// be tried again for 30 s, holding the steer back that long.
-  func moveToBackgroundBeforeSteer(_ server: OpenCodeServer, _ sessionID: String) async {
-    await NetworkRetry.$policy.withValue(.once) { _ = try? await moveToBackground(server, sessionID) }
-  }
-
   /// Whether the session holds this prompt, delivered or still in its
   /// inbox. Throws when it couldn't be read.
   func holdsPrompt(_ server: OpenCodeServer, _ sessionID: String, _ messageID: String) async throws(OpenCodeClientError) -> Bool {
@@ -57,30 +48,6 @@ nonisolated extension OpenCodeClient {
     error.unconfirmedPromptID = messageID
     error.message = "The connection dropped after the message was sent, so it may have arrived."
     throw error
-  }
-
-  /// Fetches a server's Home snapshot and resolves any unattributed active
-  /// session parent chains before returning, preserving the single-step
-  /// attributed snapshot contract for other-server drawer lists and voice
-  /// session listings while the active `HomeFeature` uses the fast
-  /// publish-first `homeSnapshot`.
-  func completeHomeSnapshot(
-    _ server: OpenCodeServer
-  ) async throws(OpenCodeClientError) -> OpenCodeHomeSnapshot {
-    var snapshot = try await homeSnapshot(server)
-    let roots = Set(snapshot.sessions.map(\.id))
-    let knownParents = snapshot.activeSessionParents ?? [:]
-    let hasUnattributedActive = snapshot.activeSessionIDs.contains {
-      !roots.contains(SessionActivity.root(of: $0, parents: knownParents))
-    }
-    guard hasUnattributedActive else { return snapshot }
-    let resolved = try await activeSessionParents(server, snapshot.activeSessionIDs, snapshot.sessions.map(\.id))
-    if !resolved.isEmpty {
-      var merged = knownParents
-      for (child, parent) in resolved { merged[child] = parent }
-      snapshot.activeSessionParents = merged
-    }
-    return snapshot
   }
 
   /// Fetches a session's transcript window and derives its context usage from

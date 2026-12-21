@@ -131,6 +131,8 @@ var openCode = AppTarget(
         <> versioning
         <> .swift(.v6, defaultIsolation: .mainActor, approachableConcurrency: true, opaqueTypeErasure: true)
         <> .appIcon("AppIcon")
+        <> .set("ASSETCATALOG_COMPILER_OPTIMIZATION", "space", in: .release)
+        <> .set("SWIFT_OPTIMIZATION_LEVEL", "-Osize", in: .release)
         <> .bridgingHeader("OpenCode/OpenCode-Bridging-Header.h")
         <> appStoreConditions
         <> .set("ENABLE_DEBUG_DYLIB", false)

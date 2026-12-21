@@ -92,23 +92,31 @@ struct OpenCodeClientDecodingTests {
   /// Recents and search ask for unarchived roots, and drop any archived one
   /// a server that ignores `archived=false` still lists.
   @Test func homeSnapshotAndSearchLeaveArchivedSessionsOut() async throws {
-    let archived = #"{"id":"ses_archived","projectID":"p","title":"Old","location":{"directory":"/project"},"time":{"updated":2000,"archived":1500}}"#
+    let archived = #"{"id":"ses_archived","projectID":"p","title":"Old live","location":{"directory":"/project"},"time":{"updated":2000,"archived":1500}}"#
+    let live = sessionJSON("ses_live")
+    let child = sessionJSON("ses_live_child", parentID: "ses_live")
     let fixture = WireFixture { request in
       switch request.route {
       case "GET /api/project": .json(status: 200, body: "[]")
       case "GET /api/session/active": .json(status: 200, body: #"{"data":{}}"#)
-      case "GET /api/session": .json(status: 200, body: "{\"data\":[\(archived),\(sessionJSON("ses_live"))]}")
+      case "GET /api/session" where request.queryValue("search") == "live":
+        .json(status: 200, body: "{\"data\":[\(archived),\(child),\(live)],\"cursor\":{\"next\":\"older\"}}")
+      case "GET /api/session": .json(status: 200, body: "{\"data\":[\(archived),\(live)]}")
       default: .status(404)
       }
     }
     defer { fixture.close() }
     let snapshot = try await OpenCodeClient.liveValue.homeSnapshot(fixture.server)
     #expect(snapshot.sessions.map(\.id) == ["ses_live"])
-    let found = try await OpenCodeClient.liveValue.searchSessions(fixture.server, "o", 20)
-    #expect(found.map(\.id) == ["ses_live"])
+    let page = try await OpenCodeClient.liveValue.sessionPage(fixture.server, .search("live"), 20)
+    #expect(page.sessions.map(\.id) == ["ses_live"])
+    #expect(page.next == "older")
     let lists = fixture.requests.filter { $0.route == "GET /api/session" }
     #expect(lists.count == 2)
-    #expect(lists.allSatisfy { $0.queryValue("archived") == "false" })
+    #expect(lists.allSatisfy { $0.queryValue("archived") == "false" && $0.queryValue("parentID") == "null" })
+    let search = try #require(lists.first { $0.queryValue("search") == "live" })
+    #expect(search.queryValue("order") == "desc")
+    #expect(search.queryValue("limit") == "20")
 
     let fetched = WireFixture { _ in .json(status: 200, body: "{\"data\":\(archived)}") }
     defer { fetched.close() }
@@ -151,7 +159,7 @@ struct OpenCodeClientDecodingTests {
     #expect(Set(fixture.requests.dropFirst(6).map(\.route)) == ["GET /api/project", "GET /api/session", "GET /api/session/active"])
   }
 
-  @Test func completeHomeSnapshotResolvesActiveAncestryForOtherServersAndVoiceListing() async throws {
+  @Test func onlyTheRootOfAnActiveDescendantIsBusyAfterResolvingAncestry() async throws {
     let responses: [String: String] = [
       "GET /api/project": "[]",
       "GET /api/session": "{\"data\":[\(sessionJSON("ses_root")),\(sessionJSON("ses_idle"))]}",
@@ -164,48 +172,15 @@ struct OpenCodeClientDecodingTests {
     }
     defer { fixture.close() }
 
-    // 1. Complete snapshot resolves unknown active ancestry in one step so
-    // `ses_root` is marked busy.
-    let snapshot = try await OpenCodeClient.liveValue.completeHomeSnapshot(fixture.server)
-    #expect(snapshot.activeSessionParents == ["ses_deep": "ses_child", "ses_child": "ses_root"])
-    let busy = SessionActivity.ancestors(of: snapshot.activeSessionIDs, parents: snapshot.activeSessionParents ?? [:])
-    #expect(busy.contains("ses_root"))
-    #expect(!busy.contains("ses_idle"))
-
-    // 2. Voice session listing (`VoiceDelegatorWorkspace` `list_sessions` with no live board)
-    // uses `completeHomeSnapshot` on a cold server cache and reports `ses_root` as running.
-    let voiceFixture = WireFixture { request in
-      responses[request.route].map { .json(status: 200, body: $0) } ?? .status(404)
-    }
-    defer { voiceFixture.close() }
-    let workspace = VoiceDelegatorWorkspace(
-      client: .liveValue,
-      start: .init(
-        server: voiceFixture.server,
-        viewing: nil,
-        draftDirectory: "/project",
-        draftModel: nil,
-        transcriptDelta: [],
-        explained: [],
-        pinned: [],
-        pinnedOrder: [],
-        board: { nil },
-        viewingNeedsInput: false
-      ),
-      effects: .init(
-        open: { _ in },
-        explained: { _ in },
-        note: { _ in }
-      )
-    )
-    let jsonString = await workspace.run(.init(callID: "c1", name: "list_sessions", arguments: "{}"))
-    let parsed = try #require(
-      JSONSerialization.jsonObject(with: Data(jsonString.utf8)) as? [[String: Any]]
-    )
-    let rootEntry = try #require(parsed.first { ($0["id"] as? String) == "ses_root" })
-    let idleEntry = try #require(parsed.first { ($0["id"] as? String) == "ses_idle" })
-    #expect(rootEntry["working"] as? Bool == true)
-    #expect(idleEntry["working"] as? Bool == false)
+    let client = OpenCodeClient.liveValue
+    let snapshot = try await client.homeSnapshot(fixture.server)
+    let roots = snapshot.sessions.map(\.id)
+    #expect(roots == ["ses_root", "ses_idle"])
+    #expect(snapshot.activeSessionIDs == ["ses_deep"])
+    let parents = try await client.activeSessionParents(fixture.server, snapshot.activeSessionIDs, roots)
+    #expect(parents == ["ses_deep": "ses_child", "ses_child": "ses_root"])
+    let busy = SessionActivity.ancestors(of: snapshot.activeSessionIDs, parents: parents)
+    #expect(roots.filter { busy.contains($0) } == ["ses_root"])
   }
 
   @Test func sessionFamilyCommitsSixItemAncestryBatchWhenSeventhFails() async throws {

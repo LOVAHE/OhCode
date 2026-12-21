@@ -38,15 +38,8 @@ nonisolated final class AudioSessionOwner: @unchecked Sendable {
     lock.withLock { body(active.isEmpty) }
   }
 
-  /// Stops a borrowed sound as a holder activates, under the lock and before
-  /// the holder touches the session.
-  private var borrowerStop: (@Sendable () -> Void)?
   /// Per-holder callbacks fired outside the lock when a different holder activates.
   private var peerActivations: [Int: @Sendable () -> Void] = [:]
-
-  func onHolderActivating(_ stop: @escaping @Sendable () -> Void) {
-    lock.withLock { borrowerStop = stop }
-  }
 
   /// Creation does not activate or supersede anything. Releasing before
   /// activation permanently cancels admission. A `deactivate` that throws is
@@ -109,7 +102,6 @@ nonisolated final class AudioSessionOwner: @unchecked Sendable {
       try Task.checkCancellation()
       let peers: [@Sendable () -> Void] = try owner.lock.withLock {
         guard owner.live.contains(id) else { throw CancellationError() }
-        owner.borrowerStop?()
         owner.active.insert(id)
         owner.ready.remove(id)
         owner.epoch += 1

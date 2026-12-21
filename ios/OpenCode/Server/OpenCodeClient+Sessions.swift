@@ -157,12 +157,10 @@ nonisolated extension OpenCodeClient {
     return OpenCodeSessionPage(sessions: sessions, next: payload.data.count < limit ? nil : payload.cursor?.next)
   }
 
-  /// Root sessions that aren't archived, newest first (drawer search sends empty queries; @-mention omits them).
   @concurrent
   static func requestRootSessions(
     _ server: OpenCodeServer,
     search: String,
-    includeEmptySearch: Bool,
     limit: Int
   ) async throws(OpenCodeClientError) -> [OpenCodeSession] {
     var query = [
@@ -171,7 +169,7 @@ nonisolated extension OpenCodeClient {
       URLQueryItem(name: "order", value: "desc"),
       URLQueryItem(name: "limit", value: String(limit)),
     ]
-    if includeEmptySearch || !search.isEmpty {
+    if !search.isEmpty {
       query.append(URLQueryItem(name: "search", value: search))
     }
     let payload: DataPayload<[SessionPayload]> = try await request(path: "/api/session", query: query, server: server)

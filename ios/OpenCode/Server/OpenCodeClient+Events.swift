@@ -137,15 +137,6 @@ nonisolated enum OpenCodeLiveContentEvent: Equatable, Sendable {
     return false
   }
 
-  var isToolLifecycleEvent: Bool {
-    switch self {
-    case .toolInputStarted, .toolCalled, .toolSucceeded, .toolFailed:
-      true
-    default:
-      false
-    }
-  }
-
   /// The same semantic part identity used by REST decoding and live upserts.
   var transcriptItemID: String? {
     switch self {

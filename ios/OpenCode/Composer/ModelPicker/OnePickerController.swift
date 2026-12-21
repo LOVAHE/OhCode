@@ -126,7 +126,6 @@ final class OnePickerController {
   @ObservationIgnored private var keyboardObserver: NSObjectProtocol?
   @ObservationIgnored private weak var keyboardCurveProbe: UIView?
   @ObservationIgnored weak var composerProbeView: UIView?
-  @ObservationIgnored weak var keyboardGuideMarkerView: UIView?
   #if DEBUG
   @ObservationIgnored weak var glassHostView: UIView?
   @ObservationIgnored weak var glassProbeView: UIView?
@@ -179,15 +178,6 @@ final class OnePickerController {
     composerRectSource?() ?? presentationRectInSpace(of: composerProbeView, minWidth: 40, minHeight: 20)
   }
   @ObservationIgnored var composerRectSource: (() -> CGRect?)?
-
-  func liveKeyboardGuideBottomInSpace() -> CGFloat? {
-    guard let marker = keyboardGuideMarkerView, let window = marker.window else { return nil }
-    let pres = marker.layer.presentation() ?? marker.layer
-    let winPres = window.layer.presentation() ?? window.layer
-    let inWin = pres.convert(pres.bounds, to: winPres)
-    guard inWin.minY > 80 else { return nil }
-    return inWin.minY + windowFrameInSpace.minY - simulation.metrics.keyboardGap
-  }
 
   #if DEBUG
   func liveGlassPresentationRectInSpace() -> CGRect? {

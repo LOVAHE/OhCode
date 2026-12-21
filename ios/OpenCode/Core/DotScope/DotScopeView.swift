@@ -542,7 +542,9 @@ final class DotScopeRenderer: NSObject, MTKViewDelegate, DotScopeMetalRenderer {
     }
     if isStill {
       simulation = .still(connected: true)
+      #if DEBUG
       simulation.beamsOnGPU = true
+      #endif
       isQuiet = true
       insets = target
       simulation.windowInsets = target

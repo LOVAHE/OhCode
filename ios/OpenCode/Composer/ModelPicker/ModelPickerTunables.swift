@@ -1,17 +1,10 @@
 import SwiftUI
 
-/// The model list's rests and glass, which One Picker's detents still read
-/// (`ModelListDetent`).
 nonisolated enum ModelPickerTunables {
   static let settle = Tunable<Double>("modelPicker.glass.settle", "Grow/fold settle (s)", default: 0.6, in: 0.1...2, step: 0.05)
   static let dimDark = Tunable<CGFloat>("modelPicker.glass.dimDark", "Dim outside (dark)", default: 0.35, in: 0...0.8, step: 0.01)
   static let dimLight = Tunable<CGFloat>("modelPicker.glass.dimLight", "Dim outside (light)", default: 0.18, in: 0...0.8, step: 0.01)
-  static let mediumFraction = Tunable<CGFloat>("modelPicker.rests.mediumFraction", "Medium × large", default: 0.5, in: 0.25...0.95, step: 0.01)
-  static let mediumMinimum = Tunable<CGFloat>("modelPicker.rests.mediumMinimum", "Medium at least", default: 300, in: 120...600, step: 5)
   static let headerGap = Tunable<CGFloat>("modelPicker.rests.headerGap", "Large gap below header", default: 6, in: 0...60, step: 1)
-  static let rubberMax = Tunable<CGFloat>("modelPicker.rests.rubberMax", "Rubber-band max", default: 48, in: 0...160, step: 1)
-  static let rubberSoftness = Tunable<CGFloat>("modelPicker.rests.rubberSoftness", "Rubber-band softness", default: 160, in: 20...480, step: 5)
-  static let closeBelow = Tunable<CGFloat>("modelPicker.rests.closeBelow", "Throw closes below medium ×", default: 0.55, in: 0...1, step: 0.01)
   static let flickCloses = Tunable<CGFloat>("modelPicker.sheet.flickCloses", "Sheet: flick down from full closes at (pt/s)", default: 800, in: 200...3_000, step: 50)
   static let barFadeStart = Tunable<CGFloat>("modelPicker.reveal.barFadeStart", "Bar row gone at", default: 10, in: 0...120, step: 1)
   static let barFadeEnd = Tunable<CGFloat>("modelPicker.reveal.barFadeEnd", "Bar row whole below", default: 50, in: 0...200, step: 1)
@@ -27,7 +20,7 @@ nonisolated enum ModelPickerTunables {
   static func register(in store: TuningStore = .shared) {
     ComposerMorphTunables.register(in: store)
     store.register(settle)
-    store.register(dimDark, dimLight, mediumFraction, mediumMinimum, headerGap, rubberMax, rubberSoftness, closeBelow, flickCloses)
+    store.register(dimDark, dimLight, headerGap, flickCloses)
     store.register(barFadeStart, barFadeEnd, contentFadeStart, contentFadeEnd, revealBlur)
   }
 
