@@ -295,6 +295,25 @@ extension SessionFeatureTests {
     await store.skipInFlightEffects()
   }
 
+  @Test func completeServerWindowRemovesDeletedHistoryAndRetiresItsInFlightCursor() async {
+    let session = testSession(id: "ses_cleared", title: "Cleared")
+    var state = makeState(session: session, cachedItems: [gapA, gapAReply], hasRenderedFirstContentFrame: true)
+    state.earlierHistory = .loading(cursor: "stale", reachedLoadedItems: true)
+    state.earlierHistoryInsertionID = gapA.id
+    let store = TestStore(initialState: state) { SessionFeature() }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.transcriptResponse(sessionID: session.id, .success([]), pageCursor: .init(next: nil, watermark: 2_000)))
+    await store.receive(.acceptedTranscriptUpdated(sessionID: session.id, items: []))
+    #expect(store.state.earlierHistory == .exhausted)
+    #expect(!store.state.hasEarlierItems)
+    await store.send(.earlierHistoryResponse(
+      sessionID: session.id, generation: 0, cursor: "stale", .success(.init(items: [gapD], next: nil))
+    ))
+    #expect(store.state.items.isEmpty)
+    #expect(store.state.cacheableItems.isEmpty)
+    await store.finish()
+  }
+
   @Test func expandedWindowAfterDeleteDropsDeletedRowAndAdoptsPageCursor() async {
     let session = testSession(id: "ses_delete_cursor", title: "Delete")
     let m07 = OpenCodeTranscriptItem.userText(id: "msg_07", text: "Seven")

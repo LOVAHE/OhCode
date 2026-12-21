@@ -573,7 +573,7 @@ struct CachedOpenUpdatesTests {
     await store.skipInFlightEffects()
   }
 
-  @Test(arguments: ["hasMore", "oldServer"])
+  @Test(arguments: ["hasMore", "oldServer", "regression"])
   func anOpenWhoseChangesCantBeReadAloneReadsThePageInTheSameRequest(condition: String) async {
     let page = [first, markdown("msg_002-text-0", "Edited"), second]
     let updates = LockIsolated(0)
@@ -587,6 +587,7 @@ struct CachedOpenUpdatesTests {
       }
       $0.openCodeClient.transcriptUpdates = { _, _, _, _ in
         updates.withValue { $0 += 1 }
+        if condition == "regression" { return OpenCodeTranscriptUpdates(messages: [], watermark: 900, hasMore: false) }
         return condition == "hasMore"
           ? OpenCodeTranscriptUpdates(messages: [.init(id: "msg_002", items: [page[1]])], watermark: 2_000, hasMore: true)
           : nil

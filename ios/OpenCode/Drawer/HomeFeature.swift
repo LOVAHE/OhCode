@@ -441,6 +441,13 @@ struct HomeFeature {
     /// Whether the drawer button can show its label: not beside an iPad's
     /// sidebar. Without it, In-App Notices acts as Off.
     var showsDrawerLabel = true
+    var visibleTabDrawerButtonTabs: Set<SessionTabBarTab> = []
+
+    var isTabDrawerButtonVisible: Bool {
+      guard coversSessionWithPage, visibleTabDrawerButtonTabs.contains(selectedTab) else { return false }
+      @SharedReader(.sessionNavigationStyle) var style
+      return style.showsTabBar
+    }
     /// How far this connection (or return to the app) has read Home: In-App
     /// Notices count only changes after both the list and the attention read
     /// that follows it have landed, so what was already waiting isn't news.
@@ -773,7 +780,6 @@ struct HomeFeature {
     /// the screen comes back already showing what it chose.
     case sceneWillEnterForeground
     case selectedTranscriptResponse(sessionID: String, Result<[OpenCodeTranscriptItem], OpenCodeClientError>, pageCursor: SessionFeature.AuthoritativeRefresh.PageCursor? = nil)
-    case coldCachedTranscriptLoaded(sessionID: String, transition: Int, [OpenCodeTranscriptItem])
     case dictationCommand(DictationCommand)
 #if !APP_STORE
     case traces(TraceUploadsFeature.Action)
@@ -792,6 +798,7 @@ struct HomeFeature {
     /// From the view: whether the drawer button can show the label (not
     /// beside an iPad's sidebar).
     case drawerLabelAvailabilityChanged(Bool)
+    case tabDrawerButtonVisible(SessionTabBarTab, Bool)
     /// Used by the in-app tuning playgrounds to swap fixture states in place.
     case playgroundSetSessionDetail(SessionFeature.State)
     case playgroundReplaceState(State)
@@ -821,7 +828,7 @@ struct HomeFeature {
     case renameSession(String)
     case deleteSession(String)
     case viewReceipt(String)
-    case sessionSearch, contentSearch, olderSessions, coldCachedTranscript
+    case sessionSearch, contentSearch, olderSessions
   }
 
   /// Mark All as Read receipts in flight at once.

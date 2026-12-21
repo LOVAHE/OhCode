@@ -104,7 +104,6 @@ extension HomeFeature {
          .sessionDrawerArrived,
          .newSessionTapped,
          .selectedTranscriptResponse,
-         .coldCachedTranscriptLoaded,
          .transcriptPrefetched,
          .cachedTranscriptRefreshed,
          .drawerRowPressed,
@@ -136,6 +135,15 @@ extension HomeFeature {
       state.showsDrawerLabel = shows
       // A sidebar takes over an open drawer without it arriving shut.
       if !shows { state.isDrawerOpen = false }
+      return .none
+
+    case let .tabDrawerButtonVisible(tab, isVisible):
+      guard tab != .chat else { return .none }
+      if isVisible {
+        state.visibleTabDrawerButtonTabs.insert(tab)
+      } else {
+        state.visibleTabDrawerButtonTabs.remove(tab)
+      }
       return .none
 
     case .inAppNoticeTapped:

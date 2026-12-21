@@ -14,6 +14,15 @@ extension HomeFeature.State {
     now: @autoclosure () -> Date = Date()
   ) -> SessionFeature.State {
     let transition = beginDetailTransition(defaultReason: reason, now: now())
+    let clearedLocally = wasTranscriptCleared(session.id)
+    if clearedLocally {
+      @Shared(.storageClearedSessions) var cleared
+      let key = StorageSessionKey(serverID: server.persistenceID, sessionID: session.id)
+      $cleared.withLock { _ = $0.remove(key) }
+      transcriptCache[session.id] = nil
+      transcriptWatermarks[session.id] = nil
+    }
+    let cachedItems = clearedLocally ? nil : cachedItems
     var detail = SessionFeature.State(
       server: server,
       session: session,
@@ -24,6 +33,9 @@ extension HomeFeature.State {
       navigationID: transition.navID,
       visit: transition.visit
     )
+    if !clearedLocally, !externalTranscript, let entry = cachedTranscriptEntry(for: session) {
+      detail.cachedHistory = .init(entry, showing: cachedItems)
+    }
     seedSessionSnapshot(into: &detail)
     detail.streamIsHealthy = isEventStreamLive
     let pending = pendingOpenReadState.removeValue(forKey: session.id)

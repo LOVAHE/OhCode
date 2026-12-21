@@ -268,6 +268,8 @@ extension SessionFeature {
       state.visibleLimit = Self.baseVisibleLimit
       state.browsingWindowStartID = nil
       state.earlierHistory = .unknownEdge
+      state.cachedHistory = nil
+      state.cacheableHistoryStartID = nil
       state.earlierHistoryInsertionID = nil
       state.earlierHistoryError = nil
       state.earlierHistoryRetriesOnReconnect = false

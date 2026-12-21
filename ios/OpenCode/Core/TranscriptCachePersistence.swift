@@ -74,6 +74,7 @@ nonisolated struct TranscriptCachePersistence: Sendable {
   var evict: @Sendable (_ keys: Set<StorageSessionKey>) -> Void = { _ in }
   var usage: @Sendable () async -> [TranscriptCacheUsage] = { [] }
   var loadItems: @Sendable (_ key: StorageSessionKey) async -> [OpenCodeTranscriptItem]? = { _ in nil }
+  var loadWindow: @Sendable (_ entry: CachedTranscriptSnapshots.Entry, _ before: CachedTranscriptSnapshots.Edge?) async -> CachedTranscriptSnapshots.Window? = { _, _ in nil }
 }
 
 nonisolated extension TranscriptCachePersistence: DependencyKey, TestDependencyKey {
@@ -157,10 +158,23 @@ nonisolated extension TranscriptCachePersistence: DependencyKey, TestDependencyK
       loadItems: { key in
         guard let entry = mirror.latest.entries.first(where: { $0.key == key }) else { return nil }
         guard !entry.isLoaded else { return entry.items }
-        return await Task.detached(priority: .utility) {
+        let rows: [OpenCodeTranscriptItem]? = await Task.detached(priority: .utility) {
           guard let disk = backing.readItems(key) else { return entry.items.isEmpty ? nil : entry.items }
-          return CachedTranscriptSnapshots.merged(disk, entry.items)
+          return entry.items.isEmpty ? disk : CachedTranscriptSnapshots.merged(disk, entry.items)
         }.value
+        guard !Task.isCancelled, mirror.latest.entries.first(where: { $0.key == key })?.itemsToken === entry.itemsToken else { return nil }
+        return rows
+      },
+      loadWindow: { entry, edge in
+        let read = Task.detached(priority: .userInitiated) {
+          if entry.isLoaded { return CachedTranscriptSnapshots.Window.read(entry.items, before: edge) }
+          return backing.readWindow(entry, edge)
+        }
+        return await withTaskCancellationHandler {
+          await read.value
+        } onCancel: {
+          read.cancel()
+        }
       }
     )
   }
@@ -172,6 +186,7 @@ nonisolated struct TranscriptCacheBacking: Sendable {
   var write: @Sendable (CachedTranscriptSnapshots) -> Bool
   var remove: @Sendable () -> Void
   var readItems: @Sendable (StorageSessionKey) -> [OpenCodeTranscriptItem]? = { _ in nil }
+  var readWindow: @Sendable (CachedTranscriptSnapshots.Entry, CachedTranscriptSnapshots.Edge?) -> CachedTranscriptSnapshots.Window? = { _, _ in nil }
   var bytes: @Sendable (CachedTranscriptSnapshots) -> [StorageSessionKey: Int]
   var needsWrite: @Sendable () -> Bool = { false }
   var onLateEntries: @Sendable (_ handler: @escaping @Sendable ([CachedTranscriptSnapshots.Entry]) -> Void) -> Void = { _ in }
@@ -208,6 +223,7 @@ nonisolated struct TranscriptCacheBacking: Sendable {
       write: { directory.write($0) },
       remove: { directory.remove() },
       readItems: { directory.readItems($0) },
+      readWindow: { directory.readWindow($0, before: $1) },
       bytes: { directory.bytes($0) },
       needsWrite: { directory.takeNeedsWrite() },
       onLateEntries: { directory.onLateEntries($0) }

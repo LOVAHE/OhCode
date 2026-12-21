@@ -102,6 +102,67 @@ nonisolated final class TranscriptCacheDirectory: Sendable {
     return items
   }
 
+  private struct WindowRead: Decodable {
+    private struct Skip: Decodable {
+      init(from decoder: Decoder) {}
+    }
+
+    static let boundary = CodingUserInfoKey(rawValue: "before")!
+    var rows: [OpenCodeTranscriptItem] = []
+    var offset: Int
+
+    init(from decoder: Decoder) throws {
+      let edge = decoder.userInfo[Self.boundary] as? CachedTranscriptSnapshots.Edge
+      var list = try decoder.unkeyedContainer()
+      let end = edge?.index ?? list.count ?? 0
+      guard end > 0, end <= (list.count ?? 0) else {
+        throw DecodingError.dataCorruptedError(in: list, debugDescription: "Invalid transcript boundary")
+      }
+      let lookahead = edge?.index == nil ? CachedTranscriptSnapshots.restoredItemLimit : 0
+      let limit = edge == nil ? 0 : OpenCodeClient.historyPageLimit
+      offset = max(0, end - limit - lookahead - 1)
+      while list.currentIndex < offset {
+        if list.currentIndex.isMultiple(of: 128) { try Task.checkCancellation() }
+        _ = try list.decode(Skip.self)
+      }
+      while list.currentIndex < end {
+        try Task.checkCancellation()
+        rows.append(try list.decode(OpenCodeTranscriptItem.self))
+      }
+      if let edge, edge.index != nil {
+        guard !list.isAtEnd, try list.decode(OpenCodeTranscriptItem.self).id == edge.id else {
+          throw DecodingError.dataCorruptedError(in: list, debugDescription: "Transcript boundary changed")
+        }
+      }
+    }
+  }
+
+  func readWindow(_ entry: Entry, before edge: CachedTranscriptSnapshots.Edge?) -> CachedTranscriptSnapshots.Window? {
+    let decoder = JSONDecoder()
+    decoder.userInfo[WindowRead.boundary] = edge
+    guard let data = try? Data(contentsOf: fileURL(entry.key), options: .mappedIfSafe),
+          let result = try? decoder.decode(WindowRead.self, from: data) else {
+      return CachedTranscriptSnapshots.Window.read(entry.items, before: edge)
+    }
+    guard !Task.isCancelled else { return nil }
+    if edge == nil { StorageAttribution.noteReferences(in: data, for: entry.key) }
+    if let edge, edge.index != nil {
+      return CachedTranscriptSnapshots.Window(result.rows, offset: result.offset, before: edge)
+    }
+    var rows = result.rows
+    var offset = result.offset
+    if !entry.items.isEmpty, state.withLock({ $0.written[entry.key]?.token !== entry.itemsToken }) {
+      let merged = CachedTranscriptSnapshots.merged(rows, entry.items)
+      if merged.count == entry.items.count, rows.first?.id != entry.items.first?.id { offset = 0 }
+      rows = merged
+    }
+    if let edge {
+      guard let index = rows.lastIndex(where: { $0.id == edge.id }), index > 0 else { return nil }
+      rows.removeSubrange(index...)
+    }
+    return CachedTranscriptSnapshots.Window(rows, offset: offset, before: edge)
+  }
+
   func read() -> CachedTranscriptSnapshots? {
     switch readIndex() {
     case let .read(index):

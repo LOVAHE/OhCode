@@ -66,7 +66,7 @@ extension SessionFeature {
          .resyncDelayElapsed, .resyncMinimumElapsed, .viewAcknowledged, .refreshRequested, .refreshResponse, .watchdogElapsed,
          .acceptedTranscriptUpdated, .eventStreamConnected, .contentBatch, .messageInvalidated,
          .externalRunStateChanged, .transcriptBrowsingChanged, .renderedWindowSettled, .newMessagesPassed, .newMessagesFit,
-         .showEarlierTapped, .fillEarlierHistory, .earlierHistoryResponse,
+         .showEarlierTapped, .fillEarlierHistory, .earlierHistoryResponse, .cachedTailLoaded, .cachedHistoryLoaded,
          .sendTapped, .sendToTapped, .sharedSendRequested, .queueTapped, .returnKeyTapped, .commandReturnTapped, .nonSendNewlineInserted, .dictation, .sceneActiveChanged,
          .sceneEnteredBackground, .pollingPauseChanged, .browser, .linkMenu, .linkTapped,
          .universalLinkResponse, .sessionLinksAppeared, .visibleScreenChanged, .deferredSendReady, .interruptTapped, .interruptAcknowledged,

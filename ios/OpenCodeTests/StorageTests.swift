@@ -159,6 +159,8 @@ struct StorageTests {
     ]
     #expect(CachedTranscriptSnapshots.merged(Array(older.dropFirst()), rewritten).map(\.id) == ["m0", "m1", "m6"])
     #expect(CachedTranscriptSnapshots.merged([], tail) == tail)
+    let reordered = [older[3], older[1], older[4]]
+    #expect(CachedTranscriptSnapshots.merged(older, reordered) == reordered)
   }
 
   @Test func restorableDoesNotSplitLeadingMultiPartMessage() {
@@ -258,55 +260,114 @@ struct StorageTests {
     #expect(reader.bytes(restored).values.reduce(0, +) > 0)
   }
 
-  @Test func openingAColdSessionLoadsItsTailOffTheMainThreadAndYieldsToAFresherNetworkPage() async {
+  @Test func coldHistoryReadsBoundedWindowsOnlyAtMatchingBoundaries() async throws {
+    let root = try Self.temporaryDirectory("history-windows")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let rows = (0..<200).map { OpenCodeTranscriptItem.userText(id: "m\($0)", text: "Message \($0)") }
+    let directory = TranscriptCacheDirectory(root: root, legacy: nil)
+    var entry = CachedTranscriptSnapshots.Entry(serverID: "s", sessionID: "a", updatedAt: Self.now, items: rows)
+    #expect(directory.write(CachedTranscriptSnapshots(entries: [entry])))
+    entry.items = []
+    entry.awaitsItems = true
+    let persistence = TranscriptCachePersistence.make(backing: .directory(directory))
+    let tail = try #require(await persistence.loadWindow(entry, nil))
+    #expect(tail.items == Array(rows[170...]))
+    let first = try #require(await persistence.loadWindow(entry, tail.edge))
+    #expect(first.items == Array(rows[90..<170]))
+    let second = try #require(await persistence.loadWindow(entry, first.edge))
+    #expect(second.items == Array(rows[10..<90]))
+    let oldest = try #require(await persistence.loadWindow(entry, second.edge))
+    #expect(oldest.items == Array(rows[..<10]))
+    #expect(oldest.edge == nil)
+    #expect(await persistence.loadWindow(entry, .init(index: 90, id: "m91")) == nil)
+    #expect(await persistence.loadWindow(entry, .init(index: 500, id: "m90")) == nil)
+  }
+
+  @Test(arguments: [true, false])
+  func openingAColdSessionLoadsItsTailOffTheMainThreadAndYieldsToAFresherNetworkPage(hasWatermark: Bool) async {
     let server = OpenCodeServer(url: "http://127.0.0.1:4096", username: "opencode", password: "")
     let session = OpenCodeSession(id: "ses_cold", title: "Cold", projectID: "p", directory: "/p", updatedAt: Self.now)
     let coldItems = (0..<40).map { OpenCodeTranscriptItem.userText(id: "c\($0)", text: "Cold \($0)") }
-    let networkItems: [OpenCodeTranscriptItem] = [.userText(id: "n0", text: "From server")]
+    let fresh = OpenCodeTranscriptItem.userText(id: "c39", text: "From server")
+    let networkItems: [OpenCodeTranscriptItem] = hasWatermark
+      ? Array(coldItems.suffix(30).dropLast()) + [fresh] : [.userText(id: "n0", text: "From server")]
 
     var entry = CachedTranscriptSnapshots.Entry(
-      serverID: server.persistenceID, sessionID: session.id, updatedAt: session.updatedAt, items: [], session: session
+      serverID: server.persistenceID, sessionID: session.id, updatedAt: session.updatedAt,
+      items: [], watermark: hasWatermark ? 123 : nil, session: session
     )
     entry.awaitsItems = true
 
-    var state = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [session], activeSessionIDs: []))
+    let persistence = TranscriptCachePersistence.make(storage: .inMemory())
+    var state = withDependencies {
+      $0.transcriptCachePersistence = persistence
+    } operation: {
+      HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [session], activeSessionIDs: []))
+    }
     state.connectionStatus = .connected
     state.sessionDetail = nil
     state.$cachedTranscriptSnapshots.withLock { $0 = CachedTranscriptSnapshots(entries: [entry]) }
     defer { state.$cachedTranscriptSnapshots.withLock { $0 = CachedTranscriptSnapshots() } }
 
+    let key = entry.key
     let networkGate = AsyncStream<Void>.makeStream()
+    let reads = LockIsolated<[String]>([])
     let store = TestStore(initialState: state) { HomeFeature() } withDependencies: {
       $0.homeSnapshotDate = .constant(Self.now)
-      $0.transcriptCachePersistence.loadItems = { key in
-        key == entry.key ? coldItems : nil
+      $0.transcriptCachePersistence = persistence
+      $0.transcriptCachePersistence.loadWindow = { entry, edge in
+        #expect(entry.key == key)
+        #expect(edge == nil)
+        reads.withValue { $0.append("disk") }
+        return .init(coldItems)
       }
-      $0.openCodeClient.transcript = { _, _, _ in
+      $0.openCodeClient.getSession = { _, _ in session }
+      $0.openCodeClient.contextUsage = { _, _ in .empty }
+      $0.openCodeClient.transcriptUpdates = { _, _, watermark, _ in
+        #expect(watermark == 123)
+        reads.withValue { $0.append("updates") }
+        for await _ in networkGate.stream { break }
+        return .init(messages: [.init(id: "c39", items: [fresh])], watermark: 456, hasMore: false)
+      }
+      $0.openCodeClient.transcript = { _, _, limit in
+        #expect(limit == 30)
+        reads.withValue { $0.append("network") }
         for await _ in networkGate.stream { break }
         return networkItems
       }
     }
     store.exhaustivity = .off(showSkippedAssertions: false)
 
+    await store.send(.drawerRowPressed(session.id))
+    #expect(store.state.backgroundTranscriptReads.isEmpty)
     await store.send(.sessionTapped(session.id))
     #expect(store.state.sessionDetail?.isLoading == true)
     #expect(store.state.sessionDetail?.items.isEmpty == true)
 
-    await store.receive(\.coldCachedTranscriptLoaded)
+    await store.receive(\.sessionDetail.presented.refreshRequested)
+    let source = store.state.sessionDetail?.cachedHistory
+    await store.receive(\.sessionDetail.presented.cachedTailLoaded)
     #expect(store.state.sessionDetail?.isLoading == false)
+    #expect(store.state.sessionDetail?.initialTranscriptIsFresh == false)
     #expect(store.state.sessionDetail?.items == Array(coldItems.suffix(CachedTranscriptSnapshots.restoredItemLimit)))
     #expect(store.state.transcriptCache[session.id] == Array(coldItems.suffix(CachedTranscriptSnapshots.restoredItemLimit)))
 
     networkGate.continuation.yield()
     networkGate.continuation.finish()
-    await store.receive(\.selectedTranscriptResponse)
-    await store.finish()
+    await store.receive(\.sessionDetail.presented.refreshResponse)
+    await store.receive(\.sessionDetail.presented.acceptedTranscriptUpdated)
+    #expect(reads.value == ["disk", hasWatermark ? "updates" : "network"])
     #expect(store.state.sessionDetail?.items == networkItems)
     #expect(store.state.sessionDetail?.initialTranscriptIsFresh == true)
-
+    #expect(store.state.cachedTranscriptSnapshots.entries.first?.items == networkItems)
+    guard let source else {
+      Issue.record("Expected a disk source")
+      return
+    }
     let transition = store.state.detailGeneration
-    await store.send(.coldCachedTranscriptLoaded(sessionID: session.id, transition: transition, coldItems))
+    await store.send(.sessionDetail(.presented(.cachedTailLoaded(visit: transition, requestID: 1, source, .init(coldItems)))))
     #expect(store.state.sessionDetail?.items == networkItems)
+    await store.finish()
   }
 
   @Test func theOldSingleFileMovesIntoTheDirectoryStore() throws {

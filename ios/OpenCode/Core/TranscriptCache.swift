@@ -95,6 +95,72 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
     var effectivePriority: Priority { priority ?? Priority() }
   }
 
+  struct Edge: Equatable, Sendable {
+    var index: Int?
+    var id: String
+  }
+
+  struct Window: Equatable, Sendable {
+    var items: [OpenCodeTranscriptItem]
+    var edge: Edge?
+
+    init(_ rows: [OpenCodeTranscriptItem], offset: Int = 0, before end: Edge? = nil) {
+      let limit = end == nil ? CachedTranscriptSnapshots.restoredItemLimit : OpenCodeClient.historyPageLimit
+      let tail = CachedTranscriptSnapshots.restorable(rows, limit: limit)
+      let index = offset + rows.count - tail.count
+      items = tail
+      edge = index > 0 ? tail.first.map { Edge(index: index, id: $0.id) } : nil
+    }
+
+    func canPrepend(to visible: [OpenCodeTranscriptItem], at boundary: Edge) -> Bool {
+      guard !items.isEmpty, visible.first?.id == boundary.id else { return false }
+      if let end = boundary.index, end != (edge?.index ?? 0) + items.count { return false }
+      let ids = Set(items.map(\.id))
+      return ids.count == items.count && !visible.contains { ids.contains($0.id) }
+    }
+
+    static func read(_ rows: [OpenCodeTranscriptItem], before edge: Edge?) -> Self? {
+      guard let edge else { return Self(rows) }
+      guard let index = edge.index ?? rows.lastIndex(where: { $0.id == edge.id }),
+            index > 0, rows.indices.contains(index), rows[index].id == edge.id else { return nil }
+      let start = max(0, index - OpenCodeClient.historyPageLimit - 1)
+      return Self(Array(rows[start..<index]), offset: start, before: edge)
+    }
+  }
+
+  struct History: Equatable, Sendable {
+    var key: Key
+    var token: EncodingToken
+    var edge: Edge?
+    var needsTail: Bool
+    var exhaustedFirstID: String?
+    var joinedAtID: String?
+    var diskTail: [OpenCodeTranscriptItem]?
+
+    init?(_ entry: Entry, showing items: [OpenCodeTranscriptItem]?) {
+      key = entry.key
+      token = entry.itemsToken
+      needsTail = items == nil
+      if let items {
+        guard let first = items.first else { return nil }
+        if entry.isLoaded {
+          guard entry.items.count > items.count, entry.items.suffix(items.count).elementsEqual(items) else { return nil }
+          edge = Edge(index: entry.items.count - items.count, id: first.id)
+        } else {
+          edge = Edge(index: nil, id: first.id)
+        }
+      } else if entry.isLoaded {
+        return nil
+      }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.key == rhs.key && lhs.token === rhs.token && lhs.edge == rhs.edge
+        && lhs.needsTail == rhs.needsTail && lhs.exhaustedFirstID == rhs.exhaustedFirstID
+        && lhs.joinedAtID == rhs.joinedAtID && lhs.diskTail == rhs.diskTail
+    }
+  }
+
   var version = Self.currentVersion
   var entries: [Entry] = []
 
@@ -102,6 +168,7 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
   mutating func upsertEntries(
     for serverID: String,
     with updates: [Entry],
+    replacingHistory: Bool = false,
     listed: [String: OpenCodeSession]? = nil,
     priorities: [String: Priority] = [:],
     now: Date? = nil,
@@ -109,7 +176,7 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
   ) -> Bool {
     guard version == Self.currentVersion else {
       self = Self()
-      _ = upsertEntries(for: serverID, with: updates, listed: listed, priorities: priorities, now: now, maximumAge: maximumAge)
+      _ = upsertEntries(for: serverID, with: updates, replacingHistory: replacingHistory, listed: listed, priorities: priorities, now: now, maximumAge: maximumAge)
       return true
     }
     var didChange = false
@@ -120,14 +187,14 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
         entry.lastAccessedAt = entry.lastAccessedAt ?? existing.lastAccessedAt
         entry.session = entry.session ?? existing.session
         entry.deletedOnServerAt = entry.session == nil ? existing.deletedOnServerAt : nil
-        let merged = Self.merged(existing.items, entry.items)
-        if merged == existing.items {
+        let merged = replacingHistory ? entry.items : Self.merged(existing.items, entry.items)
+        if !(replacingHistory && existing.awaitsItems), merged == existing.items {
           entry.items = existing.items
           entry.itemsToken = existing.itemsToken
         } else {
           entry.items = merged
         }
-        entry.awaitsItems = existing.awaitsItems
+        entry.awaitsItems = existing.awaitsItems && !replacingHistory
         if existing != entry {
           entries[index] = entry
           didChange = true
@@ -220,14 +287,12 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
   static func merged(_ stored: [OpenCodeTranscriptItem], _ incoming: [OpenCodeTranscriptItem]) -> [OpenCodeTranscriptItem] {
     guard let first = incoming.first, !stored.isEmpty else { return incoming }
     if stored.first?.id == first.id { return incoming }
-    if let anchor = stored.lastIndex(where: { $0.id == first.id }) {
-      return Array(stored[..<anchor]) + incoming
-    }
+    if stored.suffix(incoming.count).elementsEqual(incoming) { return stored }
     let incomingIDs = Set(incoming.map(\.id))
     let incomingMessageIDs = SessionFeature.windowMessageIDs(in: incoming)
     if let overlap = stored.firstIndex(where: {
       incomingIDs.contains($0.id) || incomingMessageIDs.contains(SessionFeature.messageID(for: $0))
-    }) {
+    }), stored[overlap].id == first.id || SessionFeature.messageID(for: stored[overlap]) == SessionFeature.messageID(for: first) {
       return Array(stored[..<overlap]) + incoming
     }
     return incoming
@@ -290,9 +355,9 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
 
   static let restoredItemLimit = 30
 
-  static func restorable(_ items: [OpenCodeTranscriptItem]) -> [OpenCodeTranscriptItem] {
-    guard items.count > restoredItemLimit else { return items }
-    var start = items.count - restoredItemLimit
+  static func restorable(_ items: [OpenCodeTranscriptItem], limit: Int = restoredItemLimit) -> [OpenCodeTranscriptItem] {
+    guard items.count > limit else { return items }
+    var start = items.count - limit
     let boundaryMessageID = SessionFeature.messageID(for: items[start])
     if SessionFeature.messageID(for: items[start - 1]) == boundaryMessageID {
       var next = start + 1
@@ -316,7 +381,7 @@ nonisolated struct CachedTranscriptSnapshots: Codable, Equatable, Sendable {
     return Dictionary(
       entries.compactMap { entry in
         guard entry.serverID == serverID,
-              entry.isLoaded,
+              entry.isLoaded, entry.deletedOnServerAt == nil,
               let sessionUpdatedAt = updated[entry.sessionID],
               !(sessionUpdatedAt < entry.updatedAt),
               cutoff.map({ !(entry.recencyDate < $0) || entry.effectivePriority.isProtected }) ?? true

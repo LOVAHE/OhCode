@@ -110,14 +110,14 @@ extension HomeFeature {
       }
     }
 
-    let openIDs = state.openSessionIDs
+    let excludedIDs = state.noticeExcludedSessionIDs
     let canShow = state.canShowInAppNotice
     var fresh: [InAppNotice.Event] = []
     for (event, key) in InAppNoticeSignal.events(from: old, to: new) where !state.noticedEvents.contains(key) {
       // Passed over now (the drawer open, the session on screen) is passed
       // over for good: it never turns up late.
       state.noticedEvents.append(key)
-      guard mode.shows(event.kind), !openIDs.contains(event.sessionID), canShow else { continue }
+      guard mode.shows(event.kind), !excludedIDs.contains(event.sessionID), canShow else { continue }
       fresh.append(event)
     }
     if state.noticedEvents.count > Self.noticedEventLimit {

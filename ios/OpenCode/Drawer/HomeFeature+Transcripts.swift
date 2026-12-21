@@ -101,9 +101,13 @@ extension HomeFeature {
   ) -> Effect<Action> {
     guard sessionID != state.topDetail?.session?.id,
           sessionID != state.sessionDetail?.session?.id,
-          state.sessions.contains(where: { $0.id == sessionID }),
-          !state.recentlyDeletedIDs.contains(sessionID) else { return .none }
+          let session = state.sessions.first(where: { $0.id == sessionID }),
+          !state.recentlyDeletedIDs.contains(sessionID), !state.wasTranscriptCleared(sessionID) else { return .none }
     guard state.transcriptCache[sessionID] == nil || state.dirtyCachedTranscriptIDs.contains(sessionID) else { return .none }
+    if let entry = state.cachedTranscriptEntry(for: session),
+       entry.awaitsItems || state.transcriptCache[sessionID] == nil || entry.items.count > CachedTranscriptSnapshots.restoredItemLimit {
+      return .none
+    }
     if let freshFor, let readAt = state.transcriptReadAt[sessionID], now.timeIntervalSince(readAt) < freshFor { return .none }
     // Offline (or reconnecting), a read would only wait out retries; the
     // copy stays stale and opening the session reads it.
@@ -125,7 +129,7 @@ extension HomeFeature {
           return
         }
         guard !Task.isCancelled else { return }
-        if let updates, let merged = SessionFeature.mergingTranscriptUpdates(updates, into: base) {
+        if let updates, updates.watermark >= since, let merged = SessionFeature.mergingTranscriptUpdates(updates, into: base) {
           await send(.cachedTranscriptRefreshed(sessionID: sessionID, items: merged, watermark: updates.watermark))
           return
         }
@@ -179,17 +183,22 @@ extension HomeFeature {
       state.selectedTranscriptFetch?.sessionID,
     ].compactMap { $0 })
     let byID = Dictionary(state.sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    func needsPrefetch(_ id: String) -> Bool {
+      guard !openIDs.contains(id), state.transcriptCache[id] == nil, let session = byID[id],
+            !state.wasTranscriptCleared(id) else { return false }
+      return state.cachedTranscriptEntry(for: session) == nil
+    }
     let targets: [String]
     if let catchUp = state.catchUp {
       targets = Array(
         catchUp.queue
-          .filter { byID[$0] != nil && state.transcriptCache[$0] == nil && !openIDs.contains($0) }
+          .lazy.filter(needsPrefetch)
           .prefix(Self.prefetchCount)
       )
     } else {
       targets = state.sessionsByPriority()
         .prefix(Self.prefetchCount)
-        .filter { state.transcriptCache[$0.id] == nil && !openIDs.contains($0.id) }
+        .filter { needsPrefetch($0.id) }
         .map(\.id)
     }
     guard !targets.isEmpty else { return .none }

@@ -362,19 +362,30 @@ extension SessionFeature {
       return .merge(
         cue,
         backgroundWork,
-        authoritativeRefresh(
-          server: state.server,
-          session: session,
-          requestID: requestID,
-          reason: reason,
-          messageIsInWindow: state.missedEvents == nil && reason.messageID.map {
-            Self.containsMessage($0, in: state.items)
-          } ?? false,
-          updatesWatermark: state.updatesWatermark(for: reason),
-          readsContext: state.contextUsage == nil,
-          contextStepMessageID: state.contextStepMessageID
-        )
+        refreshTranscript(&state, session: session, requestID: requestID, reason: reason)
       )
+
+    case let .cachedTailLoaded(visit, requestID, source, window):
+      guard let session = state.session, session.id == source.key.sessionID, state.visit == visit,
+            state.server.persistenceID == source.key.serverID,
+            let refresh = state.refresh, refresh.id == requestID, state.cachedHistory == source else { return .none }
+      if let window, !window.items.isEmpty, let entry = state.historyEntry(for: source),
+         state.items.isEmpty, !state.initialTranscriptIsFresh, !refresh.revertChanged {
+        state.cachedHistory?.needsTail = false
+        state.cachedHistory?.edge = window.edge
+        state.cachedHistory?.diskTail = window.items
+        state.items = window.items
+        state.isLoading = false
+        state.syncShellToolStatuses()
+        state.noteMissedEvents(before: requestID)
+        state.noteTranscriptWatermark(entry.watermark)
+        if let first = source.exhaustedFirstID, window.items.first?.id == first {
+          state.earlierHistory = .exhausted
+        }
+      } else {
+        state.cachedHistory = nil
+      }
+      return refreshTranscript(&state, session: session, requestID: requestID, reason: refresh.reason)
 
     case let .refreshResponse(sessionID, requestID, result):
       guard state.session?.id == sessionID, let inFlight = state.refresh, inFlight.id == requestID else {
@@ -435,19 +446,33 @@ extension SessionFeature {
         var updatesOweReconnect = false
         switch refresh.scope {
         case .page:
+          if refresh.observedIsRead,
+             refresh.observed.updatedAt != state.session?.updatedAt || refresh.observed.revertMessageID != state.session?.revertMessageID {
+            state.invalidateCachedHistory()
+          }
           let closesMissedEvents = state.missedEvents.map { requestID > $0.refreshID } ?? false
           applyAuthoritative(
             refresh.items, pageCursor: refresh.pageCursor, to: &state, preserveProjection: preserveProjection,
             closesMissedEvents: closesMissedEvents
           )
         case let .message(messageID):
+          if state.cachedHistory?.joinedAtID != nil { state.cachedHistory?.diskTail = nil }
           applyAuthoritativeMessage(refresh.items, messageID: messageID, to: &state, preserveProjection: preserveProjection)
+          if let edge = state.cachedHistory?.edge, edge.id != state.items.first?.id {
+            state.invalidateCachedHistory()
+          }
         case let .updates(watermark, messageIDs):
           let closesMissedEvents = state.missedEvents.map { requestID > $0.refreshID } ?? false
-          let placed = applyAuthoritativeUpdates(
+          let sameRevert = !refresh.observedIsRead || refresh.observed.revertMessageID == state.session?.revertMessageID
+          let placed = sameRevert && !inFlight.revertChanged && applyAuthoritativeUpdates(
             refresh.items, messageIDs: messageIDs, to: &state, preserveProjection: preserveProjection,
             closesMissedEvents: closesMissedEvents
           )
+          if !placed {
+            state.invalidateCachedHistory()
+          } else if !messageIDs.isEmpty, state.cachedHistory?.joinedAtID != nil {
+            state.cachedHistory?.diskTail = nil
+          }
           state.noteTranscriptWatermark(placed ? watermark : nil)
           updatesOwePage = !placed
           updatesOweReconnect = placed && state.missedEvents != nil

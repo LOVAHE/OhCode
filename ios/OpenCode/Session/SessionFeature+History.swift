@@ -59,6 +59,14 @@ extension SessionFeature {
     case .fillEarlierHistory:
       return loadEarlierHistory(&state)
 
+    case let .cachedHistoryLoaded(visit, generation, source, window):
+      guard state.visit == visit, state.session?.id == source.key.sessionID,
+            state.server.persistenceID == source.key.serverID, state.earlierHistoryGeneration == generation,
+            state.cachedHistory?.edge == source.edge,
+            case let .loading(cursor, reached) = state.earlierHistory else { return .none }
+      state.earlierHistory = reached ? .paging(cursor: cursor) : .unknownEdge
+      return applyCachedHistory(window, source: source, to: &state)
+
     case let .earlierHistoryResponse(sessionID, generation, cursor, result):
       guard state.session?.id == sessionID, state.earlierHistoryGeneration == generation,
             case let .loading(requestCursor, reachedLoadedItems) = state.earlierHistory,
@@ -99,6 +107,9 @@ extension SessionFeature {
           }
           state.earlierHistoryInsertionID = page.items.first?.id ?? state.earlierHistoryInsertionID
           state.earlierHistory = page.next.map { .paging(cursor: $0) } ?? .exhausted
+          if state.cacheableHistoryStartID != nil, let first = page.items.first {
+            state.cacheableHistoryStartID = first.id == state.items.first?.id ? nil : first.id
+          }
           if !added.isEmpty {
             state.recomputeNewMessagesAfterEarlierHistory()
           } else if state.earlierHistory == .exhausted {
@@ -237,6 +248,39 @@ extension SessionFeature {
     return result
   }
 
+  private func applyCachedHistory(
+    _ window: CachedTranscriptSnapshots.Window?,
+    source: CachedTranscriptSnapshots.History,
+    to state: inout State
+  ) -> Effect<Action> {
+    guard state.cachedHistory?.token === source.token else { return .send(.fillEarlierHistory) }
+    guard let window, let edge = source.edge, window.canPrepend(to: state.items, at: edge),
+          state.historyEntry(for: source) != nil else {
+      state.cachedHistory = nil
+      return state.initialTranscriptIsFresh ? .send(.fillEarlierHistory) : .none
+    }
+    let previousMark = state.newMessages
+    let markWasFirst = previousMark?.itemID == edge.id
+    state.items.insert(contentsOf: window.items, at: 0)
+    state.syncShellToolStatuses()
+    state.cachedHistory?.edge = window.edge
+    if source.joinedAtID == nil { state.cachedHistory?.joinedAtID = edge.id }
+    if window.edge == nil, let first = source.exhaustedFirstID, first == state.items.first?.id {
+      state.earlierHistory = .exhausted
+      state.earlierHistoryInsertionID = nil
+    }
+    state.recomputeNewMessagesAfterEarlierHistory()
+    state.pinBrowsingWindowIfNeeded()
+    let publishes = state.initialTranscriptIsFresh && (previousMark != state.newMessages || markWasFirst)
+    let needsMore = state.visibleLimit > state.items.count && state.earlierHistory != .exhausted
+      && (window.edge != nil || state.initialTranscriptIsFresh)
+    return .merge(
+      sessionLinksIn(window.items),
+      publishes ? .send(.acceptedTranscriptUpdated(sessionID: source.key.sessionID, items: state.cacheableItems)) : .none,
+      needsMore ? .send(.fillEarlierHistory) : .none
+    )
+  }
+
   private func loadEarlierHistory(_ state: inout State) -> Effect<Action> {
     guard !state.isLoadingEarlier, state.hasEarlierItems,
           let sessionID = state.session?.id,
@@ -256,11 +300,30 @@ extension SessionFeature {
     case .loading, .exhausted:
       return .none
     }
+    let generation = state.earlierHistoryGeneration
+    if let source = state.cachedHistory, let edge = source.edge,
+       state.items.first?.id == edge.id, state.cacheableHistoryStartID == nil,
+       state.earlierHistory == .unknownEdge || reachedLoadedItems,
+       let entry = state.historyEntry(for: source) {
+      state.earlierHistory = .loading(cursor: cursor, reachedLoadedItems: reachedLoadedItems)
+      state.earlierHistoryError = nil
+      let visit = state.visit
+      let persistence = transcriptCachePersistence
+      return .run { send in
+        let window = await persistence.loadWindow(entry, edge)
+        guard !Task.isCancelled else { return }
+        await send(.cachedHistoryLoaded(visit: visit, generation: generation, source, window))
+      }
+      .cancellable(id: CancelID.earlierHistory, cancelInFlight: true)
+    }
+    if state.cachedHistory != nil {
+      guard state.initialTranscriptIsFresh else { return .none }
+      state.cachedHistory = nil
+    }
     state.earlierHistory = .loading(cursor: cursor, reachedLoadedItems: reachedLoadedItems)
     state.earlierHistoryError = nil
     PerfTimeline.olderPageRequested(sessionID)
     let server = state.server
-    let generation = state.earlierHistoryGeneration
     return .run { send in
       do throws(OpenCodeClientError) {
         let page = try await openCodeClient.historyPage(server, sessionID, cursor)

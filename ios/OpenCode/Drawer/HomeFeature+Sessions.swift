@@ -103,8 +103,31 @@ extension HomeFeature {
         && detail.loadError == nil
       return .merge(receipt, shouldPrefetch ? prefetchTranscripts(state) : .none)
 
+    case let .cachedTailLoaded(visit, requestID, history, window):
+      guard let detail = state.sessionDetail, detail.visit == visit, detail.refresh?.id == requestID,
+            let session = detail.session, session.id == history.key.sessionID,
+            detail.cachedHistory?.token === history.token, let window, !window.items.isEmpty,
+            detail.items == window.items else { return .none }
+      state.publishTranscript(sessionID: session.id, items: window.items, watermark: detail.transcriptWatermark?.value)
+      state.touchCachedTranscript(for: session)
+      return .none
+
+    case let .earlierHistoryResponse(sessionID, generation, _, .success(page)):
+      guard let detail = state.sessionDetail, detail.session?.id == sessionID,
+            detail.earlierHistoryGeneration == generation, !detail.isLoadingEarlier,
+            detail.initialTranscriptIsFresh, detail.earlierHistoryError == nil,
+            let first = page.items.first, detail.earlierHistoryInsertionID == first.id,
+            detail.earlierHistory == (page.next.map { .paging(cursor: $0) } ?? .exhausted) else { return .none }
+      let rows = detail.cacheableItems
+      if state.transcriptCache[sessionID] == CachedTranscriptSnapshots.restorable(rows) {
+        state.persistTranscriptCache(including: sessionID, loaded: rows)
+      }
+      return .none
+
     case let .acceptedTranscriptUpdated(sessionID, items):
-      let watermark = state.sessionDetail.flatMap { $0.session?.id == sessionID ? state.cacheWatermark(of: $0) : nil }
+      if let openID = state.sessionDetail?.session?.id, openID != sessionID { return .none }
+      guard !state.wasTranscriptCleared(sessionID) else { return .none }
+      let watermark = state.sessionDetail.flatMap { state.cacheWatermark(of: $0) }
       state.publishTranscript(sessionID: sessionID, items: items, watermark: watermark)
       state.persistTranscriptCache(including: sessionID, loaded: items)
       state.syncSeenItemsFromOpenDetail(sessionID: sessionID)

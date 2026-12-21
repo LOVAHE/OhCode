@@ -77,7 +77,8 @@ extension SessionFeature {
       } else {
         seenItemIDs = Self.seenTail(state.items[...])
       }
-      exhaustedHistoryFirstItemID = state.earlierHistory == .exhausted ? state.items.first?.id : nil
+      exhaustedHistoryFirstItemID = state.earlierHistory == .exhausted
+        ? state.items.first?.id : state.cachedHistory?.exhaustedFirstID
     }
 
     /// The New divider goes after the last row the reader saw, so only the
@@ -113,8 +114,13 @@ extension SessionFeature {
       state.pruneRequests()
       restoreSessionData(into: &state)
       if state.earlierHistory == .unknownEdge, let exhaustedHistoryFirstItemID,
-         state.items.first?.id == exhaustedHistoryFirstItemID {
-        state.earlierHistory = .exhausted
+         session.updatedAt == state.session?.updatedAt, session.revertMessageID == state.session?.revertMessageID {
+        if state.items.first?.id == exhaustedHistoryFirstItemID {
+          state.earlierHistory = .exhausted
+          state.cachedHistory = nil
+        } else {
+          state.cachedHistory?.exhaustedFirstID = exhaustedHistoryFirstItemID
+        }
       }
       // A waiting request takes the composer from the first frame: the
       // screen, a Catch Up card, or the session Catch Up returns to.

@@ -286,7 +286,7 @@ extension SessionFeature {
         guard Self.updatesAreUnsupported(error) else { throw error }
         answered = nil
       }
-      guard let updates = answered, !updates.hasMore else {
+      guard let updates = answered, !updates.hasMore, updates.watermark >= watermark else {
         let loaded = try await client.transcriptWithContextUsageAndCursor(server, session.id, Self.initialFetchLimit)
         let read = await sessionRead
         return .init(
@@ -346,6 +346,40 @@ extension SessionFeature {
         contextStepMessageID: contextStepMessageID
       )
     }
+  }
+
+  func refreshTranscript(
+    _ state: inout State,
+    session: OpenCodeSession,
+    requestID: Int,
+    reason: RefreshReason
+  ) -> Effect<Action> {
+    if let source = state.cachedHistory, source.needsTail {
+      if state.items.isEmpty, !state.initialTranscriptIsFresh, let entry = state.historyEntry(for: source) {
+        let visit = state.visit
+        let persistence = transcriptCachePersistence
+        return .run { send in
+          let window = await persistence.loadWindow(entry, nil)
+          guard !Task.isCancelled else { return }
+          await send(.cachedTailLoaded(visit: visit, requestID: requestID, source, window))
+        }
+        .cancellable(id: CancelID.freshness)
+      }
+      state.cachedHistory = nil
+    }
+    let opening = !state.initialTranscriptIsFresh && state.cachedHistory != nil && reason.readsWholeWindow
+    return authoritativeRefresh(
+      server: state.server,
+      session: session,
+      requestID: requestID,
+      reason: reason,
+      messageIsInWindow: state.missedEvents == nil && reason.messageID.map {
+        Self.containsMessage($0, in: state.items)
+      } ?? false,
+      updatesWatermark: state.updatesWatermark(for: opening ? .open : reason),
+      readsContext: state.contextUsage == nil,
+      contextStepMessageID: state.contextStepMessageID
+    )
   }
 
   func authoritativeRefresh(
@@ -431,9 +465,18 @@ extension SessionFeature {
       !item.isInProgressText && !item.id.hasPrefix("info-") && !pendingNoticeIDs.contains(item.id)
         && (nonDurableIDs.isEmpty || !nonDurableIDs.contains(Self.messageID(for: item)))
     }
+    let complete = pageCursor != nil && pageCursor?.next == nil
+    if let history = state.cachedHistory {
+      let current = !complete && !items.isEmpty && state.session?.revertMessageID == nil
+        && state.historyEntry(for: history)?.updatedAt == state.session?.updatedAt
+        && (state.transcriptWatermark == nil || state.transcriptWatermark?.value == pageCursor?.watermark)
+        && state.items.suffix(items.count).elementsEqual(items)
+      if !current { state.invalidateCachedHistory() }
+    }
     let cut = heldRowsCutAtGap(by: windowItemIDs, messages: windowIDs, in: state)
     let dropsUnjoinedRows = cut != nil
-    let held = cut?.rows ?? state.items
+    let available = cut?.rows ?? state.items
+    let held = complete ? available.filter { windowItemIDs.contains($0.id) || !isDurable($0) } : available
     for id in cut?.dropped ?? [] where state.liveText[id] != nil { state.liveText[id] = nil }
     // From the top until a durable row outside the window: in a long
     // session that's the first row, not every row.
@@ -480,6 +523,16 @@ extension SessionFeature {
       echoedPromptIDs: state.echoedPromptIDs,
       pendingNoticeIDs: state.pendingNoticeIDs
     )
+    if complete || dropsUnjoinedRows {
+      state.cacheableHistoryStartID = nil
+    } else if hasDurableRows, let first = items.first, !firstFetchedIsDurable {
+      state.cacheableHistoryStartID = merged.first?.id == first.id ? nil : first.id
+    }
+    if complete && state.isLoadingEarlier {
+      state.earlierHistoryGeneration += 1
+      state.earlierHistory = .exhausted
+      state.earlierHistoryInsertionID = nil
+    }
     if !state.isLoadingEarlier, let pageCursor,
        merged.first?.id == items.first?.id,
        !merged.contains(where: { isDurable($0) && !windowItemIDs.contains($0.id) }) {
@@ -708,7 +761,7 @@ extension SessionFeature {
       guard let end = state.missedEventsIndex(in: state.items), end == state.items.count - 1 else { return false }
     }
     guard let plan = Self.planUpdates(items, messageIDs: messageIDs, into: state.items, isServerRow: isServerRow),
-          state.missedEvents == nil || plan.count == messageIDs.count else { return false }
+          (state.missedEvents == nil && state.cachedHistory == nil) || plan.count == messageIDs.count else { return false }
     let optimisticPromptIDs = state.optimisticPromptIDs
     for step in plan {
       switch step.placement {
@@ -740,6 +793,9 @@ extension SessionFeature {
       } else {
         state.joinMissedEvents(through: items, closes: false)
       }
+    }
+    if let edge = state.cachedHistory?.edge, state.items.first?.id != edge.id {
+      state.invalidateCachedHistory()
     }
     state.initialTranscriptIsFresh = true
     state.initialTranscriptRequestIsExternal = false

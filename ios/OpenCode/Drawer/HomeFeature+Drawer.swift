@@ -17,7 +17,16 @@ extension HomeFeature {
       return uncoverTabPage(&state)
 
     case let .tabSelected(tab):
+      let wasCovered = state.coversSessionWithPage
       state.selectTab(tab)
+      if wasCovered, !state.coversSessionWithPage,
+         state.sessionDetail?.isVisible == true, state.sessionDetail?.readsOnView == true,
+         state.sessionDetail?.awaitsInitialViewReceipt != true,
+         let selectedID = state.sessionDetail?.session?.id,
+         let selected = state.sessions.first(where: { $0.id == selectedID }),
+         let idle = selected.idleMilliseconds, idle > (selected.viewedMilliseconds ?? -1) {
+        state.markReadLocally(selected)
+      }
       return uncoverTabPage(&state)
 
     case let .sessionDrawerArrived(isOpen):
@@ -67,26 +76,7 @@ extension HomeFeature {
       state.selectedTranscriptFetch = nil
       // SessionFeature.transcriptResponse reconciles SSE rows and emits
       // .acceptedTranscriptUpdated, which publishes and persists once.
-      return .merge(
-        .cancel(id: CancelID.coldCachedTranscript),
-        .send(.sessionDetail(.presented(.transcriptResponse(sessionID: sessionID, result, pageCursor: pageCursor))))
-      )
-
-    case let .coldCachedTranscriptLoaded(sessionID, transition, items):
-      guard transition == state.detailGeneration,
-            var detail = state.sessionDetail,
-            detail.session?.id == sessionID,
-            !detail.initialTranscriptIsFresh,
-            detail.items.isEmpty else { return .none }
-      let tail = CachedTranscriptSnapshots.restorable(items)
-      detail.items = tail
-      detail.isLoading = false
-      detail.syncShellToolStatuses()
-      detail.noteMissedEvents()
-      state.sessionDetail = detail
-      state.publishTranscript(sessionID: sessionID, items: tail)
-      if let session = detail.session { state.touchCachedTranscript(for: session) }
-      return .none
+      return .send(.sessionDetail(.presented(.transcriptResponse(sessionID: sessionID, result, pageCursor: pageCursor))))
 
     case .newSessionTapped:
       // A draft is local; the server is only needed on first send, which
@@ -213,6 +203,15 @@ extension HomeFeature {
       // The opened session reads itself; background reads step aside so it
       // gets the connection.
       guard let cachedItems = state.cachedTranscriptItems(for: session) else {
+        if state.cachedTranscriptEntry(for: session)?.awaitsItems == true {
+          let view = openViewedSession(session, cachedItems: nil, acknowledgesView: false, into: &state)
+          LabMarks.mark("session_navigation_started", sessionID: sessionID)
+          return .merge(
+            view,
+            .cancel(id: CancelID.selectedTranscript),
+            .send(.sessionDetail(.presented(.refreshRequested(.open))))
+          )
+        }
         let preflight = state.backgroundTranscriptReads.removeValue(forKey: sessionID)?.preflight?.adopt()
           ?? openCodeClient.beginTranscript(state.server, sessionID, SessionFeature.firstFrameFetchLimit, false)
         let view = openViewedSession(
@@ -241,20 +240,8 @@ extension HomeFeature {
           transition: transition,
           preflight: preflight
         )
-        let coldLoad: Effect<Action>
-        if let coldKey = state.coldCachedTranscriptKey(for: session) {
-          let persistence = transcriptCachePersistence
-          coldLoad = .run { send in
-            guard let items = await persistence.loadItems(coldKey), !items.isEmpty, !Task.isCancelled else { return }
-            await send(.coldCachedTranscriptLoaded(sessionID: sessionID, transition: transition, items))
-          }
-          .cancellable(id: CancelID.coldCachedTranscript, cancelInFlight: true)
-        } else {
-          coldLoad = .cancel(id: CancelID.coldCachedTranscript)
-        }
         return .merge(
           view,
-          coldLoad,
           .run { send in
             let result: Result<[OpenCodeTranscriptItem], OpenCodeClientError>
             let pageCursor: SessionFeature.AuthoritativeRefresh.PageCursor?
@@ -273,11 +260,7 @@ extension HomeFeature {
       }
       let view = openViewedSession(session, cachedItems: cachedItems, into: &state)
       LabMarks.mark("session_navigation_started", sessionID: sessionID)
-      return .merge(
-        view,
-        .cancel(id: CancelID.selectedTranscript),
-        .cancel(id: CancelID.coldCachedTranscript)
-      )
+      return .merge(view, .cancel(id: CancelID.selectedTranscript))
 
     case let .togglePin(sessionID):
       guard state.sessions.contains(where: { $0.id == sessionID }) else { return .none }
@@ -574,6 +557,7 @@ extension HomeFeature {
       && state.selectedTranscriptFetch?.sessionID != sessionID
       && state.sessions.contains(where: { $0.id == sessionID })
       && !state.recentlyDeletedIDs.contains(sessionID)
+      && !state.wasTranscriptCleared(sessionID)
   }
 
   private func insertPinKey(_ state: inout State, key: String, before targetKey: String?) {

@@ -262,7 +262,8 @@ extension HomeFeature {
           wasConnected ? .none : .send(.subagentStack(.element(id: child.id, action: .requestsConnectionChanged(true))))
         )
       })
-      if state.sessionDetail?.isVisible == true, state.sessionDetail?.readsOnView == true,
+      if !state.coversSessionWithPage,
+         state.sessionDetail?.isVisible == true, state.sessionDetail?.readsOnView == true,
          state.sessionDetail?.awaitsInitialViewReceipt != true,
          let selectedID = state.sessionDetail?.session?.id,
          let selected = state.sessions.first(where: { $0.id == selectedID }) {

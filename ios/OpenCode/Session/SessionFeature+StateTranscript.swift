@@ -61,8 +61,10 @@ extension SessionFeature.State {
     /// Nothing past `missedEvents` either, until a page read joins it.
     var cacheableItems: [OpenCodeTranscriptItem] {
       let confirmed = items(excluding: optimisticPromptIDs.union(failedSends.ids))
-      guard let end = missedEventsIndex(in: confirmed), end < confirmed.count - 1 else { return confirmed }
-      return Array(confirmed[...end])
+      let end = missedEventsIndex(in: confirmed).map { $0 + 1 } ?? confirmed.endIndex
+      let start = cacheableHistoryStartID.map { id in confirmed.firstIndex { $0.id == id } ?? end } ?? 0
+      guard start != 0 || end != confirmed.endIndex else { return confirmed }
+      return Array(confirmed[min(start, end)..<end])
     }
 
     nonisolated struct MissedEvents: Equatable, Sendable {
@@ -71,8 +73,8 @@ extension SessionFeature.State {
       var refreshID: Int
     }
 
-    mutating func noteMissedEvents() {
-      let readsBefore = max(nextRefreshID, refresh?.id ?? 0)
+    mutating func noteMissedEvents(before requestID: Int? = nil) {
+      let readsBefore = requestID.map { $0 - 1 } ?? max(nextRefreshID, refresh?.id ?? 0)
       if missedEvents != nil {
         if missedEvents?.refreshID != readsBefore { missedEvents?.refreshID = readsBefore }
       } else if let row = lastSettledServerRow(in: items) {
@@ -195,8 +197,33 @@ extension SessionFeature.State {
       }
     }
 
+    mutating func invalidateCachedHistory() {
+      guard let history = cachedHistory else { return }
+      cachedHistory = nil
+      if let anchor = history.joinedAtID, let index = items.firstIndex(where: { $0.id == anchor }), index > 0 {
+        items.removeFirst(index)
+        syncShellToolStatuses()
+      }
+      earlierHistoryGeneration += 1
+      earlierHistory = .unknownEdge
+      earlierHistoryInsertionID = nil
+      earlierHistoryError = nil
+    }
+
+    func historyEntry(for source: CachedTranscriptSnapshots.History) -> CachedTranscriptSnapshots.Entry? {
+      guard !LabTranscriptDiskCache.isDisabled, source.key.sessionID == session?.id,
+            source.key.serverID == server.persistenceID else { return nil }
+      @SharedReader(.storageClearedSessions) var cleared
+      @SharedReader(.cachedTranscriptSnapshots) var snapshots: CachedTranscriptSnapshots
+      guard !cleared.contains(source.key), snapshots.version == CachedTranscriptSnapshots.currentVersion,
+            let entry = snapshots.entries.first(where: { $0.key == source.key }),
+            entry.deletedOnServerAt == nil, entry.itemsToken === source.token else { return nil }
+      return entry
+    }
+
     var hasEarlierItems: Bool {
       items.count > visibleLimit
+        || (cachedHistory?.edge != nil && earlierHistory != .exhausted && !isLoading)
         // A restored cache can be browsed immediately, but do not start the
         // cursor chain from its stale edge. Wait for the authoritative newest
         // window to overlap it first; otherwise every page can be skipped while
@@ -211,7 +238,7 @@ extension SessionFeature.State {
     var needsEarlierHistoryPage: Bool {
       guard earlierHistory != .exhausted else { return false }
       if visibleLimit >= items.count { return true }
-      if case .paging = earlierHistory,
+      if case .paging = earlierHistory, cachedHistory?.joinedAtID == nil,
          let insertionID = earlierHistoryInsertionID,
          let insertionIndex = items.firstIndex(where: { $0.id == insertionID }),
          insertionIndex > 0,

@@ -352,4 +352,265 @@ struct InAppNoticeTests {
     #expect(store.state.sessionDetail?.session?.id == "upload")
     await store.skipInFlightEffects()
   }
+
+  private func withNavigationStyle(
+    _ style: SessionNavigationStyle = .tabBar,
+    _ body: () async -> Void
+  ) async {
+    let suite = "in-app-notices-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    await withDependencies {
+      $0.defaultAppStorage = defaults
+    } operation: {
+      @Shared(.sessionNavigationStyle) var stored
+      $stored.withLock { $0 = style }
+      await body()
+    }
+  }
+
+  @Test(arguments: [SessionTabBarTab.usage, .settings])
+  func tabRootsShowNoticesAndRespectMode(_ tab: SessionTabBarTab) async {
+    await withNavigationStyle(.tabBar) {
+      let offRecorded = Recorded()
+      let offStore = store(home(), mode: .off, recorded: offRecorded)
+      await offStore.send(.tabSelected(tab))
+      await offStore.send(.tabDrawerButtonVisible(tab, true))
+      await offStore.send(.attentionRefreshed(["upload"]))
+      await finish("login", in: offStore)
+      #expect(offStore.state.inAppNotice == nil)
+      #expect(offRecorded.haptics.value.isEmpty)
+      #expect(offRecorded.announcements.value.isEmpty)
+      await offStore.skipInFlightEffects()
+
+      let needsInputRecorded = Recorded()
+      let needsInputStore = store(home(), mode: .needsInput, recorded: needsInputRecorded)
+      await needsInputStore.send(.tabSelected(tab))
+      await needsInputStore.send(.tabDrawerButtonVisible(tab, true))
+      #expect(needsInputStore.state.isTabDrawerButtonVisible)
+      await finish("login", in: needsInputStore)
+      #expect(needsInputStore.state.inAppNotice == nil)
+      await needsInputStore.send(.attentionRefreshed(["upload"]))
+      #expect(needsInputStore.state.inAppNotice?.title == "Upload tests")
+      #expect(needsInputStore.state.inAppNotice?.status == "Needs your input")
+      #expect(needsInputRecorded.haptics.value == ["attention"])
+      #expect(needsInputRecorded.announcements.value == ["urgent: Upload tests, Needs your input"])
+      await needsInputStore.skipInFlightEffects()
+
+      let allRecorded = Recorded()
+      let allStore = store(home(), mode: .all, recorded: allRecorded)
+      await allStore.send(.tabSelected(tab))
+      await allStore.send(.tabDrawerButtonVisible(tab, true))
+      await finish("login", in: allStore)
+      #expect(allStore.state.inAppNotice?.title == "Fix login flow")
+      #expect(allStore.state.inAppNotice?.status == "Done")
+      #expect(allRecorded.haptics.value.isEmpty)
+      #expect(allRecorded.announcements.value == ["Fix login flow, Done"])
+      await allStore.skipInFlightEffects()
+    }
+  }
+
+  @Test(arguments: [SessionTabBarTab.usage, .settings])
+  func tabRootsDoNotFilterParkedChatSessionAndReturningToChatRestoresExclusion(_ tab: SessionTabBarTab) async {
+    await withNavigationStyle(.tabBar) {
+      var state = home()
+      state.transcriptCache = ["upload": [], "login": []]
+      let store = store(state, mode: .all)
+      await store.send(.sessionTapped("upload"))
+      await store.send(.tabSelected(tab))
+      await store.send(.tabDrawerButtonVisible(tab, true))
+
+      await finish("upload", in: store)
+      #expect(store.state.inAppNotice?.title == "Upload tests")
+      #expect(store.state.inAppNotice?.status == "Done")
+
+      await store.send(.attentionRefreshed(["upload"]))
+      #expect(store.state.inAppNotice?.title == "Upload tests")
+      #expect(store.state.inAppNotice?.status == "Needs your input")
+
+      await finish("login", in: store)
+      #expect(store.state.inAppNotice?.events.map(\.sessionID) == ["upload", "login"])
+
+      await store.send(.tabSelected(.chat))
+      #expect(!store.state.coversSessionWithPage)
+      #expect(store.state.inAppNotice?.events.map(\.sessionID) == ["login"])
+
+      await store.send(.attentionRefreshed([]))
+      await store.send(.attentionRefreshed(["upload"]))
+      await finish("upload", in: store, idle: 3_000)
+      #expect(store.state.inAppNotice?.events.map(\.sessionID) == ["login"])
+      await store.skipInFlightEffects()
+    }
+  }
+
+  @Test(arguments: [SessionTabBarTab.usage, .settings])
+  func returningToChatClearsSingleParkedSessionNotice(_ tab: SessionTabBarTab) async {
+    await withNavigationStyle(.tabBar) {
+      let clock = TestClock()
+      var state = home()
+      state.transcriptCache = ["upload": []]
+      let store = store(state, mode: .all, clock: clock)
+      await store.send(.sessionTapped("upload"))
+      await store.send(.tabSelected(tab))
+      await store.send(.tabDrawerButtonVisible(tab, true))
+
+      await store.send(.attentionRefreshed(["upload"]))
+      #expect(store.state.inAppNotice?.target == .session("upload"))
+
+      await store.send(.tabSelected(.chat))
+      #expect(store.state.inAppNotice == nil)
+      await clock.advance(by: .milliseconds(200))
+      await store.finish()
+    }
+  }
+
+  @Test(arguments: [SessionTabBarTab.usage, .settings])
+  func tappingNoticeOnTabRootReturnsToChatAndOpensSession(_ tab: SessionTabBarTab) async {
+    await withNavigationStyle(.tabBar) {
+      var state = home()
+      state.transcriptCache = ["upload": [], "login": []]
+      let store = store(state, mode: .all)
+      await store.send(.sessionTapped("upload"))
+      await store.send(.tabSelected(tab))
+      await store.send(.tabDrawerButtonVisible(tab, true))
+
+      await store.send(.attentionRefreshed(["upload"]))
+      await store.send(.inAppNoticeTapped)
+      await store.receive(\.sessionTapped)
+      #expect(store.state.inAppNotice == nil)
+      #expect(store.state.selectedTab == .chat)
+      #expect(!store.state.coversSessionWithPage)
+      #expect(store.state.sessionDetail?.session?.id == "upload")
+
+      await store.send(.tabSelected(tab))
+      await store.send(.tabDrawerButtonVisible(tab, true))
+      await finish("login", in: store)
+      await store.send(.inAppNoticeTapped)
+      await store.receive(\.sessionTapped)
+      #expect(store.state.inAppNotice == nil)
+      #expect(store.state.selectedTab == .chat)
+      #expect(store.state.sessionDetail?.session?.id == "login")
+      await store.skipInFlightEffects()
+    }
+  }
+
+  @Test func switchingBetweenUsageAndSettingsHandlesOutOfOrderVisibility() async {
+    await withNavigationStyle(.tabBar) {
+      let store = store(home(), mode: .all)
+      await store.send(.tabSelected(.usage))
+      await store.send(.tabDrawerButtonVisible(.usage, true))
+      #expect(store.state.isTabDrawerButtonVisible)
+
+      await store.send(.tabSelected(.settings))
+      await store.send(.tabDrawerButtonVisible(.settings, true))
+      await store.send(.tabDrawerButtonVisible(.usage, false))
+      #expect(store.state.isTabDrawerButtonVisible)
+
+      await store.send(.attentionRefreshed(["upload"]))
+      #expect(store.state.inAppNotice?.title == "Upload tests")
+
+      await store.send(.tabDrawerButtonVisible(.usage, true))
+      await store.send(.tabDrawerButtonVisible(.settings, false))
+      #expect(!store.state.isTabDrawerButtonVisible)
+      #expect(store.state.inAppNotice == nil)
+
+      await finish("login", in: store)
+      #expect(store.state.inAppNotice == nil)
+      await store.skipInFlightEffects()
+    }
+  }
+
+  @Test(arguments: [SessionTabBarTab.usage, .settings])
+  func pushingTabSubpageClearsActiveNoticeAndCancelsTimer(_ tab: SessionTabBarTab) async {
+    await withNavigationStyle(.tabBar) {
+      let clock = TestClock()
+      let store = store(home(), mode: .all, clock: clock)
+      await store.send(.tabSelected(tab))
+      await store.send(.tabDrawerButtonVisible(tab, true))
+      await store.send(.attentionRefreshed(["upload"]))
+      #expect(store.state.inAppNotice != nil)
+
+      await store.send(.tabDrawerButtonVisible(tab, false))
+      #expect(!store.state.isTabDrawerButtonVisible)
+      #expect(store.state.inAppNotice == nil)
+
+      await finish("login", in: store)
+      #expect(store.state.inAppNotice == nil)
+
+      await clock.advance(by: .milliseconds(200))
+      await store.finish()
+    }
+  }
+
+  @Test func classicNavigationKeepsSettingsAndUsageSuppressed() async {
+    await withNavigationStyle(.classic) {
+      let store = store(home(), mode: .all)
+      await store.send(.settingsTapped)
+      await store.send(.tabDrawerButtonVisible(.settings, true))
+      #expect(!store.state.isTabDrawerButtonVisible)
+      await store.send(.attentionRefreshed(["upload"]))
+      await finish("login", in: store)
+      #expect(store.state.inAppNotice == nil)
+      await store.skipInFlightEffects()
+    }
+
+    await withNavigationStyle(.tabBar) {
+      let store = store(home(), mode: .all)
+      await store.send(.tabSelected(.settings))
+      await store.send(.tabDrawerButtonVisible(.settings, true))
+      await store.send(.attentionRefreshed(["upload"]))
+      #expect(store.state.inAppNotice != nil)
+
+      await store.send(.settings(.sessionNavigationStyleChanged(.classic)))
+      #expect(!store.state.isTabDrawerButtonVisible)
+      #expect(store.state.inAppNotice == nil)
+      await store.skipInFlightEffects()
+    }
+  }
+
+  @Test(arguments: ["drawer", "ipad", "inactive", "hidden", "background", "muted"])
+  func tabRootsPreserveExistingSuppressions(_ reason: String) async {
+    await withNavigationStyle(.tabBar) {
+      var state = home()
+      if reason == "muted" {
+        state.$mutedSessionKeys.withLock {
+          _ = $0.insert(state.sessionKey("upload"))
+          _ = $0.insert(state.sessionKey("login"))
+        }
+      }
+      defer {
+        if reason == "muted" {
+          state.$mutedSessionKeys.withLock { $0 = [] }
+        }
+      }
+      let recorded = Recorded()
+      let store = store(state, mode: .all, recorded: recorded)
+      await store.send(.tabSelected(.usage))
+      await store.send(.tabDrawerButtonVisible(.usage, true))
+
+      switch reason {
+      case "drawer":
+        await store.send(.sessionDrawerArrived(isOpen: true))
+      case "ipad":
+        await store.send(.drawerLabelAvailabilityChanged(false))
+      case "inactive":
+        await store.send(.sessionDetail(.presented(.sceneActiveChanged(false))))
+      case "hidden":
+        await store.send(.sessionDetail(.presented(.visibilityChanged(false))))
+      case "background":
+        await store.send(.sceneEnteredBackground)
+      case "muted":
+        break
+      default:
+        break
+      }
+
+      await store.send(.attentionRefreshed(["upload"]))
+      await finish("login", in: store)
+      #expect(store.state.inAppNotice == nil)
+      #expect(recorded.haptics.value.isEmpty)
+      #expect(recorded.announcements.value.isEmpty)
+      await store.skipInFlightEffects()
+    }
+  }
 }

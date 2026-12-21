@@ -173,6 +173,118 @@ struct TranscriptCachePersistenceTests {
     )
   }
 
+  @Test func scrollingThenReopeningChecksOnlyUpdatesAndPagesFromTheSavedPrefix() async throws {
+    let session = makeSession("on-device", updatedAt: 300)
+    let rows = (0..<160).map { OpenCodeTranscriptItem.userText(id: String(format: "msg_%03d", $0), text: "Row \($0)") }
+    let tail = Array(rows.suffix(30))
+    let requests = LockIsolated<[String]>([])
+    let persistence = TranscriptCachePersistence.make(storage: .inMemory())
+    try await withDependencies {
+      $0.transcriptCachePersistence = persistence
+      $0.defaultFileStorage = .inMemory
+    } operation: {
+      var home = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [session], activeSessionIDs: []))
+      home.connectionStatus = .connected
+      home.publishTranscript(sessionID: session.id, items: tail, watermark: 100)
+      home.sessionDetail = home.makeDetail(for: session, cachedItems: tail)
+      home.sessionDetail?.missedEvents = nil
+      home.sessionDetail?.initialTranscriptIsFresh = true
+      home.sessionDetail?.hasRenderedFirstContentFrame = true
+      home.sessionDetail?.earlierHistory = .loading(cursor: "previous-visit", reachedLoadedItems: true)
+      home.sessionDetail?.earlierHistoryInsertionID = tail.first?.id
+      let store = TestStore(initialState: home) { HomeFeature() } withDependencies: {
+        $0.openCodeClient.getSession = { _, _ in session }
+        $0.openCodeClient.transcriptUpdates = { _, _, since, _ in
+          requests.withValue { $0.append("updates:\(since)") }
+          return .init(messages: [], watermark: 101, hasMore: false)
+        }
+        $0.openCodeClient.contextUsage = { _, _ in .empty }
+        $0.openCodeClient.transcript = { _, _, _ in
+          requests.withValue { $0.append("page") }
+          return tail
+        }
+        $0.openCodeClient.historyPage = { _, _, cursor in
+          requests.withValue { $0.append(cursor ?? "history") }
+          return .init(items: [], next: nil)
+        }
+      }
+      store.exhaustivity = .off(showSkippedAssertions: false)
+      await store.send(.sessionDetail(.presented(.earlierHistoryResponse(
+        sessionID: session.id, generation: 0, cursor: "previous-visit",
+        .success(.init(items: Array(rows.dropLast(30)), next: nil))
+      ))))
+      await persistence.flush()
+      let persisted = try #require(persistence.load())
+      #expect(persisted.entries.first?.items == rows)
+      #expect(store.state.transcriptCache[session.id] == tail)
+      await store.send(.newSessionTapped)
+      await store.send(.sessionTapped(session.id))
+      #expect(store.state.sessionDetail?.items == tail)
+      #expect(store.state.sessionDetail?.earlierHistory == .unknownEdge)
+      await store.send(.sessionDetail(.presented(.refreshRequested(.open))))
+      await store.receive(\.sessionDetail.presented.refreshResponse)
+      await store.receive(\.sessionDetail.presented.acceptedTranscriptUpdated)
+      #expect(store.state.sessionDetail?.initialTranscriptIsFresh == true)
+      await store.send(.sessionDetail(.presented(.showEarlierTapped)))
+      await store.receive(\.sessionDetail.presented.cachedHistoryLoaded)
+      #expect(store.state.sessionDetail?.items == Array(rows.suffix(110)))
+      await store.send(.sessionDetail(.presented(.showEarlierTapped)))
+      await store.send(.sessionDetail(.presented(.showEarlierTapped)))
+      await store.receive(\.sessionDetail.presented.cachedHistoryLoaded)
+      #expect(store.state.sessionDetail?.items == rows)
+      #expect(store.state.sessionDetail?.earlierHistory == .exhausted)
+      #expect(store.state.transcriptCache[session.id] == tail)
+      #expect(requests.value == ["updates:100"])
+      await store.finish()
+    }
+  }
+
+  @Test func evictionDuringLocalPagingRejectsTheReadAndKeepsTheFreshServerCursor() async throws {
+    let session = makeSession("evicted", updatedAt: 20)
+    let rows = (0..<100).map { OpenCodeTranscriptItem.userText(id: "m\($0)", text: "Row \($0)") }
+    let tail = Array(rows.suffix(30))
+    let gate = AsyncStream<Void>.makeStream()
+    defer { gate.continuation.finish() }
+    let requests = LockIsolated<[String?]>([])
+    try await withDependencies {
+      $0.transcriptCachePersistence = .make(storage: .inMemory())
+      $0.transcriptCachePersistence.loadWindow = { entry, edge in
+        for await _ in gate.stream { break }
+        return CachedTranscriptSnapshots.Window.read(entry.items, before: edge)
+      }
+    } operation: {
+      @Shared(.cachedTranscriptSnapshots) var cache
+      let entry = CachedTranscriptSnapshots.Entry(
+        serverID: server.persistenceID, sessionID: session.id, updatedAt: session.updatedAt, items: rows
+      )
+      $cache.withLock { $0.entries = [entry] }
+      var detail = SessionFeature.State(server: server, session: session, cachedItems: tail)
+      detail.cachedHistory = try #require(CachedTranscriptSnapshots.History(entry, showing: tail))
+      detail.initialTranscriptIsFresh = true
+      detail.earlierHistory = .paging(cursor: "fresh")
+      detail.earlierHistoryInsertionID = tail.first?.id
+      let current = OpenCodeTranscriptItem.userText(id: "new", text: "Edited on server")
+      let store = TestStore(initialState: detail) { SessionFeature() } withDependencies: {
+        $0.openCodeClient.historyPage = { _, _, cursor in
+          requests.withValue { $0.append(cursor) }
+          return .init(items: [current], next: nil)
+        }
+      }
+      store.exhaustivity = .off(showSkippedAssertions: false)
+      await store.send(.showEarlierTapped)
+      $cache.withLock { $0.entries = [] }
+      gate.continuation.yield()
+      await store.receive(\.cachedHistoryLoaded)
+      #expect(store.state.items == tail)
+      await store.receive(.fillEarlierHistory)
+      await store.receive(\.earlierHistoryResponse)
+      #expect(store.state.items == [current] + tail)
+      #expect(requests.value == ["fresh"])
+      #expect(cache.entries.isEmpty)
+      await store.finish()
+    }
+  }
+
   @Test func splicedEnvelopeMatchesASingleFullEncode() throws {
     let entries = (0..<3).map { index in
       CachedTranscriptSnapshots.Entry(

@@ -120,6 +120,8 @@ struct SessionFeature {
     /// Appends may grow that window, but cannot evict the rows being read.
     var browsingWindowStartID: String?
     var earlierHistory: EarlierHistory = .unknownEdge
+    var cachedHistory: CachedTranscriptSnapshots.History?
+    @ObservationStateIgnored var cacheableHistoryStartID: String?
     var earlierHistoryError: String?
     /// An automatic page failed because the server was unreachable; page
     /// again quietly once the connection is back instead of showing an error.
@@ -581,6 +583,8 @@ struct SessionFeature {
     case newMessagesFit(generation: Int)
     case showEarlierTapped
     case fillEarlierHistory
+    case cachedTailLoaded(visit: Int, requestID: Int, CachedTranscriptSnapshots.History, CachedTranscriptSnapshots.Window?)
+    case cachedHistoryLoaded(visit: Int, generation: Int, CachedTranscriptSnapshots.History, CachedTranscriptSnapshots.Window?)
     case earlierHistoryResponse(sessionID: String, generation: Int, cursor: String?, Result<OpenCodeTranscriptPage, OpenCodeClientError>)
     case sendTapped
     case sendToTapped
@@ -865,6 +869,7 @@ struct SessionFeature {
   static let tryAgainPrompt = "Continue"
 
   @Dependency(\.openCodeClient) var openCodeClient
+  @Dependency(\.transcriptCachePersistence) var transcriptCachePersistence
   @Dependency(\.continuousClock) var clock
   let watchdogClock: AnyClock<Duration>?
   @Dependency(\.uuid) var uuid

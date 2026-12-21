@@ -176,16 +176,14 @@ extension HomeFeature {
       state.drawerOpenRequest = nil
     }
 
-    // The label steps aside for the drawer, Settings, Usage, Catch Up, and the
-    // session it names once that's on screen.
     if var notice = state.inAppNotice {
-      if state.isDrawerOpen || state.coversSessionWithPage || state.catchUp != nil {
+      if !state.canShowInAppNotice {
         state.inAppNotice = nil
         effects.append(.cancel(id: CancelID.inAppNotice))
       } else {
-        let openIDs = state.openSessionIDs
-        if notice.events.contains(where: { openIDs.contains($0.sessionID) }) {
-          notice.events.removeAll { openIDs.contains($0.sessionID) }
+        let excludedIDs = state.noticeExcludedSessionIDs
+        if notice.events.contains(where: { excludedIDs.contains($0.sessionID) }) {
+          notice.events.removeAll { excludedIDs.contains($0.sessionID) }
           state.inAppNotice = notice.events.isEmpty ? nil : notice
           if notice.events.isEmpty {
             effects.append(.cancel(id: CancelID.inAppNotice))
@@ -207,7 +205,7 @@ extension HomeFeature {
     case .sessionDetail, .subagentStack,
          .serverEvent(.contentBatch), .serverEvent(.messageInvalidated),
          .catchUp,
-         .transcriptPrefetched, .cachedTranscriptRefreshed, .selectedTranscriptResponse, .coldCachedTranscriptLoaded,
+         .transcriptPrefetched, .cachedTranscriptRefreshed, .selectedTranscriptResponse,
          .viewAcknowledged:
       reconcilesCatchUp = false
 #if !APP_STORE

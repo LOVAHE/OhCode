@@ -685,15 +685,23 @@ extension HomeFeature.State {
     return Dictionary(uniqueKeysWithValues: sessions.map { ($0.id, status.indicator(for: $0)) })
   }
 
-  /// Whether a notice may show now: the app is in front on a session, and
-  /// neither the drawer, Settings, Usage, nor Catch Up is up.
   var canShowInAppNotice: Bool {
-    sessionDetail?.isVisible == true && !isDrawerOpen && !coversSessionWithPage && catchUp == nil
+    sessionDetail?.isVisible == true
+      && sessionDetail?.isSceneActive == true
+      && !connection.isInBackground
+      && showsDrawerLabel
+      && !isDrawerOpen
+      && catchUp == nil
+      && (!coversSessionWithPage || isTabDrawerButtonVisible)
   }
 
   /// The open session and its family's root.
   var openSessionIDs: Set<String> {
     Set([sessionDetail?.session?.id, sessionDetail?.familyRootID].compactMap { $0 })
+  }
+
+  var noticeExcludedSessionIDs: Set<String> {
+    coversSessionWithPage ? [] : openSessionIDs
   }
 
   /// Every session with a screen, the open one and each pushed subagent:
