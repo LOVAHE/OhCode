@@ -25,19 +25,24 @@ final class DrawerKeyboardResumeLabTests: SessionLabUITestCase {
 
       button("Open sessions").tap()
       try await waitUntil(timeout: 5) { self.closeCard.exists }
-      try await Task.sleep(for: .milliseconds(800))
+      try await waitUntil(timeout: 5) { !self.keyboard.exists }
+      try await Task.sleep(for: .milliseconds(600))
 
       XCUIDevice.shared.press(.home)
       try await Task.sleep(for: .seconds(1.5))
       app.activate()
       try await waitUntil(timeout: 5) { self.closeCard.exists }
       try await Task.sleep(for: .seconds(1))
+      XCTAssertFalse(keyboard.exists, "Round \(round): resuming with the drawer open keeps the keyboard down")
 
       closeCard.tap()
       try await waitUntil(timeout: 5) { !self.closeCard.exists }
       try await Task.sleep(for: .seconds(1))
+      XCTAssertFalse(keyboard.exists, "Round \(round): closing the drawer after resuming does not restore the keyboard")
 
-      XCTAssertTrue(keyboard.exists, "Round \(round): the keyboard is still up")
+      message.tapDrawn()
+      XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Round \(round): tapping the composer manually reopens the keyboard")
+      try await Task.sleep(for: .milliseconds(500))
       let keys = keyboard.frame
       XCTAssertEqual(keys.minX, screen.minX, accuracy: 1, "Round \(round): the keys are on screen, not aside: \(keys)")
       XCTAssertEqual(keys.maxX, screen.maxX, accuracy: 1, "Round \(round): the keys fill the width: \(keys)")

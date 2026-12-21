@@ -494,28 +494,33 @@ final class SessionLabTests: SessionLabUITestCase {
       XCTAssertGreaterThanOrEqual(highest, top - 1, "\(when): they never rose with the keyboard (top \(top), highest \(highest))", file: file, line: line)
     }
 
-    // The keyboard up in the session, and the drawer swiped open over it.
     focusComposer()
     try await Task.sleep(for: .milliseconds(600))
     let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.4))
     start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)), withVelocity: .default, thenHoldForDuration: 0)
-    XCTAssertTrue(trace.waitForExistence(timeout: 5))
-    // The keys slide aside with the card (OC-244); the controls stay put.
-    XCTAssertTrue(app.buttons["Close session list"].waitForExistence(timeout: 5))
-    try await Task.sleep(for: .milliseconds(500))
-    assertPinned("Swiped open over the keyboard")
-    capture("drawer-controls-after-swipe")
+    try await Task.sleep(for: .milliseconds(400))
+    XCTAssertFalse(app.buttons["Close session list"].exists, "Swiping stays blocked while the keyboard is up")
+    XCTAssertTrue(keyboard.exists)
 
-    // Back to the session, the keyboard up again, and the drawer's button.
-    tap(app.buttons["Close session list"])
-    try await Task.sleep(for: .milliseconds(600))
-    focusComposer()
-    try await Task.sleep(for: .milliseconds(600))
-    // Not `tap(_:)`: with the keys up its reveal may scroll the transcript.
     button("Open sessions").tap()
+    XCTAssertTrue(trace.waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Close session list"].waitForExistence(timeout: 5))
+    try await waitUntil(timeout: 5) { !keyboard.exists }
     try await Task.sleep(for: .milliseconds(500))
     assertPinned("Opened by its button over the keyboard")
+    capture("drawer-controls-after-button")
+
+    tap(app.buttons["Close session list"])
+    try await waitUntil(timeout: 5) { !self.app.buttons["Close session list"].exists && self.button("Open sessions").exists }
+    try await Task.sleep(for: .milliseconds(500))
+    XCTAssertFalse(keyboard.exists, "Closing does not automatically restore the keyboard")
+
+    start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)), withVelocity: .default, thenHoldForDuration: 0)
+    XCTAssertTrue(app.buttons["Close session list"].waitForExistence(timeout: 5))
+    XCTAssertFalse(keyboard.exists)
+    try await Task.sleep(for: .milliseconds(500))
+    assertPinned("Swiped open after keyboard dismissed")
+    capture("drawer-controls-after-swipe")
 
     // Search's keyboard covers them; they don't climb above it.
     _ = drawerSearchField()

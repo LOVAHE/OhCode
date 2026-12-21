@@ -172,9 +172,7 @@ enum DrawerRevealPhase: Equatable {
 final class DrawerKeyboardMonitor {
   static let shared = DrawerKeyboardMonitor()
 
-  private var isKeyboardVisible = false
-  var isHoldingKeyboard = false
-  var isKeyboardOnScreen: Bool { isKeyboardVisible || isHoldingKeyboard }
+  private(set) var isKeyboardOnScreen = false
   private var hideGeneration = 0
 
   private init() {
@@ -203,7 +201,7 @@ final class DrawerKeyboardMonitor {
     guard let endFrame else {
       if !didSettle {
         hideGeneration += 1
-        isKeyboardVisible = true
+        isKeyboardOnScreen = true
       }
       return
     }
@@ -213,7 +211,7 @@ final class DrawerKeyboardMonitor {
     let overlaps = endFrame.height > 0 && (height <= 0 || endFrame.minY < height - 1)
     if overlaps {
       hideGeneration += 1
-      isKeyboardVisible = true
+      isKeyboardOnScreen = true
     } else if didSettle {
       scheduleClear()
     }
@@ -224,7 +222,7 @@ final class DrawerKeyboardMonitor {
     let generation = hideGeneration
     DispatchQueue.main.async { [weak self] in
       guard let self, self.hideGeneration == generation else { return }
-      self.isKeyboardVisible = false
+      self.isKeyboardOnScreen = false
     }
   }
 }

@@ -407,48 +407,71 @@ final class DrawerEdgesTests: GauntletUITestCase {
       XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
       try await Task.sleep(for: .milliseconds(700))
 
-      // Open the drawer by button with the session's keyboard up.
+      if index == 0 {
+        let blockedStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.4))
+        let blockedEnd = app.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.42))
+        blockedStart.press(forDuration: 0.05, thenDragTo: blockedEnd, withVelocity: 300, thenHoldForDuration: 0.3)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertFalse(app.buttons["Close session list"].exists, "\(config.tag) swiping stays blocked with the session keyboard up")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "\(config.tag) blocked swipe leaves the keyboard up")
+      }
+
       button("Open sessions").tapDrawn()
       XCTAssertTrue(newSession.waitForExistence(timeout: 5))
+      try await waitUntil(timeout: 5) { !self.app.keyboards.firstMatch.exists }
       try await Task.sleep(for: .milliseconds(700))
       capture("drawer-edges-\(config.tag)-button")
 
-      let kbTrace = (bottomTrace.value as? String) ?? ""
-      XCTAssertTrue(kbTrace.contains("kbOn=true"), "\(config.tag) with keyboard up: \(kbTrace)")
-      XCTAssertTrue(kbTrace.contains("bHid=true"), "\(config.tag) hides the displaced system pocket when keyboard is up: \(kbTrace)")
-      try assertBottomEdgeCoversToScreenBottom(
-        newSession: newSession, settings: settings,
-        isLight: isLight, checksSmoothStep: true, label: "\(config.tag)-button"
-      )
+      let afterButtonTrace = (bottomTrace.value as? String) ?? ""
+      XCTAssertTrue(afterButtonTrace.contains("kbOn=false"), "\(config.tag) after button dismisses keyboard: \(afterButtonTrace)")
+      if config.hex.isEmpty {
+        XCTAssertTrue(afterButtonTrace.contains("bHid=false"), "\(config.tag) keeps system bottom edge once keyboard dismisses: \(afterButtonTrace)")
+      } else {
+        XCTAssertTrue(afterButtonTrace.contains("bHid=true"), "\(config.tag) keeps custom bottom edge: \(afterButtonTrace)")
+        try assertBottomEdgeCoversToScreenBottom(
+          newSession: newSession, settings: settings,
+          isLight: isLight, checksSmoothStep: true, label: "\(config.tag)-button"
+        )
+      }
       try assertMidListRowsStaySharpAboveControls(newSession: newSession, isLight: isLight, label: "\(config.tag)-button")
 
       if index == 0 {
-        // Also verify dragging the drawer open with the session's keyboard up.
+        tap(app.buttons["drawer-search"])
+        let searchField = app.textFields["Search sessions"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        try await Task.sleep(for: .milliseconds(500))
+        let searchKbTrace = try XCTUnwrap(bottomTrace.value as? String)
+        XCTAssertTrue(searchKbTrace.contains("kbOn=true"), "\(config.tag) during drawer search: \(searchKbTrace)")
+        XCTAssertTrue(searchKbTrace.contains("bHid=true"), "\(config.tag) hides displaced system pocket during drawer search: \(searchKbTrace)")
+        let cancel = app.buttons["drawer-search-cancel"].exists ? app.buttons["drawer-search-cancel"] : app.buttons["Cancel"]
+        tap(cancel)
+        try await waitUntil(timeout: 5) { !self.app.keyboards.firstMatch.exists }
+        try await Task.sleep(for: .milliseconds(500))
+        let afterSearchTrace = try XCTUnwrap(bottomTrace.value as? String)
+        XCTAssertTrue(afterSearchTrace.contains("kbOn=false"), "\(config.tag) after drawer search dismisses: \(afterSearchTrace)")
+        XCTAssertTrue(afterSearchTrace.contains("bHid=false"), "\(config.tag) restores system bottom pocket after drawer search: \(afterSearchTrace)")
+
         app.buttons["Close session list"].tap()
         try await waitUntil(timeout: 3) { message.isHittable }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "\(config.tag) closing does not restore the keyboard")
+
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.4))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.42))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: 300, thenHoldForDuration: 0.3)
         XCTAssertTrue(newSession.waitForExistence(timeout: 5))
         try await Task.sleep(for: .milliseconds(600))
         capture("drawer-edges-\(config.tag)-drag")
-        try assertBottomEdgeCoversToScreenBottom(
-          newSession: newSession, settings: settings,
-          isLight: isLight, checksSmoothStep: true, label: "\(config.tag)-drag"
-        )
+        let dragTrace = try XCTUnwrap(bottomTrace.value as? String)
+        XCTAssertTrue(dragTrace.contains("kbOn=false"), "\(config.tag) after drag open with keyboard down: \(dragTrace)")
+        XCTAssertTrue(dragTrace.contains("bHid=false"), "\(config.tag) keeps system bottom pocket after drag open: \(dragTrace)")
         try assertMidListRowsStaySharpAboveControls(newSession: newSession, isLight: isLight, label: "\(config.tag)-drag")
 
-        // Switching sessions dismisses the keyboard in the same process; reopening
-        // the drawer restores the default system bottom pocket (`kbOn=false`, `bHid=false`).
         drawerRow(id(6)).tap()
-        try await waitUntil(timeout: 5) { !self.app.keyboards.firstMatch.exists }
-        try await Task.sleep(for: .milliseconds(500))
-        button("Open sessions").tap()
-        XCTAssertTrue(newSession.waitForExistence(timeout: 5))
-        try await Task.sleep(for: .milliseconds(500))
-        let restoredTrace = try XCTUnwrap(bottomTrace.value as? String)
-        XCTAssertTrue(restoredTrace.contains("kbOn=false"), "\(config.tag) after keyboard dismisses: \(restoredTrace)")
-        XCTAssertTrue(restoredTrace.contains("bHid=false"), "\(config.tag) restores system bottom pocket after keyboard dismisses: \(restoredTrace)")
+        try await waitUntil(timeout: 5) { !self.app.buttons["Close session list"].exists && !self.app.keyboards.firstMatch.exists }
+        tap(message)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "\(config.tag) composer manually reopens the keyboard")
       }
     }
   }

@@ -16,7 +16,7 @@ extension SessionDrawerViewController {
     finishModeTransition()
     drawerHost.safeAreaRegions = isPhoneDrawer ? [] : .container
     if shown != nil {
-      keyboardHold.letGo()
+      if shown == true { cardView.endEditing(true) }
       // The drawer becomes the sidebar: anything open or moving rests shut.
       if isPresented {
         isPresented = false

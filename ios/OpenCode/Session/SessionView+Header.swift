@@ -159,11 +159,7 @@ extension SessionView {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerTrailingWidth = $0 }
     }
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerRowWidth = $0 }
-    .padding(.horizontal, 12)
-    .windowControlsClearance()
-    .padding(.top, onCatchUpOpen == nil ? TranscriptMetrics.clustered : CatchUpMetrics.composerInset)
-    .fixedSize(horizontal: false, vertical: true)
-    .frame(maxWidth: .infinity, alignment: .top)
+    .sessionHeaderPlacement(top: onCatchUpOpen == nil ? TranscriptMetrics.clustered : CatchUpMetrics.composerInset)
     .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { headerHeight = $0 }
     .background {
       // The menu's rename, delete, and export prompts, while the sheet isn't
@@ -446,36 +442,14 @@ extension SessionView {
   /// Matches the drawer button: the navigation bar is hidden on this screen.
   /// Beside a sidebar it's the sidebar's toggle instead (⌃⌘S, like iPadOS).
   var drawerControl: some View {
-    let badge = sidebarShown == true ? nil : listContext.elsewhere
-    let size = HeaderBlurTunables.buttonSize.value
-    return Group {
-      if sidebarShown != nil {
-        Button(action: onOpenSessions) {
-          Image(systemName: "sidebar.left")
-            .font(.body.weight(.semibold))
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .foregroundStyle(.primary)
-            .openCodeGlassCircle(size)
-            .overlay(alignment: .topTrailing) { DrawerBadgeDot(badge: badge) }
-        }
-        .buttonStyle(.plain)
-        .keyboardShortcut(KeyboardShortcut("s", modifiers: [.command, .control]))
-        .accessibilityLabel(sidebarShown == true ? "Hide sidebar" : "Show sidebar")
-        .accessibilityValue(badge == .attention ? "A session needs your input" : badge == .unread ? "Unread sessions" : "")
-        .accessibilityShowsLargeContentViewer {
-          Label(sidebarShown == true ? "Hide sidebar" : "Show sidebar", systemImage: "sidebar.left")
-        }
-      } else {
-        DrawerButton(
-          badge: badge,
-          notice: listContext.notice,
-          maxWidth: max(size, headerRowWidth - headerTrailingWidth - 10),
-          size: size,
-          onOpenSessions: onOpenSessions,
-          onNoticeTapped: onNoticeTapped
-        )
-      }
-    }
+    TabPageSessionsButton(
+      sidebarShown: sidebarShown,
+      badge: sidebarShown == true ? nil : listContext.elsewhere,
+      notice: listContext.notice,
+      action: onOpenSessions,
+      onNoticeTapped: onNoticeTapped,
+      maxWidth: headerRowWidth - headerTrailingWidth - 10
+    )
   }
 
   /// How far the title capsule shifts to sit on the header's centre line:

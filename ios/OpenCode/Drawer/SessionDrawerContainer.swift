@@ -91,7 +91,6 @@ struct SessionDrawerContainer<Content: View, Drawer: View, Chrome: View, Behind:
     controller.updateCatchUp(catchUp, returnsToDrawer: isPresented, animated: true)
     controller.applyCatchUpTuning(catchUpTuning)
     controller.pageStack.update(pages)
-    controller.pagesChanged()
     controller.setSidebar(sidebarShown, animated: true)
     // Every programmatic open and close animates (Reduce Motion cross-fades
     // in `settle`) unless the update disables animations: an update in a
@@ -160,20 +159,8 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
   /// This pan slid the rows to show their times (`SessionDrawerContainer+Reveal`).
   var isRevealInFlight = false
   /// See `SessionDrawerContainer.contentSessionID`.
-  var contentSessionID: String? {
-    didSet {
-      // A session chosen in the open drawer, or a new one, opens with the
-      // keyboard down: let go of it while the drawer still covers the card.
-      guard contentSessionID != oldValue, keyboardHold.isHolding, contentSessionID != sessionWhenSuspended else { return }
-      keyboardHold.letGo(leavingCard: true)
-    }
-  }
-  /// Keeps the card's focus and real keyboard while the drawer moves
-  /// (`DrawerKeyboardHold`).
+  var contentSessionID: String?
   let keyboardHold = DrawerKeyboardHold()
-  /// The card's session when it last stopped taking touches (the drawer
-  /// began to open).
-  private var sessionWhenSuspended: String?
   /// The card doesn't take touches: the drawer is moving or open.
   private(set) var isContentSuspended = false
   /// See `SessionDrawerContainer.sidebarShown`.
@@ -486,23 +473,6 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     closeTapRecognizer.require(toFail: panRecognizer)
     dimmingView.addGestureRecognizer(closeTapRecognizer)
 
-    keyboardHold.onLetGo = { [weak self] in
-      guard let self, self.isContentSuspended else { return }
-      self.setContentTouches(false)
-    }
-    keyboardHold.veilChanged = { [weak self] top in
-      guard let self else { return }
-      // Above the keyboard the scrim dims the card; from its top the veil
-      // over the keys does, so nothing is dimmed twice.
-      guard let top else { return dimmingView.layer.mask = nil }
-      let mask = dimmingView.layer.mask ?? CALayer()
-      CATransaction.begin()
-      CATransaction.setDisableActions(true)
-      mask.backgroundColor = UIColor.black.cgColor
-      mask.frame = CGRect(x: 0, y: 0, width: dimmingView.bounds.width, height: top)
-      dimmingView.layer.mask = mask
-      CATransaction.commit()
-    }
     keyboardHold.excludeKeyboard = { [weak self] excluded in
       guard let self else { return }
       contentHost.safeAreaRegions = excluded ? .container : catchUp != nil ? .keyboard : .all
@@ -715,8 +685,9 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     // New Session or Catch Up taking the card back, and those
     // navigation taps stay quiet. Closing by hand (a drag, a tap on the
     // card, Escape) plays through `endDrag` and `closeDrawer`.
-    if presented { onCommitted() }
-    if !presented {
+    if presented {
+      onCommitted()
+    } else {
       notifyDrawerWillHide()
       DrawerKeyboardHold.setDrawerSearching(false)
       drawerHost.view.endEditing(true)
@@ -772,36 +743,16 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
 #endif
     isCardMoving = true
     if TranscriptMotionTrace.isActive { TranscriptMotionTrace.shared.noteDrawerMoving(true) }
-    holdKeyboardIfShut()
-    // The card moves again: the keys come back up with it.
-    keyboardHold.bringKeysBack()
     suspendContent()
   }
 
   /// The card stops taking touches while the drawer moves or stays open.
-  /// Its field keeps its focus and the keyboard (`DrawerKeyboardHold`), or,
-  /// where it can't, it gives up the keyboard; UIKit holds on to the field
-  /// that had it.
   private func suspendContent() {
-    if !isContentSuspended { sessionWhenSuspended = contentSessionID }
-    if !keyboardHold.isHolding { pageStack.topView.endEditing(true) }
+    cardView.endEditing(true)
     // A drag closing the drawer takes the keyboard from its search too.
     DrawerKeyboardHold.setDrawerSearching(false)
     drawerHost.view.endEditing(true)
     setContentTouches(false)
-  }
-
-  /// A subagent pushed over the session lets go of the session's keyboard.
-  func pagesChanged() {
-    if pageStack.canGoBack { keyboardHold.letGo() }
-  }
-
-  /// A shut card about to move holds its keyboard: only the session's own
-  /// screen on a phone, never Catch Up's stack or a pushed subagent.
-  private func holdKeyboardIfShut() {
-    guard isPhoneDrawer, cardView.transform.tx == 0, catchUp == nil, !pageStack.canGoBack,
-          !isContentSuspended else { return }
-    keyboardHold.begin(content: contentHost.view)
   }
 
   /// The card stays under the finger: the same distance, the same frame.
@@ -861,7 +812,6 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
 #if DEBUG
     if velocity == 0 { DrawerKeyboardTrace.settleBegan(at: cardView.transform.tx) }
 #endif
-    if offset > 0 { holdKeyboardIfShut() } else { keyboardHold.bringKeysBack() }
     guard animated, !reducedMotion else {
       isCardMoving = false
       if TranscriptMotionTrace.isActive { TranscriptMotionTrace.shared.noteDrawerMoving(false) }
@@ -871,7 +821,6 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
       setContentInteractive(offset == 0)
       setDrawerAvailable(offset > 0)
       arrive(open: offset > 0)
-      if offset > 0 { keyboardHold.sendKeysAway() }
       return
     }
 
@@ -952,56 +901,30 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     }
     apply(offset: min(max(spring.position, 0), drawerWidth))
     if events.contains(.arrived) { arrive(open: open) }
-    // Resting open, the keys step out of the drawer's way.
-    if open, events.contains(.arrived) || settled { keyboardHold.sendKeysAway() }
     if settled {
       setContentInteractive(!open)
       setDrawerAvailable(open)
     }
   }
 
-  /// Closing onto the same session gives the keyboard back: the held field's
-  /// keys come back up (`DrawerKeyboardHold`), or re-enabling the card hands
-  /// it to the field that had it (UIKit promotes the first responder it
-  /// deferred).
-  /// After a switch to another session, or under a sheet presented meanwhile
-  /// (Settings, opened from the drawer, closes it), the keyboard stays down
-  /// until the composer is tapped (`DrawerKeyboard`).
   func setContentInteractive(_ interactive: Bool) {
-    // Opening without a spring (Reduce Motion, a programmatic open) never
-    // passed through the drag or the animated settle: suspend here too, so
-    // the session it opened on is known when it closes.
-    guard interactive else { return suspendContent() }
-    restoreContentTouches(givingKeyboardBack: DrawerKeyboard.restoresFocus(
-      openedOn: sessionWhenSuspended,
-      closedOn: contentSessionID,
-      sheetPresented: view.window?.rootViewController?.presentedViewController != nil
-    ))
-  }
-
-  /// `TouchRecovery` restores touches without giving the keyboard back: a
-  /// recovery never raises keys nobody asked for.
-  func restoreContentTouches(givingKeyboardBack restores: Bool = false) {
-    drawerHost.view.endEditing(true)
-    keyboardHold.endDrawerSearch()
-    setContentTouches(true)
-    sessionWhenSuspended = contentSessionID
-    if restores {
-      keyboardHold.giveBack()
+    if interactive {
+      restoreContentTouches()
     } else {
-      keyboardHold.letGo()
-      pageStack.topView.endEditing(true)
+      suspendContent()
     }
   }
 
-  /// Every screen in the card, pushed subagents included, takes touches or
-  /// not. Turning a view's touches off resigns the field inside it, so the
-  /// screen holding the keyboard keeps them: the drawer's scrim covers the
-  /// card whenever it's away.
+  func restoreContentTouches() {
+    drawerHost.view.endEditing(true)
+    keyboardHold.endDrawerSearch()
+    setContentTouches(true)
+  }
+
   func setContentTouches(_ enabled: Bool) {
     isContentSuspended = !enabled
     for page in pageStack.allViews {
-      page.isUserInteractionEnabled = enabled || keyboardHold.isHolding(in: page)
+      page.isUserInteractionEnabled = enabled
     }
     let regions: SafeAreaRegions = DrawerKeyboardHold.excludesKeyboard
       ? .container
@@ -1023,8 +946,6 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     super.viewDidDisappear(animated)
     notifyDrawerWillHide()
     pageStack.finishTransition()
-    // Leaving the screen (a server switch, the picker): nothing the hold did
-    // to the keyboard's window may outlive the drawer.
     keyboardHold.release()
     finishModeTransition()
     if view.window == nil {
@@ -1041,9 +962,8 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
   }
 
   private func keepKeyboardDownUnderDrawer() {
-    // A held field keeps its focus, with its keys down.
-    guard isContentSuspended, !keyboardHold.isHolding else { return }
-    view.endEditing(true)
+    guard isContentSuspended else { return }
+    cardView.endEditing(true)
   }
 
   private func stopSpring() {
@@ -1088,10 +1008,8 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
     drawerDimView.alpha = sidebarShown != nil ? 0 : DrawerDim.alpha(progress: progress, maximum: DrawerDim.maximum(for: traitCollection))
     drawerHost.view.transform = DrawerParallax.transform(progress: progress, width: drawerWidth, reducedMotion: reducedMotion || !isPhoneDrawer)
     applyAccessibilityAndHitTesting(drawerProgress: progress)
-    keyboardHold.follow(card: cardView, dim: progress, color: DrawerScrim.drawerColor.resolvedColor(with: traitCollection))
 #if DEBUG
     DrawerKeyboardTrace.sample(
-      hold: keyboardHold,
       card: cardView,
       content: contentHost.view,
       isRestingOpen: !isCardMoving && isPresented && progress >= 0.999
@@ -1172,8 +1090,17 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
   /// Choosing once in `gestureRecognizerShouldBegin` loses the touch when its
   /// earliest velocity sample is noisy, while simultaneous recognition makes
   /// the drawer visibly fight a scroll view.
+  private var allowsDrawerPan: Bool {
+    sidebarShown == nil && !DrawerKeyboardMonitor.shared.isKeyboardOnScreen
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    guard gestureRecognizer === panRecognizer, catchUp == nil else { return true }
+    return allowsDrawerPan && !DirectionalPanGestureRecognizer.startsOnTabBar(touch.view)
+  }
+
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-    gestureRecognizer !== panRecognizer || sidebarShown == nil || catchUp != nil
+    gestureRecognizer !== panRecognizer || catchUp != nil || allowsDrawerPan
   }
 
   func gestureRecognizer(

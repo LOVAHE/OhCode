@@ -208,8 +208,7 @@ struct DrawerUsagePage: View {
   let store: StoreOf<DrawerUsageFeature>
   let server: OpenCodeServer
   let navigator: SettingsNavigator
-  let sidebarShown: Bool?
-  let onOpenSessions: () -> Void
+  let sessionsButton: TabPageSessionsButton
   let query: String
   let models: [OpenCodeModel]
   let rememberedModels: [ModelDisplayNames.Entry]
@@ -220,9 +219,7 @@ struct DrawerUsagePage: View {
         list(now: context.date)
       }
       .refreshable { await store.send(.refreshTapped(server)).finish() }
-      .navigationTitle("Usage")
-      .navigationBarTitleDisplayMode(.inline)
-      .tabPageRoot(navigator: navigator, sidebarShown: sidebarShown, onOpenSessions: onOpenSessions)
+      .tabPageRoot("Usage", navigator: navigator, sessionsButton: sessionsButton)
     }
     .screenName("Usage")
   }

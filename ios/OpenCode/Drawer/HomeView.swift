@@ -85,15 +85,22 @@ struct HomeView: View {
         let drawerPresented: Binding<Bool> = usesSidebar ? .constant(false) : $isSessionDrawerPresented
         let onCatchUpOpen: (() -> Void)? = store.catchUp == nil ? nil : { _ = store.send(.catchUpOpenTapped) }
         let openSessions = {
+          if sidebarShown != true { _ = UIResponder.current?.resignFirstResponder() }
           if usesSidebar {
             store.send(.settings(.sidebarToggled))
           } else {
             setSessionDrawerPresented(true)
           }
         }
+        let noticeTapped = { (target: InAppNotice.Target) in
+          if target == .drawer, !usesSidebar { openSessions() }
+          store.send(.inAppNoticeTapped)
+        }
         let isTabbed = navigationStyle.showsTabBar
         let sessionContent = SessionTabs(
           store: store,
+          keyboard: drawerKeyboard,
+          windowBottomInset: drawerWindowBottom,
           isTabbed: isTabbed,
           sidebarShown: sidebarShown,
           focusesServers: settingsFocusesServers,
@@ -102,19 +109,14 @@ struct HomeView: View {
           searchScope: $tabSearchScope,
           onSelect: { tabTapped($0) },
           onOpenSessions: openSessions,
+          onNoticeTapped: noticeTapped,
           onOpenSession: { openTabSearchResult($0) },
           onEndSearch: { endTabSearch() }
         ) {
           SessionView(
             store: sessionStore,
             onOpenSessions: openSessions,
-            onNoticeTapped: { (target: InAppNotice.Target) in
-              // Several sessions: the drawer lists them all.
-              if target == .drawer, !usesSidebar {
-                setSessionDrawerPresented(true)
-              }
-              store.send(.inAppNoticeTapped)
-            },
+            onNoticeTapped: noticeTapped,
             onCatchUpOpen: onCatchUpOpen,
             listContext: openSessionContext,
             onConnectionAction: serverConnectionAction,

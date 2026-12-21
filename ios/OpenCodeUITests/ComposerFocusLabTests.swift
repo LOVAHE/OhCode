@@ -136,19 +136,21 @@ final class ComposerFocusLabTests: SessionLabUITestCase {
       return
     }
 
-    // The drawer opens over a focused composer and closes again.
     tap(message)
     XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
     try await Task.sleep(for: .milliseconds(800))
     mark("drawer-open")
     try await markSyncPoint(.now)
-    point(0.02, 0.42).press(forDuration: 0.05, thenDragTo: point(0.86, 0.42), withVelocity: 300, thenHoldForDuration: 0.2)
+    button("Open sessions").tap()
     try await waitUntil(timeout: 5) { self.firstDrawerRow.isHittable }
+    try await waitUntil(timeout: 5) { !self.keyboard.exists }
     try await Task.sleep(for: .milliseconds(900))
     mark("drawer-close")
     try await markSyncPoint(.now)
     app.buttons["Close session list"].tap()
+    try await waitUntil(timeout: 5) { !self.app.buttons["Close session list"].exists && self.button("Open sessions").exists }
     try await Task.sleep(for: .milliseconds(1200))
+    XCTAssertFalse(keyboard.exists)
     try await markSyncEnd()
 
     assertNoJumps(try await jumps())

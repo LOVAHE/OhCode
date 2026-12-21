@@ -745,7 +745,6 @@ extension SessionView {
     guard let textView,
           textView.window != nil,
           textView.isReachable(ignoringFade: false),
-          !DrawerKeyboardHold.isHeld(textView),
           !messageFieldFocused, !isCatchUpCard,
           !textView.isSuppressingFocusAfterSwipe,
           !textView.isFocusingFromSwipe,

@@ -47,9 +47,8 @@ struct SessionSettingsView: View {
           searchResults
         }
       }
-        .navigationTitle("Settings")
+        .tabPageRoot("Settings", navigator: navigator, sessionsButton: sessionsButton)
         .screenName("Settings")
-        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $searchSelection) { result in
           ScrollViewReader { proxy in
             destination(result.page)
@@ -64,14 +63,8 @@ struct SessionSettingsView: View {
               Button("Back", systemImage: "chevron.backward", action: onClose)
                 .accessibilityIdentifier("BackButton")
             }
-          } else if let sessionsButton {
-            ToolbarItem(placement: .topBarLeading) {
-              sessionsButton
-            }
-            .sharedBackgroundVisibility(.hidden)
           }
         }
-        .background { SettingsNavigationReader(navigator: navigator).frame(width: 0, height: 0) }
     }
     // One level at a time: a pushed page goes back to the one before it, and
     // only the root page closes Settings.

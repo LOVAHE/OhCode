@@ -95,41 +95,52 @@ final class DrawerKeyboardLabTests: SessionLabUITestCase {
   private func keepsTheComposerFocusedAndStill() async throws {
     try await startWithTheKeyboardUp()
     let before = cardEdges()
+    let keys = keyboard.frame
+    let opensBefore = (try? traced("opens", in: trace())) ?? 0
 
-    // Resting open, the keys sit beside the open drawer, still up.
-    try await dragDrawerOpen()
-    try await Task.sleep(for: .milliseconds(600))
-    XCTAssertTrue(keyboard.exists, "The keys stay up beside the open drawer")
-    let bottomTrace = app.descendants(matching: .any)["drawer-bottom-edge-trace"]
-    XCTAssertTrue(bottomTrace.waitForExistence(timeout: 2))
-    let bottomTraceValue = try XCTUnwrap(bottomTrace.value as? String)
-    XCTAssertTrue(bottomTraceValue.contains("kbOn=true"), "The drawer knows the keyboard is on screen: \(bottomTraceValue)")
-    XCTAssertTrue(bottomTraceValue.contains("bHid=true"), "The displaced system pocket is hidden while the keyboard is up: \(bottomTraceValue)")
-    capture("drawer-open-keys-beside\(reducesMotion ? "-reduced-motion" : "")")
+    point(0.06).press(forDuration: 0.05, thenDragTo: point(0.86, 0.42), withVelocity: 300, thenHoldForDuration: 0.4)
+    try await Task.sleep(for: .milliseconds(400))
+    XCTAssertFalse(app.buttons["Close session list"].exists, "Swiping does not open the drawer while the keyboard is up")
+    XCTAssertFalse(drawerRow("ses_lab_other_login").isHittable)
+    XCTAssertTrue(keyboard.exists, "Blocked drag keeps the keyboard up")
+    XCTAssertTrue(composerHasFocus, "Blocked drag keeps composer focus")
+    XCTAssertEqual(try traced("opens", in: trace()), opensBefore, accuracy: 0.5, "Blocked drag never starts opening the drawer")
+    let afterBlocked = cardEdges()
+    XCTAssertEqual(afterBlocked.composer, before.composer, accuracy: 1)
+    XCTAssertEqual(afterBlocked.lastRow, before.lastRow, accuracy: 1)
 
-    // Closing onto the same session slides the keys back with the card, and
-    // the card is exactly where it was.
-    app.buttons["Close session list"].tap()
-    try await expectBackAsBefore(before, "Closing the drawer")
-
-    // A drag released short of halfway never touches the keyboard.
     point(0.06).press(forDuration: 0.05, thenDragTo: point(0.3, 0.42), withVelocity: 200, thenHoldForDuration: 0.3)
-    assertStill(try await composerTopsAsTheKeysReturn(), at: before.composer, "A drag that falls back")
+    assertStill(try await composerTopsAsTheKeysReturn(), at: before.composer, "A short drag while the keyboard is up")
+    XCTAssertFalse(app.buttons["Close session list"].exists)
     XCTAssertTrue(keyboard.exists)
     XCTAssertTrue(composerHasFocus)
 
-    // The drawer button opens it the same way.
-    // Not `tap(_:)`: with the keys up its reveal may scroll the transcript,
-    // which takes the keyboard down.
     button("Open sessions").tap()
     try await waitUntil(timeout: 5) { self.drawerRow("ses_lab_other_login").isHittable }
-    XCTAssertTrue(keyboard.exists)
-    app.buttons["Close session list"].tap()
-    try await expectBackAsBefore(before, "Closing after the button")
+    try await waitUntil(timeout: 5) { !self.keyboard.exists }
+    try await Task.sleep(for: .milliseconds(500))
+    let bottomTrace = app.descendants(matching: .any)["drawer-bottom-edge-trace"]
+    XCTAssertTrue(bottomTrace.waitForExistence(timeout: 2))
+    let bottomTraceValue = try XCTUnwrap(bottomTrace.value as? String)
+    XCTAssertTrue(bottomTraceValue.contains("kbOn=false"), "Opening via button dismisses the keyboard: \(bottomTraceValue)")
+    XCTAssertTrue(bottomTraceValue.contains("bHid=false"), "System bottom pocket stays active once the keyboard dismisses: \(bottomTraceValue)")
+    capture("drawer-open-keys-beside\(reducesMotion ? "-reduced-motion" : "")")
 
-    // Every frame the keys followed it, their left edge was the card's.
-    let trace = trace()
-    XCTAssertLessThanOrEqual(try traced("gap", in: trace), 1, "The keys strayed from the card's edge: \(trace)")
+    app.buttons["Close session list"].tap()
+    try await waitUntil(timeout: 5) { !self.app.buttons["Close session list"].exists && self.message.isHittable }
+    try await Task.sleep(for: .milliseconds(600))
+    XCTAssertFalse(keyboard.exists, "Closing onto the same session does not restore the keyboard")
+    XCTAssertFalse(composerHasFocus)
+
+    try await dragDrawerOpen()
+    XCTAssertFalse(keyboard.exists)
+    app.buttons["Close session list"].tap()
+    try await waitUntil(timeout: 5) { !self.app.buttons["Close session list"].exists && self.message.isHittable }
+    XCTAssertFalse(keyboard.exists)
+
+    tap(message)
+    try await expectBackAsBefore(before, "Manually focusing the composer")
+    XCTAssertEqual(keyboard.frame.minX, keys.minX, accuracy: 2)
   }
 
   /// The keys are back up, the composer focused, and the card at rest
@@ -146,11 +157,16 @@ final class DrawerKeyboardLabTests: SessionLabUITestCase {
 
   func testSwitchingSessionsFromTheDrawerLandsWithTheKeyboardDown() async throws {
     try await startWithTheKeyboardUp()
-    try await dragDrawerOpen()
-    try await Task.sleep(for: .milliseconds(600))
+    point(0.06).press(forDuration: 0.05, thenDragTo: point(0.86, 0.42), withVelocity: 300, thenHoldForDuration: 0.3)
+    try await Task.sleep(for: .milliseconds(400))
+    XCTAssertFalse(app.buttons["Close session list"].exists, "Swiping stays blocked while the keyboard is up")
+    XCTAssertTrue(keyboard.exists)
+
+    button("Open sessions").tap()
+    try await waitUntil(timeout: 5) { self.drawerRow("ses_lab_other_login").isHittable && !self.keyboard.exists }
+    try await Task.sleep(for: .milliseconds(400))
 
     tap(drawerRow("ses_lab_other_login"))
-    // As the card slides back in, its composer only moves sideways.
     var tops: [CGFloat] = []
     let deadline = Date().addingTimeInterval(1.2)
     try await Task.sleep(for: .milliseconds(150))
@@ -169,20 +185,9 @@ final class DrawerKeyboardLabTests: SessionLabUITestCase {
     }
     capture("switch-keyboard-down")
 
-    // Frame by frame, from the tap until the keyboard had gone: the keys
-    // were never drawn over the incoming card (past the screen's edge), the card
-    // never laid out around the keyboard, and its composer never moved.
-    let trace = trace()
-    XCTAssertGreaterThan(try traced("frames", in: trace), 0, "\(trace)")
-    if trace["keys"] != "none" {
-      XCTAssertGreaterThanOrEqual(try traced("keys", in: trace), app.frame.width - 1, "The keys came into the incoming card: \(trace)")
-    }
-    XCTAssertLessThanOrEqual(try traced("inset", in: trace), try traced("rest", in: trace) + 0.5, "The incoming card laid out around the keyboard: \(trace)")
-    XCTAssertNotEqual(trace["composer"], "none", "The composer was measured as the card closed: \(trace)")
-    XCTAssertLessThanOrEqual(try traced("composer", in: trace), 1, "The incoming card's composer moved: \(trace)")
-
     tap(message)
     XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "A tap on the composer brings the keyboard")
+    XCTAssertTrue(composerHasFocus)
   }
 
   func testDrawerSearchKeepsTheSessionCardAndComposerStill() async throws {
@@ -261,20 +266,18 @@ final class DrawerKeyboardCompareTests: SessionLabUITestCase {
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     try await Task.sleep(for: .seconds(1))
 
-    // A slow drag open, held mid-way, then back onto the same session.
     try await markSyncPoint()
-    point(0.06).press(forDuration: 0.05, thenDragTo: point(0.5, 0.41), withVelocity: 160, thenHoldForDuration: 0.8)
+    button("Open sessions").tap()
+    XCTAssertTrue(drawerRow("ses_lab_other_login").waitForExistence(timeout: 5))
     try await Task.sleep(for: .seconds(1.2))
     try await markSyncPoint()
     app.buttons["Close session list"].tap()
     try await Task.sleep(for: .seconds(1.5))
 
-    // Released short of halfway: it falls back.
     try await markSyncPoint()
     point(0.06).press(forDuration: 0.05, thenDragTo: point(0.3, 0.41), withVelocity: 160, thenHoldForDuration: 0.4)
     try await Task.sleep(for: .seconds(1.5))
 
-    // Open, then another session.
     try await markSyncPoint()
     point(0.06).press(forDuration: 0.05, thenDragTo: point(0.86, 0.41), withVelocity: 300, thenHoldForDuration: 0.2)
     XCTAssertTrue(drawerRow("ses_lab_other_login").waitForExistence(timeout: 5))

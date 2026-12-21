@@ -108,9 +108,19 @@ struct SessionTabSearchPage<Content: View>: View {
 struct TabPageSessionsButton: View {
   let sidebarShown: Bool?
   let badge: DrawerBadge?
+  let notice: InAppNotice?
   let action: () -> Void
+  let onNoticeTapped: (InAppNotice.Target) -> Void
+  var onVisibility: (Bool) -> Void = { _ in }
+  var maxWidth: CGFloat = 0
 
   var body: some View {
+    control
+      .onAppear { onVisibility(true) }
+      .onDisappear { onVisibility(false) }
+  }
+
+  @ViewBuilder private var control: some View {
     let size = HeaderBlurTunables.buttonSize.value
     if sidebarShown != nil {
       Button(action: action) {
@@ -122,29 +132,70 @@ struct TabPageSessionsButton: View {
           .overlay(alignment: .topTrailing) { DrawerBadgeDot(badge: badge) }
       }
       .buttonStyle(.plain)
+      .keyboardShortcut(KeyboardShortcut("s", modifiers: [.command, .control]))
       .accessibilityLabel(sidebarShown == true ? "Hide sidebar" : "Show sidebar")
+      .accessibilityValue(badge == .attention ? "A session needs your input" : badge == .unread ? "Unread sessions" : "")
+      .accessibilityShowsLargeContentViewer {
+        Label(sidebarShown == true ? "Hide sidebar" : "Show sidebar", systemImage: "sidebar.left")
+      }
     } else {
-      DrawerButton(badge: badge, notice: nil, maxWidth: size, size: size, onOpenSessions: action, onNoticeTapped: { _ in })
+      DrawerButton(
+        badge: badge, notice: notice, maxWidth: max(size, maxWidth), size: size,
+        onOpenSessions: action, onNoticeTapped: onNoticeTapped
+      )
     }
   }
 }
 
-extension View {
-  func tabPageRoot(navigator: SettingsNavigator, sessionsButton: TabPageSessionsButton) -> some View {
-    toolbar {
-      ToolbarItem(placement: .topBarLeading) {
-        sessionsButton
-      }
-      .sharedBackgroundVisibility(.hidden)
+private struct TabPageHeader: View {
+  let title: LocalizedStringKey
+  let button: TabPageSessionsButton
+  @Environment(\.accessibilityReduceMotion) private var reducedMotion
+  @State private var rowWidth: CGFloat = 0
+
+  var body: some View {
+    let size = HeaderBlurTunables.buttonSize.value
+    HStack(spacing: 10) {
+      leading
+        .zIndex(1)
+      Text(title)
+        .font(.headline)
+        .lineLimit(1)
+        .accessibilityAddTraits(.isHeader)
+        .steppingAside(button.notice != nil, reducedMotion: reducedMotion)
+        .frame(maxWidth: .infinity)
+      Color.clear.frame(width: size, height: size)
     }
-    .background { SettingsNavigationReader(navigator: navigator).frame(width: 0, height: 0) }
+    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
+    .sessionHeaderPlacement()
   }
 
-  func tabPageRoot(navigator: SettingsNavigator, sidebarShown: Bool?, onOpenSessions: @escaping () -> Void) -> some View {
-    tabPageRoot(
-      navigator: navigator,
-      sessionsButton: TabPageSessionsButton(sidebarShown: sidebarShown, badge: nil, action: onOpenSessions)
-    )
+  private var leading: TabPageSessionsButton {
+    var leading = button
+    leading.maxWidth = rowWidth
+    return leading
+  }
+}
+
+extension View {
+  func sessionHeaderPlacement(top: CGFloat = TranscriptMetrics.clustered) -> some View {
+    padding(.horizontal, 12)
+      .windowControlsClearance()
+      .padding(.top, top)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: .top)
+  }
+
+  func tabPageRoot(_ title: LocalizedStringKey, navigator: SettingsNavigator, sessionsButton: TabPageSessionsButton?) -> some View {
+    navigationTitle(title)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbarVisibility(sessionsButton == nil ? .automatic : .hidden, for: .navigationBar)
+      .safeAreaInset(edge: .top, spacing: 0) {
+        if let sessionsButton {
+          TabPageHeader(title: title, button: sessionsButton)
+        }
+      }
+      .background { SettingsNavigationReader(navigator: navigator).frame(width: 0, height: 0) }
   }
 }
 

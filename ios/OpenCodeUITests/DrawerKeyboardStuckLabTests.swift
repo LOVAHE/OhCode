@@ -78,10 +78,9 @@ final class DrawerKeyboardStuckLabTests: SessionLabUITestCase {
 
   private func open(_ opening: Opening) {
     switch opening {
-    case .button:
-      // Not `tap(_:)`: with the keys up its reveal may scroll the transcript.
+    case .button, .midKeyboard, .afterTyping, .afterResume:
       button("Open sessions").tap()
-    case .fastSwipe, .midKeyboard, .afterTyping, .afterResume:
+    case .fastSwipe:
       point(0.06).press(forDuration: 0.02, thenDragTo: point(0.55, 0.42), withVelocity: .fast, thenHoldForDuration: 0)
     case .slowSwipe:
       point(0.06).press(forDuration: 0.05, thenDragTo: point(0.86, 0.42), withVelocity: 160, thenHoldForDuration: 0.4)
@@ -124,12 +123,32 @@ final class DrawerKeyboardStuckLabTests: SessionLabUITestCase {
     closeCard.tap()
     try await expect("the drawer closed onto the session", timeout: 3) { !self.closeCard.exists && self.message.exists }
 
-    // At the bottom with the keyboard up.
     message.tapDrawn()
     XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
     try await waitForComposerToSettle()
     let restingGap = bottomGap()
-    let opensBefore = trace()["opens"] ?? 0
+    var expectedOpens = trace()["opens"] ?? 0
+
+    func assertDrawerOpenCleanly(_ what: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+      try await expect("\(what): the drawer opened", timeout: 5, file: file, line: line) { self.drawerRow("ses_lab_other_login").isHittable }
+      try await expect("\(what): the keyboard dismissed", timeout: 5, file: file, line: line) { !self.keyboard.exists }
+      try await Task.sleep(for: .milliseconds(400))
+      expectedOpens += 1
+      let (top, highest) = controlsPosition()
+      XCTAssertEqual(top, rest, accuracy: 1, "\(what): the controls sit at the drawer's bottom", file: file, line: line)
+      XCTAssertGreaterThanOrEqual(highest, rest - 1, "\(what): the controls never rose above their rest (highest \(highest))", file: file, line: line)
+      XCTAssertEqual(newSession.frame.minY, restingNewSession.minY, accuracy: 1, "\(what): New Session sits at the bottom safe area", file: file, line: line)
+      let measured = trace()
+      XCTAssertEqual(measured["opens"] ?? 0, expectedOpens, "\(what): the opening was traced: \(measured)", file: file, line: line)
+      XCTAssertLessThanOrEqual(measured["cardShort"] ?? .infinity, restingCardShort + 1, "\(what): the card shrank above the keys: \(measured)", file: file, line: line)
+    }
+
+    func closeAndExpectKeyboardDown(_ what: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+      closeCard.tap()
+      try await expect("\(what): the drawer closed onto the session", timeout: 3, file: file, line: line) { !self.closeCard.exists && self.message.exists }
+      try await Task.sleep(for: .milliseconds(350))
+      XCTAssertFalse(keyboard.exists, "\(what): closing does not automatically restore the keyboard", file: file, line: line)
+    }
 
     let cycles = 24
     for cycle in 0..<cycles {
@@ -137,15 +156,12 @@ final class DrawerKeyboardStuckLabTests: SessionLabUITestCase {
       let what = "Cycle \(cycle + 1) (\(opening))"
       switch opening {
       case .midKeyboard:
-        // Opened while the keyboard is still rising: the composer tapped (or
-        // the keyboard coming back from the last close) and swiped at once.
         if !keyboard.exists { message.tapDrawn() }
       case .afterTyping:
         if !keyboard.exists { message.tapDrawn() }
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "\(what): the composer takes the keyboard")
         message.typeText("a")
       case .afterResume:
-        // Back to the app to find the keyboard still up, as Kit does.
         if !keyboard.exists { message.tapDrawn() }
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "\(what): the composer takes the keyboard")
         XCUIDevice.shared.press(.home)
@@ -159,33 +175,38 @@ final class DrawerKeyboardStuckLabTests: SessionLabUITestCase {
         try await Task.sleep(for: .milliseconds(350))
       }
 
-      open(opening)
-      try await expect("\(what): the drawer opened", timeout: 5) { self.drawerRow("ses_lab_other_login").isHittable }
-      try await Task.sleep(for: .milliseconds(500))
-      if cycle == 0 {
-        let still = XCTAttachment(screenshot: app.screenshot())
-        still.name = "drawer-open-keyboard-up"
-        still.lifetime = .keepAlways
-        add(still)
-      }
-      // The composer keeps its focus and its keys, which rest with the card.
-      XCTAssertTrue(keyboard.exists, "\(what): the keyboard stays up with the card")
-      let (top, highest) = controlsPosition()
-      XCTAssertEqual(top, rest, accuracy: 1, "\(what): the controls sit at the drawer's bottom")
-      XCTAssertGreaterThanOrEqual(highest, rest - 1, "\(what): the controls never rose above their rest (highest \(highest))")
-      XCTAssertEqual(newSession.frame.minY, restingNewSession.minY, accuracy: 1, "\(what): New Session sits at the bottom safe area")
-      let measured = trace()
-      XCTAssertEqual(measured["opens"] ?? 0, opensBefore + CGFloat(cycle + 1), "\(what): the opening was traced: \(measured)")
-      XCTAssertLessThanOrEqual(measured["keysStray"] ?? .infinity, 2, "\(what): resting open, the keys were drawn away from the card, over the drawer: \(measured)")
-      XCTAssertLessThanOrEqual(measured["cardShort"] ?? .infinity, restingCardShort + 1, "\(what): the card shrank above the keys: \(measured)")
-      XCTAssertLessThanOrEqual(measured["openGap"] ?? .infinity, 6, "\(what): the transcript moved against the composer as the drawer opened: \(measured)")
+      if opening == .fastSwipe || opening == .slowSwipe {
+        open(opening)
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertFalse(closeCard.exists, "\(what): swiping stays blocked while the keyboard is up")
+        XCTAssertFalse(drawerRow("ses_lab_other_login").isHittable, "\(what): the drawer stays shut while the keyboard is up")
+        XCTAssertTrue(keyboard.exists, "\(what): blocked swipe keeps the keyboard up")
+        XCTAssertEqual(trace()["opens"] ?? 0, expectedOpens, "\(what): blocked swipe never opens the drawer")
 
-      closeCard.tap()
-      try await expect("\(what): the drawer closed onto the session", timeout: 3) { !self.closeCard.exists && self.message.exists }
-      XCTAssertTrue(keyboard.waitForExistence(timeout: 3), "\(what): the keyboard is still up after closing")
-      try await waitForComposerToSettle()
-      XCTAssertEqual(bottomGap(), restingGap, accuracy: 2, "\(what): still at the bottom after closing")
+        button("Open sessions").tap()
+        try await assertDrawerOpenCleanly("\(what) button")
+        try await closeAndExpectKeyboardDown("\(what) after button")
+
+        open(opening)
+        try await assertDrawerOpenCleanly("\(what) restored swipe")
+        try await closeAndExpectKeyboardDown("\(what) after restored swipe")
+      } else {
+        open(opening)
+        try await assertDrawerOpenCleanly(what)
+        if cycle == 0 {
+          let still = XCTAttachment(screenshot: app.screenshot())
+          still.name = "drawer-open-keyboard-dismissed"
+          still.lifetime = .keepAlways
+          add(still)
+        }
+        try await closeAndExpectKeyboardDown(what)
+      }
     }
+
+    message.tapDrawn()
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "Manually focusing the composer reopens the keyboard")
+    try await waitForComposerToSettle()
+    XCTAssertEqual(bottomGap(), restingGap, accuracy: 2, "Still at the bottom after reopening the keyboard")
   }
 
   /// Kit's experiments on build 542, where reopening after a switch snapped.

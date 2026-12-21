@@ -27,6 +27,7 @@ struct SessionView: View {
   var onBack: (() -> Void)?
   var isChatTab = false
   @Environment(\.composerAccessory) var composerAccessory
+  @Environment(\.keyboardHidesTabBar) private var keyboardHidesTabBar
   @State var startedTask: SessionFeature.State.TaskIdentity?
   @Environment(\.scenePhase) var scenePhase
   @Environment(\.accessibilityReduceMotion) var reducedMotion
@@ -515,7 +516,7 @@ struct SessionView: View {
     #endif
     sessionWatchers
     .overlay { ComposerGeometryScope { photoPickerLayer } }
-    .toolbarVisibility(showsTabBar ? .automatic : .hidden, for: .tabBar)
+    .toolbarVisibility(showsTabBar && !keyboardHidesTabBar ? .automatic : .hidden, for: .tabBar)
     .onChange(of: composerRestsInAccessory, initial: true) { _, rests in
       composerAccessory?.rests = rests
     }

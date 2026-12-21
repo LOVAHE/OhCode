@@ -9,6 +9,7 @@ private struct DrawerArchivedTrigger: Equatable {
 }
 
 extension HomeView {
+  var drawerKeyboard: DrawerKeyboardMonitor { DrawerKeyboardMonitor.shared }
 
   /// The drawer, the root of a navigation stack, so the Archived page
   /// pushes over it.
@@ -26,12 +27,11 @@ extension HomeView {
     DrawerTuningRegistration.registerIfNeeded()
     let headerTop = drawerHeaderTop
     let footerBottom = drawerFooterBottom(windowBottom: insets.bottom)
-    // When a keyboard is on screen (held beside the open drawer, sliding with
-    // the card, or rising/falling), UIKit's `UIScrollView` clamps its bottom
+    // When a keyboard is on screen, UIKit's `UIScrollView` clamps its bottom
     // scroll-edge pocket to the keyboard's top while `.safeAreaBar` stays at
     // the drawer's bottom, inverting the pocket mid-list. `DrawerFooterBackdrop`
     // anchors the blur and fade to the controls at the drawer's bottom instead.
-    let customBottom = DrawerTunables.bottomMode.value == .custom || DrawerKeyboardMonitor.shared.isKeyboardOnScreen
+    let customBottom = DrawerTunables.bottomMode.value == .custom || drawerKeyboard.isKeyboardOnScreen
     return sessionList(width: width, insets: insets, footerBottom: footerBottom, customBottom: customBottom)
     .modifier(DrawerListPerfProbe.Marker())
     // The title and search, and New Session and Settings, lie over the list
@@ -115,7 +115,6 @@ extension HomeView {
       select: { selectSession($0) },
       menu: { rowMenu($0, isPinned: $1) },
       openCatchUp: {
-        DrawerKeyboardHold.cardWillChange()
         closeSessionDrawer()
         store.send(.catchUpTapped)
       },
@@ -221,7 +220,6 @@ extension HomeView {
 
   func startNewSessionFromDrawer() {
     guard store.connectionStatus != .disconnected else { return }
-    DrawerKeyboardHold.cardWillChange()
     endSearch()
     closeSessionDrawer()
     store.send(.newSessionTapped)
@@ -337,8 +335,6 @@ extension HomeView {
   }
 
   private func selectSession(_ sessionID: String) {
-    // Another session opens with the keyboard down from its first frame.
-    if sessionID != selectedSessionID { DrawerKeyboardHold.cardWillChange() }
     // An uncached session keeps the old one's card until it loads; the
     // drawer closes onto the one chosen, in the same update.
     chosenSessionID = sessionID
@@ -355,7 +351,6 @@ extension HomeView {
   func selectSessionFromShortcut(_ sessionID: String) {
     showSessionPage()
     guard store.topDetail?.session?.id != sessionID else { return }
-    DrawerKeyboardHold.cardWillChange()
     if selectedSessionID != sessionID { chosenSessionID = sessionID }
     store.send(.sessionTapped(sessionID))
     endSearch()

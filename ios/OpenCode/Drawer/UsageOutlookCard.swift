@@ -126,7 +126,6 @@ final class UsageRippleRenderer: NSObject, MTKViewDelegate, DotScopeMetalRendere
   private var startedAt: CFTimeInterval?
   var isDark = true
   var isStill = false
-  private(set) var isSettled = false
 
   nonisolated private static let sharedPipeline = DotScopeMetalShared.make(fragment: "usageRippleFragment")
 
@@ -149,11 +148,11 @@ final class UsageRippleRenderer: NSObject, MTKViewDelegate, DotScopeMetalRendere
   }
 
   func resetClock() {
-    if !isSettled { startedAt = nil }
+    startedAt = nil
   }
 
   func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-    if isStill || isSettled { view.setNeedsDisplay() }
+    if isStill { view.setNeedsDisplay() }
   }
 
   nonisolated static func wave(energy: Float) -> (wavelength: Float, amplitude: Float, sharpness: Float, duration: Float) {
@@ -181,22 +180,19 @@ final class UsageRippleRenderer: NSObject, MTKViewDelegate, DotScopeMetalRendere
     let wave = Self.wave(energy: config.energy)
     let centre = SIMD2<Float>(widthPt / 2, heightPt / 2)
     let reach = (centre.x * centre.x + centre.y * centre.y).squareRoot() + 2 * wave.wavelength
-    let progress: Float
-    if isStill {
-      progress = 1
-    } else {
-      let now = AnimationTimeScale.shared.now()
-      let start = startedAt ?? now
-      startedAt = start
-      progress = min(1, Float(now - start) / wave.duration)
-    }
-    isSettled = progress >= 1
+    let now = AnimationTimeScale.shared.now()
+    let start = startedAt ?? now
+    startedAt = start
+    let elapsed = isStill ? wave.duration : max(0, Float(now - start))
+    let progress = min(1, elapsed / wave.duration)
     let eased = 1 - (1 - progress) * (1 - progress)
+    let cycles = 2 * elapsed / wave.duration
+    let phase = progress < 1 ? cycles : cycles.truncatingRemainder(dividingBy: 1)
 
     let uniforms = Uniforms(
       grid: [pitchPx, cols, rows, scale],
       origin: [originX, originY, widthPt, heightPt],
-      wave: [reach * eased, wave.wavelength, wave.amplitude, wave.sharpness],
+      wave: [reach * eased + phase * wave.wavelength, wave.wavelength, wave.amplitude, wave.sharpness],
       look: [isDark ? 1 : 0, eased, config.cornerRadius, config.highContrast ? 1.25 : 1],
       centre: [centre.x, centre.y, max(config.clear.x, 1), max(config.clear.y, 1)],
       tint: config.tint, tintCore: config.tintCore, ink: config.ink

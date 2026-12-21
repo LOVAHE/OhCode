@@ -3,6 +3,11 @@ import SwiftUI
 
 nonisolated enum SessionTabsMetrics {
   static let composerGap: CGFloat = 10
+
+  static func bottomAdjustment(windowInset: CGFloat, isPhone: Bool, keyboardVisible: Bool) -> CGFloat {
+    guard isPhone, !keyboardVisible, windowInset >= 34 else { return 0 }
+    return -11
+  }
 }
 
 nonisolated enum SessionTabItem: Hashable, Sendable {
@@ -12,6 +17,8 @@ nonisolated enum SessionTabItem: Hashable, Sendable {
 
 struct SessionTabs<Chat: View>: View {
   @Bindable var store: StoreOf<HomeFeature>
+  let keyboard: DrawerKeyboardMonitor
+  let windowBottomInset: CGFloat
   let isTabbed: Bool
   let sidebarShown: Bool?
   let focusesServers: Bool
@@ -20,6 +27,7 @@ struct SessionTabs<Chat: View>: View {
   @Binding var searchScope: SessionSearchScope
   let onSelect: (SessionTabBarTab) -> Void
   let onOpenSessions: () -> Void
+  let onNoticeTapped: (InAppNotice.Target) -> Void
   let onOpenSession: (String) -> Void
   let onEndSearch: () -> Void
   @ViewBuilder let chat: Chat
@@ -32,6 +40,8 @@ struct SessionTabs<Chat: View>: View {
   @State private var composerAccessory = TabAccessoryBridge()
   @State private var usageAccessory = TabAccessoryBridge()
   @State private var settingsAccessory = TabAccessoryBridge()
+  @State private var searchVisible = false
+  @State private var searchOwnsKeyboard = false
 
   private var usageStore: StoreOf<DrawerUsageFeature> {
     usageSlot.make {
@@ -66,10 +76,14 @@ struct SessionTabs<Chat: View>: View {
   }
 
   private var tabs: some View {
-    TabView(selection: selection) {
+    let keyboardVisible = keyboard.isKeyboardOnScreen
+    let searchActive = isSearching || searchVisible
+    let hidesBar = keyboardVisible && !searchActive && !searchOwnsKeyboard
+    return TabView(selection: selection) {
       Tab(SessionTabBarTab.chat.title, systemImage: SessionTabBarTab.chat.symbol, value: SessionTabItem.page(.chat)) {
         chat
           .environment(\.composerAccessory, composerAccessory)
+          .environment(\.keyboardHidesTabBar, hidesBar)
       }
       Tab(SessionTabBarTab.usage.title, systemImage: SessionTabBarTab.usage.symbol, value: SessionTabItem.page(.usage)) {
         SessionTabSearchPage(placeholder: SessionTabBarTab.usage.searchPlaceholder, query: $usageQuery, navigator: usageNavigator, accessory: usageAccessory) { query in
@@ -79,14 +93,14 @@ struct SessionTabs<Chat: View>: View {
             store: usageStore,
             server: store.server,
             navigator: usageNavigator,
-            sidebarShown: sidebarShown,
-            onOpenSessions: onOpenSessions,
+            sessionsButton: sessionsButton(for: .usage),
             query: query,
             models: models,
             rememberedModels: models.isEmpty ? session?.modelDisplayNamesByServer[store.server.persistenceID]?.entries ?? [] : []
           )
         }
         .environment(\.isScreenHidden, isSearching || store.selectedTab != .usage)
+        .toolbarVisibility(hidesBar ? .hidden : .automatic, for: .tabBar)
       }
       Tab(SessionTabBarTab.settings.title, systemImage: SessionTabBarTab.settings.symbol, value: SessionTabItem.page(.settings)) {
         SessionTabSearchPage(placeholder: SessionTabBarTab.settings.searchPlaceholder, query: $settingsQuery, navigator: settingsNavigator, accessory: settingsAccessory) { query in
@@ -94,18 +108,21 @@ struct SessionTabs<Chat: View>: View {
             .id(settingsIdentity)
         }
         .environment(\.isScreenHidden, isSearching || store.selectedTab != .settings)
+        .toolbarVisibility(hidesBar ? .hidden : .automatic, for: .tabBar)
       }
       Tab(value: SessionTabItem.search, role: .search) {
-        SessionSearchResults(store: store, scope: searchScope, sessionsButton: sessionsButton, onOpen: onOpenSession)
+        SessionSearchResults(store: store, scope: searchScope, sessionsButton: sessionsButton(for: nil), onOpen: onOpenSession)
           .searchable(text: $store.search)
           .searchScopes($searchScope) {
             ForEach(SessionSearchScope.allCases) { Text($0.title).tag($0) }
           }
+          .onAppear { searchVisible = true }
+          .onDisappear { searchVisible = false }
       }
     }
     .tint(ThemePalette.accent)
     .tabBarMinimizeBehavior(.onScrollUp)
-    .modifier(TabAccessorySlot(isEnabled: !isSearching && accessory.rests) {
+    .modifier(TabAccessorySlot(isEnabled: !searchActive && !keyboardVisible && accessory.rests) {
       switch store.selectedTab {
       case .chat:
         ComposerAccessoryFace(bridge: composerAccessory)
@@ -116,6 +133,15 @@ struct SessionTabs<Chat: View>: View {
       }
     })
     .tabViewSearchActivation(.searchTabSelection)
+    .safeAreaPadding(.bottom, SessionTabsMetrics.bottomAdjustment(
+      windowInset: windowBottomInset, isPhone: UIDevice.current.userInterfaceIdiom == .phone, keyboardVisible: keyboardVisible
+    ))
+    .onChange(of: keyboardVisible, initial: true) { _, visible in
+      searchOwnsKeyboard = visible && searchActive
+    }
+    .onChange(of: isSearching) { _, searching in
+      if searching { searchOwnsKeyboard = keyboardVisible }
+    }
     .onChange(of: store.selectedTab, initial: true) { _, tab in
       if tab == .usage { usageStore.send(.opened(store.server)) }
     }
@@ -158,16 +184,21 @@ struct SessionTabs<Chat: View>: View {
       home: store,
       navigator: settingsNavigator,
       onClose: nil,
-      sessionsButton: sessionsButton,
+      sessionsButton: sessionsButton(for: .settings),
       query: query
     )
   }
 
-  private var sessionsButton: TabPageSessionsButton {
+  private func sessionsButton(for tab: SessionTabBarTab?) -> TabPageSessionsButton {
     TabPageSessionsButton(
       sidebarShown: sidebarShown,
-      badge: sidebarShown == true ? nil : store.state.drawerBadge(excluding: store.sessionDetail?.session?.id),
-      action: onOpenSessions
+      badge: sidebarShown == true ? nil : store.state.drawerBadge(excluding: tab == nil ? store.sessionDetail?.session?.id : nil),
+      notice: tab == nil ? nil : store.inAppNotice,
+      action: onOpenSessions,
+      onNoticeTapped: onNoticeTapped,
+      onVisibility: { visible in
+        if let tab { store.send(.tabDrawerButtonVisible(tab, visible)) }
+      }
     )
   }
 }
@@ -183,6 +214,7 @@ final class TabAccessoryBridge {
 
 extension EnvironmentValues {
   @Entry var composerAccessory: TabAccessoryBridge? = nil
+  @Entry var keyboardHidesTabBar = false
 }
 
 private struct TabAccessorySlot<Face: View>: ViewModifier {

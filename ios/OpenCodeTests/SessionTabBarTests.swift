@@ -56,6 +56,14 @@ struct SessionTabBarTests {
     #expect(store.state.topDetail?.session?.id == "root")
   }
 
+  @Test func reservesHomeIndicatorAndDoesNotMoveKeyboardOrTabletLayout() {
+    #expect(SessionTabsMetrics.bottomAdjustment(windowInset: 34, isPhone: true, keyboardVisible: false) == -11)
+    #expect(SessionTabsMetrics.bottomAdjustment(windowInset: 34, isPhone: true, keyboardVisible: true) == 0)
+    #expect(SessionTabsMetrics.bottomAdjustment(windowInset: 34, isPhone: false, keyboardVisible: false) == 0)
+    #expect(SessionTabsMetrics.bottomAdjustment(windowInset: 0, isPhone: true, keyboardVisible: false) == 0)
+    #expect(SessionTabsMetrics.bottomAdjustment(windowInset: 21, isPhone: true, keyboardVisible: false) == 0)
+  }
+
   @Test func navigationDefaultsToTabBar() {
     @Shared(.sessionNavigationStyle) var style
     #expect(style == .tabBar)

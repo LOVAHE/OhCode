@@ -42,7 +42,7 @@ extension SessionDrawerViewController {
     if stage != nil, previous == nil {
       notifyDrawerWillHide()
       pageStack.finishTransition()
-      keyboardHold.letGo()
+      cardView.endEditing(true)
       if isPresented {
         isPresented = false
         onPresentationChanged(false)

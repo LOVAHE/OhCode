@@ -85,6 +85,15 @@ class DirectionalPanGestureRecognizer: UIPanGestureRecognizer {
     return .begin
   }
 
+  static func startsOnTabBar(_ view: UIView?) -> Bool {
+    var ancestor = view
+    while let current = ancestor {
+      if current is UITabBar { return true }
+      ancestor = current.superview
+    }
+    return false
+  }
+
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     // Under a pushed subagent the drawer pan cannot own a drag: even if left
     // wedged mid-gesture (p547), the next touch must end it before the

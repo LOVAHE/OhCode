@@ -267,9 +267,6 @@ struct ComposerTextInput: UIViewRepresentable {
       }
     }
     func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-      // A hardware keyboard must not type (or send) into the composer the
-      // open drawer covers while it holds the keyboard (`DrawerKeyboardHold`).
-      guard !DrawerKeyboardHold.isHeld(textView) else { return false }
       if textView.markedTextRange == nil,
          let view = textView as? ImagePasteTextView,
          let handler = view.longTextPasteHandler,
@@ -900,7 +897,6 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
   }
 
   override var keyCommands: [UIKeyCommand]? {
-    guard !DrawerKeyboardHold.isHeld(self) else { return nil }
     let commandReturn = UIKeyCommand(
       input: "\r",
       modifierFlags: .command,
@@ -919,12 +915,10 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
   }
 
   @objc func handleCommandReturn(_ sender: Any?) {
-    guard !DrawerKeyboardHold.isHeld(self) else { return }
     commandReturnHandler?()
   }
 
   @objc func handleShiftReturn(_ sender: Any?) {
-    guard !DrawerKeyboardHold.isHeld(self) else { return }
     performNonSendEdit {
       insertText("\n")
     }
@@ -948,7 +942,6 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
   }
 
   func pasteText(_ text: String) {
-    guard !DrawerKeyboardHold.isHeld(self) else { return }
     if PastedText.isLong(text), let handler = longTextPasteHandler {
       handler(text)
     } else {
@@ -974,11 +967,6 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
     autocompleteBridge?.onConfirmSelection?()
   }
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-    // Under the drawer no edit reaches the composer: cut and undo don't ask
-    // `shouldChangeTextIn`. Resigning still does: Settings sends it to the
-    // first responder, and refusing it here passed it up the chain, so the
-    // keyboard stayed up over Settings (OC-342).
-    guard !DrawerKeyboardHold.isHeld(self) || action == #selector(resignFirstResponder) else { return false }
     // `hasImages` answers without reading the pasteboard: reading its items
     // here (UIKit asks for every edit menu and key command) raised the system
     // "Allow Paste" alert while the reader was only typing or tapping Send.
@@ -991,8 +979,6 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
   }
 
   override func paste(_ sender: Any?) {
-    // Cmd-V from a hardware keyboard under the open drawer.
-    guard !DrawerKeyboardHold.isHeld(self) else { return }
     let providers = imageProviders()
     guard !providers.isEmpty else {
       // The reader asked to paste, so reading the pasteboard raises no alert.
@@ -1013,7 +999,6 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
   }
 
   override func paste(itemProviders: [NSItemProvider]) {
-    guard !DrawerKeyboardHold.isHeld(self) else { return }
     let providers = imageProviders(in: itemProviders)
     guard !providers.isEmpty else {
       let textProvider = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) })
@@ -1047,7 +1032,7 @@ final class ImagePasteTextView: UITextView, UITextDropDelegate {
     _ textDroppableView: UIView & UITextDroppable,
     willBecomeEditableForDrop drop: any UITextDropRequest
   ) -> UITextDropEditability {
-    DrawerKeyboardHold.isHeld(self) ? .no : .yes
+    .yes
   }
 
   func textDroppableView(

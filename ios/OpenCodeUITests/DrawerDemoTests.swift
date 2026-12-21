@@ -104,8 +104,6 @@ final class DrawerDemoTests: GauntletUITestCase {
     tap(settingsBackButton)
     try await beat(1.4)
 
-    // The keyboard up in a session, then the drawer swiped open over it: New
-    // Session and Settings stay at the drawer's bottom.
     try await markSyncPoint()
     tap(drawerRow(id(1)))
     let message = answerField(named: "Message")
@@ -116,12 +114,9 @@ final class DrawerDemoTests: GauntletUITestCase {
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     try await beat(1.2)
     try await markSyncPoint()
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.4)).press(
-      forDuration: 0.05,
-      thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.42)),
-      withVelocity: .default,
-      thenHoldForDuration: 0
-    )
+    button("Open sessions").tap()
+    XCTAssertTrue(app.buttons["Close session list"].waitForExistence(timeout: 5))
+    try await waitUntil(timeout: 5) { !self.app.keyboards.firstMatch.exists }
     try await beat(2.0)
     try await markSyncEnd()
   }
