@@ -133,6 +133,20 @@ nonisolated struct OMPReport: Codable, Equatable, Sendable {
     var errors: Int
   }
 
+  struct Activity: Codable, Equatable, Sendable {
+    struct Day: Codable, Equatable, Sendable {
+      var day: String
+      var tokens: Int
+    }
+
+    var lifetimeTokens: Int
+    var peakTokens: Int
+    var currentStreak: Int
+    var longestStreak: Int
+    var longestTaskMs: Double
+    var days: [Day]
+  }
+
   var generatedAt: Double
   var devices: [Device]
   var overall: Overall
@@ -142,11 +156,12 @@ nonisolated struct OMPReport: Codable, Equatable, Sendable {
   var timeSeries: [Point]
   var providers: [Provider]
   var tools: [Tool]
+  var activity: Activity?
 
   var generatedDate: Date { Self.date(generatedAt) }
 
   private enum CodingKeys: String, CodingKey {
-    case generatedAt, devices, overall, byModel, byFolder, byAgentType, timeSeries, providers, tools
+    case generatedAt, devices, overall, byModel, byFolder, byAgentType, timeSeries, providers, tools, activity
   }
 
   init(
@@ -158,7 +173,8 @@ nonisolated struct OMPReport: Codable, Equatable, Sendable {
     byAgentType: [AgentType] = [],
     timeSeries: [Point] = [],
     providers: [Provider] = [],
-    tools: [Tool] = []
+    tools: [Tool] = [],
+    activity: Activity? = nil
   ) {
     self.generatedAt = generatedAt
     self.devices = devices
@@ -169,6 +185,7 @@ nonisolated struct OMPReport: Codable, Equatable, Sendable {
     self.timeSeries = timeSeries
     self.providers = providers
     self.tools = tools
+    self.activity = activity
   }
 
   init(from decoder: any Decoder) throws {
@@ -182,6 +199,7 @@ nonisolated struct OMPReport: Codable, Equatable, Sendable {
     timeSeries = try container.decodeIfPresent([Point].self, forKey: .timeSeries) ?? []
     providers = try container.decodeIfPresent([Provider].self, forKey: .providers) ?? []
     tools = try container.decodeIfPresent([Tool].self, forKey: .tools) ?? []
+    activity = try container.decodeIfPresent(Activity.self, forKey: .activity)
   }
 
   static func date(_ milliseconds: Double) -> Date {

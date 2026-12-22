@@ -109,6 +109,7 @@ nonisolated extension OMPExtrasClient: DependencyKey, TestDependencyKey {
           query: [
             URLQueryItem(name: "device", value: selection.device),
             URLQueryItem(name: "range", value: selection.range.rawValue),
+            URLQueryItem(name: "timeZone", value: TimeZone.current.identifier),
           ],
           timeout: 30,
           headers: etag.map { ["If-None-Match": $0] } ?? [:],

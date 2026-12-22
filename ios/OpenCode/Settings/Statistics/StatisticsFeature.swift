@@ -20,6 +20,10 @@ nonisolated struct StatisticsCache: Codable, Equatable, Sendable {
     entries[selection.device]?[selection.range.rawValue]
   }
 
+  func activity(for device: String) -> OMPReport.Activity? {
+    entries[device]?.values.max { $0.checkedAt < $1.checkedAt }?.report.activity
+  }
+
   mutating func store(_ report: OMPReport, etag: String?, for selection: OMPReportSelection, at now: Date) {
     devices = report.devices
     let known = Set(report.devices.map(\.id) + [OMPReportSelection.allDevices, selection.device])
@@ -60,6 +64,10 @@ struct StatisticsFeature {
 
     var entry: StatisticsCache.Entry? {
       cacheByServer[server.persistenceID]?.entry(for: selection)
+    }
+
+    var activity: OMPReport.Activity? {
+      cacheByServer[server.persistenceID]?.activity(for: selection.device)
     }
   }
 

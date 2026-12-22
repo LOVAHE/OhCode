@@ -338,6 +338,32 @@ struct StatisticsTests {
     #expect(store.state.entry?.report == stored)
   }
 
+  @Test
+  func activityGridEndsThisWeekAndShadesByTheMostUsed() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    calendar.firstWeekday = 1
+    let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: 10)))
+    let activity = OMPReport.Activity(
+      lifetimeTokens: 230, peakTokens: 100, currentStreak: 1, longestStreak: 233, longestTaskMs: 60_900_000,
+      days: [.init(day: "2025-01-01", tokens: 100), .init(day: "2026-12-14", tokens: 100), .init(day: "2026-12-22", tokens: 30)]
+    )
+    let grid = TokenActivityGrid(activity, now: now, calendar: calendar)
+
+    #expect(grid.weeks.count == TokenActivityGrid.weekCount)
+    #expect(grid.weeks.allSatisfy { $0.days.count == 7 })
+    let last = grid.weeks[25].days
+    #expect(calendar.component(.day, from: last[2].date) == 22)
+    #expect(last.map { $0.levels[.daily] } == [0, 0, 2, 0, 0, 0, 0])
+    #expect(last.map { $0.levels[.weekly] } == [2, 2, 2, 0, 0, 0, 0])
+    #expect(last.map { $0.levels[.cumulative] } == [4, 4, 4, 0, 0, 0, 0])
+    #expect(grid.weeks[24].days[1].levels[.daily] == 4)
+    #expect(grid.weeks[0].days[0].levels[.cumulative] == 2)
+    #expect(grid.weeks.compactMap(\.month) == ["J", "A", "S", "O", "N", "D"])
+    #expect(activity.figures.map(\.value) == ["230", "100", "1 day", "233 days", "16h 55m"])
+    #expect(StatisticsText.duration(2_700) == "45m")
+  }
+
   private static func server() -> OpenCodeServer {
     OpenCodeServer(url: "https://statistics-\(UUID().uuidString.lowercased()).invalid", username: "user", password: "secret")
   }

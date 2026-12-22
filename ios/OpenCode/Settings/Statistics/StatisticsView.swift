@@ -16,6 +16,7 @@ struct StatisticsView: View {
     List {
       if !store.isUnsupported {
         devicePicker
+        if let activity = store.activity { TokenActivitySections(activity: activity) }
         periodSection
         if let entry = store.entry {
           dataSection(entry)
