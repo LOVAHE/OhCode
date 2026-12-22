@@ -14,15 +14,18 @@ struct UsageOutlookTests {
       {"id":"codex:week","label":"Weekly","window":null,"usedFraction":0.63,"resetsAt":1800010000000,"status":"ok"}]}]}
   """
 
-  private static func usage() throws -> OMPUsage {
-    try JSONDecoder().decode(OMPUsage.self, from: Data(usageJSON.utf8))
+  private static func usage(geminiUsed: Double = 0.4) throws -> OMPUsage {
+    let json = usageJSON.replacingOccurrences(of: "\"usedFraction\":0.4,", with: "\"usedFraction\":\(geminiUsed),")
+    return try JSONDecoder().decode(OMPUsage.self, from: Data(json.utf8))
   }
 
-  private static func window(_ id: String, projected: Double, advice: OMPUsageForecast.Pace.Advice? = nil) -> OMPUsageForecast.Window {
+  private static func window(
+    _ id: String, projected: Double, range: [Double]? = nil, advice: OMPUsageForecast.Pace.Advice? = nil
+  ) -> OMPUsageForecast.Window {
     OMPUsageForecast.Window(
       limitId: id,
       resetsAt: 1_800_010_000_000,
-      forecast: OMPUsageForecast.Projection(points: [], pace: OMPUsageForecast.Pace(projectedAtReset: projected, advice: advice))
+      forecast: OMPUsageForecast.Projection(points: [], pace: OMPUsageForecast.Pace(projectedAtReset: projected, range: range, advice: advice))
     )
   }
 
@@ -31,41 +34,44 @@ struct UsageOutlookTests {
   }
 
   @Test
-  func anySubscriptionRunningOutMeansUseLess() throws {
-    let outlook = try #require(UsageOutlook(usage: Self.usage(), forecast: Self.forecast([
-      ("anthropic", [Self.window("anthropic:5h", projected: 0.6), Self.window("anthropic:7d", projected: 0.9)]),
-      ("google-ai-ultra", [Self.window("google:day", projected: 3.03)]),
-      ("openai-codex", [Self.window("codex:week", projected: 0.7)]),
-    ])))
+  func aUsedUpSubscriptionLeavesTheVerdictToTheRest() throws {
+    let forecast = Self.forecast([
+      ("anthropic", [
+        Self.window("anthropic:5h", projected: 0.21, range: [0.11, 0.32]),
+        Self.window("anthropic:7d", projected: 0.43, range: [0.2, 0.65]),
+      ]),
+      ("google-ai-ultra", [Self.window("google:day", projected: 3.43, range: [2.35, 4.51], advice: .less)]),
+      ("openai-codex", [Self.window("codex:week", projected: 0.86, range: [0.64, 1.08], advice: .onPace)]),
+    ])
+    let outlook = try #require(UsageOutlook(usage: Self.usage(geminiUsed: 1), forecast: forecast))
+    #expect(outlook.title == "Use More")
+    #expect(abs(outlook.pressure - 0.645) < 1e-9)
+    #expect(outlook.accessibilityLabel == "Overall: use more — Claude and Codex together have room to spare")
 
+    let counted = try #require(UsageOutlook(usage: Self.usage(geminiUsed: 0.9), forecast: forecast))
+    #expect(counted.verdict == .pace(.less), "Not used up yet, it still counts")
+  }
+
+  @Test
+  func onlyUsedUpSubscriptionsMeanUseLess() throws {
+    let outlook = try #require(UsageOutlook(usage: Self.usage(geminiUsed: 1), forecast: Self.forecast([
+      ("google-ai-ultra", [Self.window("google:day", projected: 3.03, range: [2, 4], advice: .less)]),
+    ])))
     #expect(outlook.verdict == .pace(.less))
-    #expect(outlook.title == "Use Less")
-    #expect(outlook.pressure == 3.03)
     #expect(outlook.accessibilityLabel == "Overall: use less — Gemini runs out before reset")
   }
 
   @Test
-  func everySubscriptionWithRoomMeansUseMore() throws {
-    let outlook = try #require(UsageOutlook(usage: Self.usage(), forecast: Self.forecast([
-      ("anthropic", [Self.window("anthropic:7d", projected: 0.7)]),
-      ("google-ai-ultra", [Self.window("google:day", projected: 0.5)]),
-    ])))
-
-    #expect(outlook.verdict == .pace(.more))
-    #expect(outlook.pressure == 0.7)
-    #expect(outlook.accessibilityLabel == "Overall: use more — every subscription has room to spare")
-  }
-
-  @Test
-  func mixedRoomAndOnPaceMeansOnPace() throws {
-    let outlook = try #require(UsageOutlook(usage: Self.usage(), forecast: Self.forecast([
-      ("anthropic", [Self.window("anthropic:7d", projected: 1.0)]),
-      ("openai-codex", [Self.window("codex:week", projected: 0.4)]),
-    ])))
-
-    #expect(outlook.verdict == .pace(.onPace))
-    #expect(outlook.title == "On Pace")
-    #expect(outlook.accessibilityLabel == "Overall: on pace — nothing runs out before reset")
+  func subscriptionsAreWeighedTogether() throws {
+    func title(_ claude: (Double, [Double]), _ codex: (Double, [Double])) throws -> String {
+      try #require(UsageOutlook(usage: Self.usage(), forecast: Self.forecast([
+        ("anthropic", [Self.window("anthropic:7d", projected: claude.0, range: claude.1)]),
+        ("openai-codex", [Self.window("codex:week", projected: codex.0, range: codex.1)]),
+      ]))).title
+    }
+    #expect(try title((1.2, [1.1, 1.3]), (0.4, [0.3, 0.5])) == "Use More")
+    #expect(try title((1.2, [1.1, 1.3]), (0.9, [0.8, 1.0])) == "Use Less")
+    #expect(try title((1.0, [0.8, 1.3]), (0.8, [0.6, 1.0])) == "On Pace")
   }
 
   @Test
