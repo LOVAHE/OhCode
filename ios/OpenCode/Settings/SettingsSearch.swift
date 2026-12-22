@@ -6,6 +6,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
   case themes = "Theme"
   case sessions = "Sessions"
   case storage = "Storage"
+  case statistics = "Statistics"
   case models = "Models"
   case performance = "Performance"
   case controls = "Controls & Shortcuts"

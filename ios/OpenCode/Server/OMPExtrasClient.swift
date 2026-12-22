@@ -51,6 +51,11 @@ nonisolated struct OMPExtrasClient: Sendable {
   ) async throws(OpenCodeClientError) -> OMPUsageForecastFetch = { _, _ throws(OpenCodeClientError) in
     throw OpenCodeClientError(message: "Unstubbed")
   }
+  var report: @Sendable (
+    _ server: OpenCodeServer, _ selection: OMPReportSelection, _ etag: String?
+  ) async throws(OpenCodeClientError) -> OMPReportFetch = { _, _, _ throws(OpenCodeClientError) in
+    throw OpenCodeClientError(message: "Unstubbed")
+  }
   var billing: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> OMPBilling
   var transcribe: @Sendable (
     _ server: OpenCodeServer, _ audio: Data, _ mime: String, _ language: String?
@@ -85,6 +90,28 @@ nonisolated extension OMPExtrasClient: DependencyKey, TestDependencyKey {
           server: server
         )
         let payload: OpenCodeClient.DataPayload<OMPUsageForecast> = try OpenCodeClient.decoded(from: response)
+        return .updated(payload.data, etag: response.etag)
+      } catch {
+        if error.statusCode == 304 { return .notModified }
+        if error.isUnsupported || error.statusCode.map(OpenCodeClient.missingRouteStatuses.contains) == true {
+          return .unsupported
+        }
+        throw error
+      }
+    },
+    report: { server, selection, etag throws(OpenCodeClientError) in
+      do throws(OpenCodeClientError) {
+        let response = try await OpenCodeClient.perform(
+          path: "/api/omp/report",
+          query: [
+            URLQueryItem(name: "device", value: selection.device),
+            URLQueryItem(name: "range", value: selection.range.rawValue),
+          ],
+          timeout: 30,
+          headers: etag.map { ["If-None-Match": $0] } ?? [:],
+          server: server
+        )
+        let payload: OpenCodeClient.DataPayload<OMPReport> = try OpenCodeClient.decoded(from: response)
         return .updated(payload.data, etag: response.etag)
       } catch {
         if error.statusCode == 304 { return .notModified }

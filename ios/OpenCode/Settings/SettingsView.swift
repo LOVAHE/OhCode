@@ -152,6 +152,9 @@ struct SessionSettingsView: View {
       ) { home.send(.settings($0)) }
     case .storage:
       StorageView(home: home)
+    case .statistics:
+      StatisticsView(server: server)
+        .id(server.persistenceID)
     case .models:
       ModelVisibilitySettingsView(server: home.server)
     case .performance:
@@ -232,6 +235,12 @@ struct SessionSettingsView: View {
         }
         .accessibilityIdentifier("settings-sessions")
         StorageSettingsRow(home: home)
+        NavigationLink {
+          destination(.statistics)
+        } label: {
+          SettingsRow(SettingsPage.statistics.rawValue, symbol: "chart.bar.fill", color: .indigo)
+        }
+        .accessibilityIdentifier("settings-statistics")
         if ExperimentalFeature.hideModels.isActive(hideModelsExperiment) {
           NavigationLink {
             destination(.models)
