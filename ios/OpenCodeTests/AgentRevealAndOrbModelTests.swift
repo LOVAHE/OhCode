@@ -660,6 +660,32 @@ struct AgentRevealAndOrbModelTests {
     #expect(ledger.intent(id) == nil)
   }
 
+  @Test func theLedgerKeepsTheRunsJobLinesUntilTheNextRun() async {
+    let ledger = AgentActivityLedger.shared
+    let id = "ses_jobs_\(UUID().uuidString)"
+    let job = SessionJobLine(id: "j", name: "Run all tests", tail: "tests 174 tests", startedAt: 1_000, queued: false)
+    var changes = ledger.jobChanges(id).makeAsyncIterator()
+    ledger.record(.executionStarted(sessionID: id), at: 10)
+    ledger.record(.jobLinesUpdated(sessionID: id, lines: SessionJobLines(jobs: [job], more: 2)), at: 50)
+    #expect(await changes.next() != nil)
+    #expect(ledger.jobs(id).jobs == [job])
+    #expect(ledger.jobs(id).rowCount == 2)
+    #expect(ledger.record(id)?.activityAt == 10, "A job printing is not the agent's own activity")
+    ledger.record(.executionStarted(sessionID: id), at: 60)
+    #expect(await changes.next() != nil)
+    #expect(ledger.jobs(id).rowCount == 0)
+  }
+
+  @Test func jobClocksReadInTheirLargestUnits() {
+    func elapsed(_ seconds: Double) -> String {
+      SessionJobLine.elapsed(since: 1_000, at: Date(timeIntervalSince1970: 1 + seconds))
+    }
+    #expect(elapsed(-5) == "0s")
+    #expect(elapsed(59) == "59s")
+    #expect(elapsed(1_500) == "25m")
+    #expect(elapsed(3_720) == "1h 2m")
+  }
+
   @MainActor @Test func aResumedOrbDoesNotReplayWhatArrivedWhileItWasPaused() {
     let ledger = AgentActivityLedger.shared
     let id = "ses_resume_\(UUID().uuidString)"

@@ -218,7 +218,7 @@ extension HomeFeature {
         forwardRunState
       )
 
-    case .intentUpdated:
+    case .intentUpdated, .jobLinesUpdated:
       return .none
 
     case let .sessionRenamed(sessionID, title):

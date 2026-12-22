@@ -48,6 +48,7 @@ nonisolated enum OpenCodeServerEvent: Equatable, Sendable {
   /// ephemeral deltas before they cross into TCA.
   case contentBatch(sessionID: String, events: [OpenCodeLiveContentEvent])
   case intentUpdated(sessionID: String, text: String)
+  case jobLinesUpdated(sessionID: String, lines: SessionJobLines)
   /// A durable event changed projected history in a way that is cheaper and
   /// safer to settle from REST than to duplicate in the reducer.
   case messageInvalidated(sessionID: String)
@@ -86,6 +87,7 @@ nonisolated enum OpenCodeServerEvent: Equatable, Sendable {
          let .inputCancelled(sessionID, _),
          let .contentBatch(sessionID, _),
          let .intentUpdated(sessionID, _),
+         let .jobLinesUpdated(sessionID, _),
          let .messageInvalidated(sessionID),
          let .revertChanged(sessionID, _, _):
       return sessionID
@@ -298,7 +300,10 @@ actor EventBatcher {
   func receive(_ event: OpenCodeServerEvent) {
     guard !isTerminated else { return }
     AgentActivityLedger.shared.record(event)
-    if case .intentUpdated = event { return }
+    switch event {
+    case .intentUpdated, .jobLinesUpdated: return
+    default: break
+    }
     guard case let .contentBatch(sessionID, events) = event else {
       if let targetSessionID = event.targetSessionID {
         flush(sessionID: targetSessionID)
@@ -725,6 +730,7 @@ nonisolated extension OpenCodeClient {
       "session.step.started", "session.step.streamed", "session.step.ended", "session.step.failed",
       "session.text.started", "session.text.delta", "session.text.ended",
       "session.reasoning.started", "session.reasoning.delta", "session.reasoning.ended", "session.intent.updated",
+      "session.jobs.updated",
       "session.tool.input.started", "session.tool.input.delta", "session.tool.input.ended",
       "session.tool.called", "session.tool.progress", "session.tool.success", "session.tool.failed",
       "session.message.content.updated", "session.synthetic", "session.instructions.updated",
@@ -795,6 +801,8 @@ nonisolated extension OpenCodeClient {
       /// `session.inbox.enqueued`'s admitted item; one the app can't read
       /// leaves the rest of the event intact.
       var item: Lenient<InboxItem>?
+      var jobs: Lenient<[SessionJobLine]>?
+      var more: Int?
 
       /// A tool's text output, metadata and input, bounded as REST bounds
       /// them (`OpenCodeToolBounds`): the transcript keeps only that much, and
@@ -951,6 +959,9 @@ nonisolated extension OpenCodeClient {
     case "session.intent.updated":
       guard let id = envelope.data?.sessionID, let text = envelope.data?.text, !text.isEmpty else { return nil }
       return .intentUpdated(sessionID: id, text: text)
+    case "session.jobs.updated":
+      guard let id = envelope.data?.sessionID, let jobs = envelope.data?.jobs?.value else { return nil }
+      return .jobLinesUpdated(sessionID: id, lines: SessionJobLines(jobs: jobs, more: envelope.data?.more ?? 0))
     case "session.tool.input.started":
       guard let name = envelope.data?.name else { return nil }
       return toolContentEvent(envelope) { messageID, toolID, _ in

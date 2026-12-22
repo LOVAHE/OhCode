@@ -9,6 +9,14 @@ nonisolated enum ActivityLine {
   static func changes(_ sessionID: String) -> AsyncStream<Void> {
     AgentActivityLedger.shared.intentChanges(sessionID)
   }
+
+  static func jobs(_ sessionID: String) -> SessionJobLines {
+    AgentActivityLedger.shared.jobs(sessionID)
+  }
+
+  static func jobChanges(_ sessionID: String) -> AsyncStream<Void> {
+    AgentActivityLedger.shared.jobChanges(sessionID)
+  }
 }
 
 nonisolated struct ActivityTypewriter: Equatable, Sendable {
@@ -157,5 +165,87 @@ struct ActivityLineText: View {
       if next.rests(on: target) { return }
       try? await Task.sleep(for: .seconds(delay))
     }
+  }
+}
+
+nonisolated struct SessionJobLine: Decodable, Equatable, Identifiable, Sendable {
+  var id: String
+  var name: String
+  var tail: String
+  var startedAt: Double
+  var queued: Bool
+
+  static func elapsed(since startedAt: Double, at now: Date) -> String {
+    let seconds = max(0, Int(now.timeIntervalSince1970 - startedAt / 1000))
+    if seconds < 60 { return "\(seconds)s" }
+    if seconds < 3600 { return "\(seconds / 60)m" }
+    return "\(seconds / 3600)h \(seconds % 3600 / 60)m"
+  }
+}
+
+nonisolated struct SessionJobLines: Equatable, Sendable {
+  var jobs: [SessionJobLine] = []
+  var more = 0
+
+  var rowCount: Int { jobs.count + (more > 0 ? 1 : 0) }
+}
+
+struct JobLinesView: View {
+  var sessionID: String
+  var rows: Int
+  @State private var revision = 0
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @ScaledMetric(relativeTo: .body) private var orbSize: CGFloat = 18
+  @ScaledMetric(relativeTo: .body) private var spacing: CGFloat = 8
+
+  var body: some View {
+    let _ = revision
+    let lines = ActivityLine.jobs(sessionID)
+    VStack(alignment: .leading, spacing: 6) {
+      ForEach(0..<rows, id: \.self) { index in
+        HStack(alignment: .firstTextBaseline, spacing: spacing) {
+          Image(systemName: "arrow.turn.down.right")
+            .imageScale(.small)
+            .foregroundStyle(.tertiary)
+            .frame(width: orbSize)
+            .accessibilityHidden(true)
+          if index < lines.jobs.count {
+            row(lines.jobs[index])
+          } else {
+            Text(lines.more > 0 ? "+\(lines.more) more" : " ")
+              .foregroundStyle(.tertiary)
+          }
+        }
+        .lineLimit(1)
+      }
+    }
+    .font(TranscriptMetrics.metaFont(dynamicTypeSize: dynamicTypeSize))
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .task(id: sessionID) {
+      let changes = ActivityLine.jobChanges(sessionID)
+      revision += 1
+      for await _ in changes { revision += 1 }
+    }
+  }
+
+  private func row(_ job: SessionJobLine) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: spacing) {
+      Text(job.name)
+        .foregroundStyle(.secondary)
+        .truncationMode(.tail)
+      if !job.tail.isEmpty {
+        Text(job.tail)
+          .foregroundStyle(.tertiary)
+          .truncationMode(.tail)
+      }
+      Spacer(minLength: 0)
+      TimelineView(.periodic(from: .now, by: 1)) { context in
+        Text(SessionJobLine.elapsed(since: job.startedAt, at: context.date))
+          .foregroundStyle(.tertiary)
+          .monospacedDigit()
+      }
+      .fixedSize()
+    }
+    .accessibilityElement(children: .combine)
   }
 }

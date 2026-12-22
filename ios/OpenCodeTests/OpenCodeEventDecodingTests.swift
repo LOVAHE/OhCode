@@ -176,6 +176,13 @@ struct OpenCodeEventDecodingTests {
     #expect(try decode(#"{"type":"session.intent.updated","data":{"sessionID":"s"}}"#) == nil)
   }
 
+  @Test func jobFramesListWhatRunsInTheBackground() throws {
+    let frame = #"{"type":"session.jobs.updated","data":{"sessionID":"s","jobs":[{"id":"j","name":"Run all tests","tail":"tests 174 tests","startedAt":1000,"queued":false}],"more":1}}"#
+    let event = try OpenCodeClient.decodeStreamFrame(Data(frame.utf8), decoder: JSONDecoder())
+    let job = SessionJobLine(id: "j", name: "Run all tests", tail: "tests 174 tests", startedAt: 1000, queued: false)
+    #expect(event == .jobLinesUpdated(sessionID: "s", lines: SessionJobLines(jobs: [job], more: 1)))
+  }
+
   @Test func reasoningFramesDropTheirText() throws {
     let thinking = String(repeating: "hmm ", count: 10_000)
     for (type, key, event) in [

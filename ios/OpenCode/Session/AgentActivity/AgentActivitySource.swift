@@ -98,6 +98,7 @@ nonisolated struct WorkingActivity: Equatable, Sendable {
   var isHeld = false
   var sessionID: String? = nil
   var identity: String? = nil
+  var jobRows = 0
 
   /// Subagents' Starting Up lasts as long.
   static let startup: TimeInterval = 1.4
@@ -513,36 +514,56 @@ nonisolated final class AgentActivityLedger: Sendable {
     var spawnedAt: TimeInterval?
     var counts = AgentActivityCounts()
     var intent: String?
+    var jobs = SessionJobLines()
+  }
+
+  private nonisolated enum Topic: Hashable, Sendable { case intent, jobs }
+
+  private nonisolated struct Watched: Hashable, Sendable {
+    var sessionID: String
+    var topic: Topic
   }
 
   private let records = Mutex<[String: Record]>([:])
-  private let lineWatchers = Mutex<[String: [UUID: AsyncStream<Void>.Continuation]]>([:])
+  private let lineWatchers = Mutex<[Watched: [UUID: AsyncStream<Void>.Continuation]]>([:])
 
   func record(_ sessionID: String) -> Record? { records.withLock { $0[sessionID] } }
 
   func intent(_ sessionID: String) -> String? { records.withLock { $0[sessionID]?.intent } }
 
+  func jobs(_ sessionID: String) -> SessionJobLines { records.withLock { $0[sessionID]?.jobs } ?? SessionJobLines() }
+
   func intentChanges(_ sessionID: String) -> AsyncStream<Void> {
+    changes(Watched(sessionID: sessionID, topic: .intent))
+  }
+
+  func jobChanges(_ sessionID: String) -> AsyncStream<Void> {
+    changes(Watched(sessionID: sessionID, topic: .jobs))
+  }
+
+  private func changes(_ watched: Watched) -> AsyncStream<Void> {
     let (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     let id = UUID()
     continuation.onTermination = { [weak self] _ in
       self?.lineWatchers.withLock { watchers in
-        watchers[sessionID]?[id] = nil
-        if watchers[sessionID]?.isEmpty == true { watchers[sessionID] = nil }
+        watchers[watched]?[id] = nil
+        if watchers[watched]?.isEmpty == true { watchers[watched] = nil }
       }
     }
-    lineWatchers.withLock { $0[sessionID, default: [:]][id] = continuation }
+    lineWatchers.withLock { $0[watched, default: [:]][id] = continuation }
     return stream
   }
 
   func record(_ event: OpenCodeServerEvent, at now: TimeInterval = Date.timeIntervalSinceReferenceDate) {
     switch event {
     case let .executionStarted(sessionID):
-      update(sessionID, now) { $0.isActive = true; $0.startedAt = now; $0.intent = nil }
+      update(sessionID, now) { $0.isActive = true; $0.startedAt = now; $0.intent = nil; $0.jobs = SessionJobLines() }
     case let .executionEnded(sessionID):
       update(sessionID, now) { $0.isActive = false; $0.intent = nil }
     case let .intentUpdated(sessionID, text):
       update(sessionID, now) { $0.isActive = true; $0.intent = text }
+    case let .jobLinesUpdated(sessionID, lines):
+      update(sessionID, record(sessionID)?.activityAt ?? now) { $0.jobs = lines }
     case let .contentBatch(sessionID, events):
       update(sessionID, now) { record in
         // Its own events mean it's running, even when its start came before
@@ -570,9 +591,10 @@ nonisolated final class AgentActivityLedger: Sendable {
   }
 
   private func update(_ sessionID: String, _ now: TimeInterval, _ change: (inout Record) -> Void) {
-    let lineChanged: Bool = records.withLock { records in
+    let changed: [Topic] = records.withLock { records in
       var record = records[sessionID] ?? Record(activityAt: now)
       let line = record.intent
+      let jobs = record.jobs
       record.activityAt = now
       change(&record)
       records[sessionID] = record
@@ -580,11 +602,16 @@ nonisolated final class AgentActivityLedger: Sendable {
       if records.count > 256, let stale = records.min(by: { $0.value.activityAt < $1.value.activityAt })?.key {
         records[stale] = nil
       }
-      return record.intent != line
+      var changed: [Topic] = []
+      if record.intent != line { changed.append(.intent) }
+      if record.jobs != jobs { changed.append(.jobs) }
+      return changed
     }
-    guard lineChanged else { return }
-    let watchers = lineWatchers.withLock { $0[sessionID].map { Array($0.values) } ?? [] }
-    for watcher in watchers { watcher.yield(()) }
+    guard !changed.isEmpty else { return }
+    for topic in changed {
+      let watchers = lineWatchers.withLock { $0[Watched(sessionID: sessionID, topic: topic)].map { Array($0.values) } ?? [] }
+      for watcher in watchers { watcher.yield(()) }
+    }
   }
 }
 

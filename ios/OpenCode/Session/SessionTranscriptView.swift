@@ -18,6 +18,7 @@ struct SessionTranscriptView: View {
   /// Server Flow: the server dropped; Working holds still.
   var holdsWorking = false
   @State private var projectionCache = ProjectionCache()
+  @State private var jobRows = 0
 
   /// What the transcript draws, rebuilt only as far as its inputs changed.
   /// A streamed batch changes the last row; with `itemsRevision` the cache
@@ -498,6 +499,18 @@ struct SessionTranscriptView: View {
       .ignoresSafeArea(.all, edges: [.top, .bottom])
     }
     .ignoresSafeArea(.keyboard, edges: .bottom)
+    .task(id: store.session?.id) {
+      guard let sessionID = store.session?.id else {
+        jobRows = 0
+        return
+      }
+      let changes = ActivityLine.jobChanges(sessionID)
+      jobRows = ActivityLine.jobs(sessionID).rowCount
+      for await _ in changes {
+        let rows = ActivityLine.jobs(sessionID).rowCount
+        if jobRows != rows { jobRows = rows }
+      }
+    }
     // Starting Up and the finale end on time, and a remount never replays them.
     .task(id: timedRunEvent) {
       guard let event = timedRunEvent else { return }
@@ -556,7 +569,8 @@ struct SessionTranscriptView: View {
       retry: WorkingActivity.retry(in: visibleItems),
       isHeld: holdsWorking,
       sessionID: sessionID,
-      identity: identity
+      identity: identity,
+      jobRows: jobRows
     ) : nil
     // The flash plays on through events that trail the run's end.
     let started = run.finale.map { scrollEdgeBridge.workingRunTime(token($0.id), now: now) }
@@ -817,6 +831,17 @@ struct WorkingLineRow: View {
   var body: some View {
     // The timeline runs only while the finale plays: the orb keeps its pose
     // across the swap through its cached model.
+    VStack(alignment: .leading, spacing: 6) {
+      status
+      if activity.jobRows > 0, let sessionID = activity.sessionID {
+        JobLinesView(sessionID: sessionID, rows: activity.jobRows)
+      }
+    }
+    .padding(.top, TranscriptMetrics.flowHalf)
+    .padding(.bottom, TranscriptMetrics.turnHalf)
+  }
+
+  private var status: some View {
     Group {
       if let finale = activity.finaleStartedAt, handedOff != finale {
         let hostPaused = timelineGate?.isPaused ?? (scenePhase != .active)
@@ -843,8 +868,6 @@ struct WorkingLineRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
-    .padding(.top, TranscriptMetrics.flowHalf)
-    .padding(.bottom, TranscriptMetrics.turnHalf)
   }
 
   private func line(_ pose: WorkingHandoffPose) -> some View {
