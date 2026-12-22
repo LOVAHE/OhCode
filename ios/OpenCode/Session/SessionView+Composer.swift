@@ -1002,6 +1002,7 @@ extension SessionView {
             .composerFolds()
         }
       }
+    .modifier(DictationLiveWords(store: store, reducedMotion: reducedMotion))
     .padding(.horizontal, ComposerTunables.innerHorizontal.value)
     .padding(.bottom, ComposerTunables.innerVertical.value)
     .modifier(ComposerKeyboardSpacing(top: true, recording: recording))

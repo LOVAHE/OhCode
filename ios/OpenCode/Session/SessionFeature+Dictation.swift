@@ -192,10 +192,19 @@ extension SessionFeature {
   }
 
   private func dictationCloud(for server: OpenCodeServer) -> DictationCloud? {
-    guard dictation.routesToServer(server.persistenceID) else { return nil }
     @Dependency(\.ompExtras) var ompExtras
-    return DictationCloud(serverID: server.persistenceID) { audio, mime, language in
-      try await ompExtras.transcribe(server, audio, mime, language)
+    switch dictation.route(server.persistenceID) {
+    case .onDevice:
+      return nil
+    case .server:
+      return DictationCloud(serverID: server.persistenceID, engine: .recording { audio, mime, language in
+        try await ompExtras.transcribe(server, audio, mime, language)
+      })
+    case .claude:
+      return DictationCloud(
+        serverID: DictationRoute.fallbackID(serverID: server.persistenceID, choice: .claude),
+        engine: .live { audio, language in ompExtras.transcribeLive(server, audio, language) }
+      )
     }
   }
 

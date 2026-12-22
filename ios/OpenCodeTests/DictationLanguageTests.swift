@@ -115,6 +115,9 @@ struct DictationCloudTests {
     #expect(DictationRoute.choose(.onDevice, serverLacksRoute: false, isOffline: false) == .onDevice)
     #expect(DictationRoute.choose(.server, serverLacksRoute: true, isOffline: false) == .onDevice)
     #expect(DictationRoute.choose(.server, serverLacksRoute: false, isOffline: true) == .onDevice)
+    #expect(DictationRoute.choose(.claude, serverLacksRoute: false, isOffline: false) == .claude)
+    #expect(DictationRoute.choose(.claude, serverLacksRoute: true, isOffline: false) == .onDevice)
+    #expect(DictationRoute.fallbackID(serverID: "s", choice: .claude) != DictationRoute.fallbackID(serverID: "s", choice: .server))
   }
 
   @Test func aMissingRouteIsRememberedAndFallsBackQuietly() {
@@ -214,6 +217,61 @@ struct DictationCloudTests {
     #expect(keyboards.value.contains("en-US"))
     #expect(loaded.value.first == chinese)
     #expect(loaded.value.contains(english), "a new keyboard language never reuses the last language's model")
+  }
+
+  @Test func claudeTakesOnlyTheLanguagesItKnows() {
+    #expect(ClaudeDictation.language("ja") == "ja")
+    #expect(ClaudeDictation.language("nb") == "no")
+    #expect(ClaudeDictation.language(nil) == "en")
+    #expect(ClaudeDictation.language("zh") == nil)
+  }
+
+  @Test func theLiveRequestOpensASecureSocketWithItsLanguage() throws {
+    let request = try #require(OpenCodeClient.transcribeLiveRequest(server, language: "ja"))
+    #expect(request.url?.absoluteString == "wss://box.example:4096/api/omp/transcribe/stream?language=ja")
+    #expect(request.value(forHTTPHeaderField: "Authorization") != nil)
+    #expect(OpenCodeClient.liveTranscriptionError(status: 501).isUnsupported)
+    #expect(OpenCodeClient.liveTranscriptionError(status: 502).statusCode == 502)
+  }
+
+  @Test func recordedAudioStreamsWhatWasHeardThenWhatFollows() async throws {
+    let recorded = DictationRecordedAudio()
+    func buffer(_ sample: Int16) throws -> AVAudioPCMBuffer {
+      let buffer = try #require(AVAudioPCMBuffer(pcmFormat: DictationRecordedAudio.format, frameCapacity: 1))
+      buffer.frameLength = 1
+      buffer.int16ChannelData?[0][0] = sample
+      return buffer
+    }
+    recorded.append(try buffer(1))
+    let chunks = recorded.chunks()
+    recorded.append(try buffer(2))
+    recorded.end()
+    var heard: [Data] = []
+    for await chunk in chunks { heard.append(chunk) }
+    #expect(heard == [Data([1, 0]), Data([2, 0])])
+  }
+
+  @Test func liveWordsShowOnlyWhileARecordingHoldsThem() {
+    var state = DictationFeature.State()
+    state.showsLiveWords = true
+    state.base = "Typed "
+    state.hold = .init(text: "Typed")
+    #expect(state.liveWords.isEmpty)
+    #expect(state.show("hello there") == nil)
+    #expect(state.liveWords == "hello there")
+    state.hold = nil
+    #expect(state.liveWords.isEmpty)
+
+    state.showsLiveWords = false
+    state.hold = .init(text: "Typed")
+    _ = state.show("hidden")
+    #expect(state.liveWords.isEmpty)
+  }
+
+  @Test func newWordsFadeInBehindTheOnesAlreadyShown() {
+    #expect(DictationWordsRenderer.opacity(index: 0, revealed: 0) == 0)
+    #expect(DictationWordsRenderer.opacity(index: 0, revealed: 20) == 1)
+    #expect(DictationWordsRenderer.opacity(index: 20, revealed: 20) == 0)
   }
 
   @Test func withoutALanguageTheServerDetectsIt() throws {

@@ -41,7 +41,7 @@ nonisolated struct DictationClient: Sendable {
   /// or finalizing isn't held after it. Returns once that's done.
   var releaseHold: @Sendable (_ reason: DictationHoldRelease) async -> Void = { _ in }
   var keyboardLanguage: @MainActor @Sendable () -> String? = { nil }
-  var routesToServer: @Sendable (_ serverID: String) -> Bool = { _ in false }
+  var route: @Sendable (_ serverID: String) -> DictationRoute = { _ in .onDevice }
   var notice: @Sendable (_ press: Int) -> String? = { _ in nil }
   var languages: @Sendable () async -> [String] = { [] }
 }
@@ -146,7 +146,7 @@ nonisolated extension DictationClient: DependencyKey {
       ends: { live.ends($0, $1) },
       releaseHold: { await audio.endHoldAndWait($0) },
       keyboardLanguage: { DictationKeyboard.pressLanguage() },
-      routesToServer: { DictationRoute.current(serverID: $0) == .server },
+      route: { DictationRoute.current(serverID: $0) },
       notice: { live.notice($0) },
       languages: { await engine.supportedLocales().all }
     )
@@ -701,12 +701,15 @@ struct DictationFeature {
       /// It was answering a pending request here: it ends with this screen
       /// instead of following to the next (`discarded`).
       var isAnswer = false
+      var showsLiveWords = false
     }
 
     var phase: Phase = .idle
     var error: String?
     var notice: String?
     var transcribesOnServer = false
+    var showsLiveWords = false
+    private(set) var liveWords = ""
     /// What was typed before the recording, spaced for its words to follow.
     /// The engine streams only the words; they land after this.
     var base = ""
@@ -731,6 +734,8 @@ struct DictationFeature {
       set {
         holdPose = newValue?.pose
         heldText = newValue?.text ?? ""
+        let words = showsLiveWords && heldText.hasPrefix(base) ? String(heldText.dropFirst(base.count)) : ""
+        if words != liveWords { liveWords = words }
       }
     }
     private(set) var holdPose: Hold.Pose?
@@ -926,7 +931,8 @@ struct DictationFeature {
   ) -> Effect<Action> {
     state.error = nil
     state.notice = nil
-    state.transcribesOnServer = cloud != nil
+    state.transcribesOnServer = cloud?.isLive == false
+    state.showsLiveWords = cloud?.isLive == true
     state.phase = .preparing
     // The engine streams whole-session transcripts; they land after
     // whatever was already typed. The base lives in state, not here: a

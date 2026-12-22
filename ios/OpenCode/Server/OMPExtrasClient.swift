@@ -57,6 +57,11 @@ nonisolated struct OMPExtrasClient: Sendable {
   ) async throws(OpenCodeClientError) -> String = { _, _, _, _ throws(OpenCodeClientError) in
     throw OpenCodeClientError(message: "Unstubbed")
   }
+  var transcribeLive: @Sendable (
+    _ server: OpenCodeServer, _ audio: AsyncStream<Data>, _ language: String
+  ) -> AsyncThrowingStream<String, any Error> = { _, _, _ in
+    AsyncThrowingStream { $0.finish(throwing: OpenCodeClientError(message: "Unstubbed")) }
+  }
 }
 
 nonisolated extension OMPExtrasClient: DependencyKey, TestDependencyKey {
@@ -98,6 +103,9 @@ nonisolated extension OMPExtrasClient: DependencyKey, TestDependencyKey {
     },
     transcribe: { server, audio, mime, language throws(OpenCodeClientError) in
       try await OpenCodeClient.transcribe(server, audio: audio, mime: mime, language: language)
+    },
+    transcribeLive: { server, audio, language in
+      OpenCodeClient.transcribeLive(server, audio: audio, language: language)
     }
   )
 

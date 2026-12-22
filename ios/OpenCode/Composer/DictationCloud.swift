@@ -5,6 +5,7 @@ import Synchronization
 
 nonisolated enum DictationEngineChoice: String, CaseIterable, Codable, Equatable, Sendable, Identifiable {
   case server
+  case claude
   case onDevice = "on-device"
 
   var id: Self { self }
@@ -12,14 +13,36 @@ nonisolated enum DictationEngineChoice: String, CaseIterable, Codable, Equatable
   var title: String {
     switch self {
     case .server: "Server (Codex)"
+    case .claude: "Server (Claude)"
     case .onDevice: "On This iPhone"
     }
   }
 }
 
 nonisolated struct DictationCloud: Sendable {
+  enum Engine: Sendable {
+    case recording(@Sendable (_ audio: Data, _ mime: String, _ language: String?) async throws -> String)
+    case live(@Sendable (_ audio: AsyncStream<Data>, _ language: String) -> AsyncThrowingStream<String, any Error>)
+  }
+
   var serverID: String
-  var transcribe: @Sendable (_ audio: Data, _ mime: String, _ language: String?) async throws -> String
+  var engine: Engine
+
+  var isLive: Bool {
+    if case .live = engine { true } else { false }
+  }
+}
+
+nonisolated enum ClaudeDictation {
+  static let languages: Set<String> = [
+    "cs", "da", "nl", "en", "fr", "de", "el", "hi", "id", "it", "ja", "ko", "no", "pl", "pt", "ru", "es", "sv", "tr", "uk",
+  ]
+
+  static func language(_ code: String?) -> String? {
+    let requested = code ?? "en"
+    let spoken = ["nb", "nn"].contains(requested) ? "no" : requested
+    return languages.contains(spoken) ? spoken : nil
+  }
 }
 
 nonisolated struct DictationPress: Sendable {
@@ -34,10 +57,20 @@ nonisolated struct DictationPress: Sendable {
 
 nonisolated enum DictationRoute: Equatable, Sendable {
   case server
+  case claude
   case onDevice
 
   static func choose(_ choice: DictationEngineChoice, serverLacksRoute: Bool, isOffline: Bool) -> Self {
-    choice == .server && !serverLacksRoute && !isOffline ? .server : .onDevice
+    guard !serverLacksRoute, !isOffline else { return .onDevice }
+    return switch choice {
+    case .server: .server
+    case .claude: .claude
+    case .onDevice: .onDevice
+    }
+  }
+
+  static func fallbackID(serverID: String, choice: DictationEngineChoice) -> String {
+    choice == .claude ? "\(serverID)#claude" : serverID
   }
 
   static func current(serverID: String) -> Self {
@@ -45,7 +78,7 @@ nonisolated enum DictationRoute: Equatable, Sendable {
     @Shared(.dictationTranscribeUnsupportedServerIDs) var unsupported
     return choose(
       choice,
-      serverLacksRoute: unsupported.contains(serverID),
+      serverLacksRoute: unsupported.contains(fallbackID(serverID: serverID, choice: choice)),
       isOffline: NetworkPathMonitor.shared.current?.isOffline == true
     )
   }
@@ -126,6 +159,7 @@ nonisolated final class DictationRecordedAudio: Sendable {
     var bytes = 0
     var ended = false
     var waiting: [CheckedContinuation<Void, Never>] = []
+    var chunks: AsyncStream<Data>.Continuation?
   }
 
   private let state = Mutex(State())
@@ -136,12 +170,30 @@ nonisolated final class DictationRecordedAudio: Sendable {
       guard !state.ended, buffer.frameLength > 0, state.bytes + size <= Self.maxBytes else { return }
       state.buffers.append(buffer)
       state.bytes += size
+      if let chunks = state.chunks, let data = Self.data(buffer) { chunks.yield(data) }
     }
+  }
+
+  func chunks() -> AsyncStream<Data> {
+    AsyncStream { continuation in
+      state.withLock { state in
+        for buffer in state.buffers {
+          if let data = Self.data(buffer) { continuation.yield(data) }
+        }
+        if state.ended { continuation.finish() } else { state.chunks = continuation }
+      }
+    }
+  }
+
+  private static func data(_ buffer: AVAudioPCMBuffer) -> Data? {
+    buffer.int16ChannelData.map { Data(bytes: $0[0], count: Int(buffer.frameLength) * MemoryLayout<Int16>.size) }
   }
 
   func end() {
     let waiting = state.withLock { state in
       state.ended = true
+      state.chunks?.finish()
+      state.chunks = nil
       defer { state.waiting = [] }
       return state.waiting
     }

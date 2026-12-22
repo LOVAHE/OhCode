@@ -249,10 +249,20 @@ actor LiveDictation {
       Task { await self?.discard(recording) }
     }
     if let cloud = options.cloud, let format = recording.capture?.format {
-      let recorded = input.record(from: format)
-      recording.recorded = recorded
-      recording.recognition = Task { await self.transcribe(recording, on: cloud, recorded: recorded) }
-      return transcripts
+      switch cloud.engine {
+      case let .recording(send):
+        let recorded = input.record(from: format)
+        recording.recorded = recorded
+        recording.recognition = Task { await self.transcribe(recording, on: cloud, send: send, recorded: recorded) }
+        return transcripts
+      case let .live(stream):
+        guard let language = ClaudeDictation.language(DictationSettings.serverLanguage(keyboard: options.keyboard)) else { break }
+        let recorded = input.record(from: format)
+        recording.recorded = recorded
+        let words = stream(recorded.chunks(), language)
+        recording.recognition = Task { await self.follow(recording, on: cloud, words: words, recorded: recorded) }
+        return transcripts
+      }
     }
     recording.recognition = Task { await self.recognize(recording) }
     if let locale = try? await engine.resolveLocale(options.keyboard), await engine.needsInstall(locale) {
@@ -361,7 +371,35 @@ actor LiveDictation {
     }
   }
 
-  private func transcribe(_ recording: Recording, on cloud: DictationCloud, recorded: DictationRecordedAudio) async {
+  private func follow(
+    _ recording: Recording,
+    on cloud: DictationCloud,
+    words: AsyncThrowingStream<String, any Error>,
+    recorded: DictationRecordedAudio
+  ) async {
+    do {
+      for try await text in words {
+        guard !recording.input.isDiscarded else { return deliver(recording) }
+        DictationLatency.mark("first_words")
+        recording.output.yield(text)
+      }
+      deliver(recording)
+    } catch {
+      guard !recording.input.isDiscarded, !Task.isCancelled else { return deliver(recording) }
+      AppLog.voice.notice("Live transcription failed: \(DictationError.diagnosticSummary(for: error))")
+      let isUnsupported = DictationCloudFallback.note(error, serverID: cloud.serverID) == .unsupported
+      await recorded.ended()
+      guard !recording.input.isDiscarded, !Task.isCancelled, !recorded.isEmpty else { return deliver(recording) }
+      await transcribeOnDevice(recording, recorded: recorded, notice: isUnsupported ? nil : DictationCloudFallback.notice)
+    }
+  }
+
+  private func transcribe(
+    _ recording: Recording,
+    on cloud: DictationCloud,
+    send: @escaping @Sendable (Data, String, String?) async throws -> String,
+    recorded: DictationRecordedAudio
+  ) async {
     await recorded.ended()
     guard !recording.input.isDiscarded, !Task.isCancelled, !recorded.isEmpty else { return deliver(recording) }
     let language = DictationSettings.serverLanguage(keyboard: recording.options.keyboard)
@@ -369,7 +407,7 @@ actor LiveDictation {
     if let encoded = await DictationAudioEncoding.encode(recorded) {
       do {
         let text = try await DictationAudioEncoding.within(DictationCloudFallback.deadline) {
-          try await cloud.transcribe(encoded.data, encoded.mime, language)
+          try await send(encoded.data, encoded.mime, language)
         }
         guard !recording.input.isDiscarded else { return deliver(recording) }
         DictationLatency.mark("first_words")

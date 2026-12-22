@@ -90,3 +90,114 @@ nonisolated extension OpenCodeClient {
     return text
   }
 }
+
+nonisolated struct OpenCodeTranscriptEvent: Decodable, Equatable, Sendable {
+  enum Kind: String, Decodable, Sendable {
+    case text
+    case done
+    case error
+  }
+
+  var type: Kind
+  var text: String?
+}
+
+nonisolated extension OpenCodeClient {
+  static let transcribeLivePath = "/api/omp/transcribe/stream"
+  static let transcribeLiveFinishDeadline: Duration = .seconds(12)
+
+  static func transcribeLiveRequest(_ server: OpenCodeServer, language: String) -> URLRequest? {
+    guard let url = server.endpoint(path: transcribeLivePath, query: [URLQueryItem(name: "language", value: language)]),
+          var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+    components.scheme = components.scheme?.lowercased() == "https" ? "wss" : "ws"
+    guard let socketURL = components.url else { return nil }
+    var request = URLRequest(url: socketURL)
+    request.timeoutInterval = 60
+    server.authorize(&request)
+    return request
+  }
+
+  static func transcribeLive(
+    _ server: OpenCodeServer,
+    audio: AsyncStream<Data>,
+    language: String
+  ) -> AsyncThrowingStream<String, any Error> {
+    AsyncThrowingStream { continuation in
+      let work = Task {
+        do {
+          try await followTranscript(server, audio: audio, language: language) { continuation.yield($0) }
+          continuation.finish()
+        } catch {
+          continuation.finish(throwing: error)
+        }
+      }
+      continuation.onTermination = { _ in work.cancel() }
+    }
+  }
+
+  @concurrent
+  private static func followTranscript(
+    _ server: OpenCodeServer,
+    audio: AsyncStream<Data>,
+    language: String,
+    heard: @escaping @Sendable (String) -> Void
+  ) async throws {
+    @Dependency(\.serverLink) var link
+    @Dependency(\.openCodeTransport) var sessions
+    let target = await link.route(server)
+    guard let request = transcribeLiveRequest(target, language: language) else {
+      throw OpenCodeClientError(message: "Enter a valid HTTP or HTTPS server URL.")
+    }
+    let sentAt = ContinuousClock.now
+    let socket = sessions.eventStream.webSocketTask(with: request)
+    socket.resume()
+    try await withTaskCancellationHandler {
+      let sender = Task {
+        for await chunk in audio { try await socket.send(.data(chunk)) }
+        try Task.checkCancellation()
+        try await socket.send(.string(#"{"type":"end"}"#))
+        try await Task.sleep(for: transcribeLiveFinishDeadline)
+        socket.cancel(with: .goingAway, reason: nil)
+      }
+      defer {
+        sender.cancel()
+        socket.cancel(with: .normalClosure, reason: nil)
+      }
+      while true {
+        let message: URLSessionWebSocketTask.Message
+        do {
+          message = try await socket.receive()
+        } catch {
+          try Task.checkCancellation()
+          if let status = (socket.response as? HTTPURLResponse)?.statusCode, status != 101 {
+            throw liveTranscriptionError(status: status)
+          }
+          link.requestFailed(server, target.url, sentAt)
+          throw error
+        }
+        guard case let .string(text) = message else { continue }
+        let event = try JSONDecoder().decode(OpenCodeTranscriptEvent.self, from: Data(text.utf8))
+        switch event.type {
+        case .text:
+          if let words = event.text { heard(words) }
+        case .done:
+          if let words = event.text, !words.isEmpty { heard(words) }
+          ServerContact.shared.heard(from: server.persistenceID)
+          return
+        case .error:
+          throw OpenCodeClientError(message: "The server couldn’t transcribe this recording.")
+        }
+      }
+    } onCancel: {
+      socket.cancel(with: .goingAway, reason: nil)
+    }
+  }
+
+  static func liveTranscriptionError(status: Int) -> OpenCodeClientError {
+    if missingRouteStatuses.contains(status) { return .transcribeUnsupported }
+    return OpenCodeClientError(
+      message: status == 401 ? OpenCodeClientError.rejectedCredentialsMessage : "The server returned HTTP \(status).",
+      statusCode: status
+    )
+  }
+}

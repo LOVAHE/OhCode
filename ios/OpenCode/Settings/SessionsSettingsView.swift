@@ -110,6 +110,7 @@ struct SessionsSettingsView: View {
   private var dictationFooter: String {
     let engine = switch dictationEngine {
     case .server: "Your server transcribes what you say, and this iPhone does when the server can’t."
+    case .claude: "Your server sends what you say to Claude, and the words appear as you speak. This iPhone transcribes languages Claude doesn’t support, such as Chinese, and takes over when the server can’t."
     case .onDevice: "This iPhone transcribes what you say, without sending it anywhere."
     }
     let language = dictationLanguage.isEmpty

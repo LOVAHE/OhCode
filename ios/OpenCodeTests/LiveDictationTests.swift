@@ -144,6 +144,40 @@ struct LiveDictationTests {
     return ended
   }
 
+  @Test func liveWordsArriveWhileSpeakingAndAFailureFallsBackToThisDevice() async throws {
+    for fails in [false, true] {
+      let fake = Fake()
+      let dictation = LiveDictation(engine: fake.engine)
+      let (words, feed) = AsyncThrowingStream<String, any Error>.makeStream()
+      let languages = LockIsolated<[String]>([])
+      let cloud = DictationCloud(serverID: "live-\(fails)", engine: .live { _, language in
+        languages.withValue { $0.append(language) }
+        return words
+      })
+      let input = DictationInput()
+      let press = dictation.begin(input: input, press: DictationPress(keyboard: "ja-JP", cloud: cloud))
+      let stream = try await dictation.start(press)
+      let heard = LockIsolated<[String]>([])
+      let reader = Task { for try await text in stream { heard.withValue { $0.append(text) } } }
+      let buffer = try #require(AVAudioPCMBuffer(
+        pcmFormat: AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!, frameCapacity: 160
+      ))
+      buffer.frameLength = 160
+      input.append(buffer)
+      feed.yield("今日")
+      await until { heard.value == ["今日"] }
+      #expect(heard.value == ["今日"])
+      #expect(languages.value == ["ja"])
+      #expect(fake.loadsStarted.value == 0)
+      if fails { feed.finish(throwing: URLError(.networkConnectionLost)) } else { feed.finish() }
+      await dictation.stop(press)
+      try await reader.value
+      #expect((dictation.notice(press) != nil) == fails)
+      #expect(fake.finished.value.isEmpty != fails)
+      #expect(fake.releases.value == 1)
+    }
+  }
+
   /// A press as the reducer makes one: begun from the touch, then adopted.
   private func press(_ dictation: LiveDictation) async throws -> (Int, AsyncThrowingStream<String, Error>) {
     let press = dictation.begin()

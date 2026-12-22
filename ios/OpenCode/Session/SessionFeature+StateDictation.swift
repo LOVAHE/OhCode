@@ -40,7 +40,7 @@ extension SessionFeature.State {
       return CarriedDictation(
         phase: dictationPhase, recording: dictationRecording, press: dictationPress, hold: dictationHold,
         transcript: dictation.transcript(in: draft), sending: sendingDictation,
-        isAnswer: isAnsweringRequest && hasLiveDictation
+        isAnswer: isAnsweringRequest && hasLiveDictation, showsLiveWords: dictation.showsLiveWords
       )
     }
 
@@ -81,6 +81,7 @@ extension SessionFeature.State {
       } else {
         dictationPhase = carried.phase
       }
+      dictation.showsLiveWords = carried.showsLiveWords
       dictationBase = DictationFeature.State.base(after: draft)
       if var hold = carried.hold {
         if !hold.isLocked {
