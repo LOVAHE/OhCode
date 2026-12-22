@@ -329,6 +329,7 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
   let keyboardProbe = UIView(frame: .zero)
   /// Until then the composer's inset moves with the keyboard, not a pill.
   var keyboardMotionEnds: CFTimeInterval = 0
+  var keyboardHeldConfiguration: Configuration?
   var bottomInsetUpdateScheduled = false
   /// Space below the content that holds the reader's place while their
   /// finger owns the list (a composer that shrinks under it). It drains on
@@ -732,6 +733,11 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     } else {
       updateComposerHeight(composerHeight)
     }
+    if holdsForKeyboard(newConfiguration, jumpRequest: jumpRequest) {
+      keyboardHeldConfiguration = newConfiguration
+      return
+    }
+    keyboardHeldConfiguration = nil
     // A draft becoming its session is the same transcript going on.
     let draftBecameSession = configuration.isDraft && configuration.sessionID == nil
       && !newConfiguration.isDraft && newConfiguration.sessionID != nil

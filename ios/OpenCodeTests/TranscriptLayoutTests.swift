@@ -35,6 +35,43 @@ struct TranscriptLayoutTests {
     #expect(abs(list.contentOffset.y - controller.contentOffsetBounds.upperBound) < 1)
   }
 
+  @Test func updatesWaitForTheKeyboardToLand() async throws {
+    let (controller, configuration, _, window) = try makeTranscriptListHarness(id: "keyboard-hold")
+    defer { window.isHidden = true }
+    controller.hasLaidOutContent = true
+    func update(_ next: TranscriptListViewController.Configuration) {
+      controller.update(
+        configuration: next, composerHeight: controller.targetComposerHeight, top: controller.top,
+        reduceMotion: true, jumpRequest: controller.lastJumpRequest
+      )
+    }
+    func moveKeyboard() {
+      controller.keyboardMove = KeyboardMove(
+        from: controller.bottomObstruction, to: controller.bottomObstruction,
+        curve: KeyboardCurve(probe: controller.keyboardProbe, duration: 0.25, curve: 0),
+        generation: 1, landsOnArrival: true, writes: controller.bottomObstruction,
+        shift: 0, shiftFrom: 0, follows: true
+      )
+    }
+    var streamed = configuration
+    streamed.deliveryNotes = ["message": "Sending"]
+
+    moveKeyboard()
+    update(streamed)
+    #expect(controller.configuration == configuration)
+    controller.landKeyboardMove(at: nil)
+    await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+    #expect(controller.configuration == streamed)
+    #expect(controller.keyboardHeldConfiguration == nil)
+
+    var sent = streamed
+    sent.sendGeneration += 1
+    moveKeyboard()
+    update(sent)
+    #expect(controller.configuration == sent)
+    controller.landKeyboardMove(at: nil)
+  }
+
   /// A layout callback delivered synchronously during an offset write must
   /// not issue another offset write. Bound the injected changes so a
   /// regression fails instead of exhausting the test runner's stack.

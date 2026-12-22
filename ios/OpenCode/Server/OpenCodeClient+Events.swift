@@ -332,6 +332,7 @@ actor EventBatcher {
 #else
       try? await Task.sleep(for: .milliseconds(75))
 #endif
+      try? await StreamHold.wait()
       guard !Task.isCancelled else { return }
       self.flush()
     }

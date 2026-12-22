@@ -326,6 +326,7 @@ extension TranscriptListViewController {
       targetComposerHeight -= delta
     }
     keyboardMotionEnds = AnimationTimeScale.shared.now() + duration + 0.15
+    if duration > 0 { StreamHold.hold(for: .seconds(min(duration, 0.6))) }
     moveKeyboardInset(to: keyboardSafeAreaContribution, duration: duration, curve: curve)
   }
 
@@ -707,6 +708,7 @@ extension TranscriptListViewController {
       }
     }
     CATransaction.commit()
+    applyKeyboardHeldConfiguration()
     guard drawn == nil else { return }
     if collectionView.contentOffset.y <= -collectionView.safeAreaInsets.top + 1 {
       collectionView.setNeedsLayout()
