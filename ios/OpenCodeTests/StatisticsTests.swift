@@ -339,7 +339,7 @@ struct StatisticsTests {
   }
 
   @Test
-  func activityGridEndsThisWeekAndShadesByTheMostUsed() throws {
+  func activityGridEndsThisWeekAndStacksWeeksFromTheBottom() throws {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = .gmt
     calendar.firstWeekday = 1
@@ -355,10 +355,11 @@ struct StatisticsTests {
     let last = grid.weeks[25].days
     #expect(calendar.component(.day, from: last[2].date) == 22)
     #expect(last.map { $0.levels[.daily] } == [0, 0, 2, 0, 0, 0, 0])
-    #expect(last.map { $0.levels[.weekly] } == [2, 2, 2, 0, 0, 0, 0])
-    #expect(last.map { $0.levels[.cumulative] } == [4, 4, 4, 0, 0, 0, 0])
+    #expect(last.map { $0.levels[.weekly] } == [0, 0, 0, 0, 2, 2, 2])
+    #expect(last.map { $0.levels[.cumulative] } == [4, 4, 4, 4, 4, 4, 4])
     #expect(grid.weeks[24].days[1].levels[.daily] == 4)
-    #expect(grid.weeks[0].days[0].levels[.cumulative] == 2)
+    #expect(grid.weeks[24].days.allSatisfy { $0.levels[.weekly] == 4 })
+    #expect(grid.weeks[0].days.map { $0.levels[.cumulative] } == [0, 0, 0, 2, 2, 2, 2])
     #expect(grid.weeks.compactMap(\.month) == ["J", "A", "S", "O", "N", "D"])
     #expect(activity.figures.map(\.value) == ["230", "100", "1 day", "233 days", "16h 55m"])
     #expect(StatisticsText.duration(2_700) == "45m")

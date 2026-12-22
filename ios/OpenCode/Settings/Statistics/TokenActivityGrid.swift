@@ -45,11 +45,9 @@ nonisolated struct TokenActivityGrid: Equatable, Sendable {
     let daily = dates.map { $0.map { tokens[key($0)] ?? 0 } }
     let weekly = daily.map { $0.reduce(0, +) }
     var running = activity.days.filter { $0.day < first }.reduce(0) { $0 + $1.tokens }
-    let cumulative = daily.map { week in
-      week.map { day in
-        running += day
-        return running
-      }
+    let cumulative = weekly.map { week in
+      running += week
+      return running
     }
     let mostDaily = daily.joined().max() ?? 0
     let mostWeekly = weekly.max() ?? 0
@@ -58,12 +56,10 @@ nonisolated struct TokenActivityGrid: Equatable, Sendable {
 
     weeks = dates.indices.map { week in
       let days = dates[week].indices.map { day in
-        let date = dates[week][day]
-        let isAhead = date > today
-        return Day(date: date, levels: [
-          .daily: Self.level(daily[week][day], of: mostDaily),
-          .weekly: isAhead ? 0 : Self.level(weekly[week], of: mostWeekly),
-          .cumulative: isAhead ? 0 : Self.level(cumulative[week][day], of: running),
+        Day(date: dates[week][day], levels: [
+          .daily: Self.step(daily[week][day], of: mostDaily, steps: Self.levelCount),
+          .weekly: Self.barLevel(weekly[week], of: mostWeekly, row: day),
+          .cumulative: Self.barLevel(cumulative[week], of: running, row: day),
         ])
       }
       let labelled: Date? = if let start = starts[week] {
@@ -77,9 +73,14 @@ nonisolated struct TokenActivityGrid: Equatable, Sendable {
     }
   }
 
-  static func level(_ value: Int, of most: Int) -> Int {
+  private static func barLevel(_ value: Int, of most: Int, row: Int) -> Int {
+    guard 7 - row <= step(value, of: most, steps: 7) else { return 0 }
+    return step(value, of: most, steps: levelCount)
+  }
+
+  private static func step(_ value: Int, of most: Int, steps: Int) -> Int {
     guard value > 0, most > 0 else { return 0 }
-    return min(levelCount, max(1, Int((Double(value) / Double(most) * Double(levelCount)).rounded(.up))))
+    return min(steps, max(1, Int((Double(value) / Double(most) * Double(steps)).rounded(.up))))
   }
 }
 
