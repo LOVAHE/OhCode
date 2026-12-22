@@ -91,7 +91,7 @@ struct DrawerListRow: Equatable {
     let status = switch indicator {
     case .attention: "Needs your input"
     case .running: "Working"
-    case .unread: "Unread"
+    case .unread: session.failed == true ? "Failed" : "Unread"
     case .none: ""
     }
     if !status.isEmpty { parts.append(status) }

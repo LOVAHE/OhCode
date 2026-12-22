@@ -441,7 +441,8 @@ nonisolated extension OpenCodeClient {
       agent: payload.agent,
       cost: payload.cost,
       revertMessageID: payload.revert?.messageID,
-      archivedMilliseconds: payload.time.archived.map { Int64($0) }
+      archivedMilliseconds: payload.time.archived.map { Int64($0) },
+      failed: payload.failed
     )
   }
 }

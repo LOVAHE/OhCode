@@ -29,6 +29,7 @@ nonisolated struct SubagentActivity: Equatable, Sendable {
   var phase: Phase
   var needsInput = false
   var showsIdentity = true
+  var hue: Double?
 
   /// The state at `now`. Done, Failed, Waiting for Input and Handing Off
   /// come straight from the app's state; the rest are derived from the

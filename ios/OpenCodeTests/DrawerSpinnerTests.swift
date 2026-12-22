@@ -27,13 +27,16 @@ struct DrawerSpinnerTests {
   }
 
   @Test func aRowsOrbTellsItsStatus() {
-    func shown(_ indicator: HomeFeature.State.Indicator) -> AgentActivity {
-      DrawerListStatusOrb.activity(sessionID: "ses_orb_\(UUID().uuidString)", indicator: indicator).activity(at: 0)
+    func shown(_ indicator: HomeFeature.State.Indicator, failed: Bool = false) -> AgentActivity {
+      DrawerListStatusOrb.activity(sessionID: "ses_orb_\(UUID().uuidString)", indicator: indicator, failed: failed).activity(at: 0)
     }
     #expect(shown(.none) == .idle)
     #expect(shown(.running) == .thinking)
     #expect(shown(.attention) == .waiting)
     #expect(shown(.unread) == .done)
+    #expect(shown(.unread, failed: true) == .failed)
+    #expect(shown(.none, failed: true) == .idle)
+    #expect(shown(.running, failed: true) == .thinking)
   }
 
   @Test func theServerFlowSweepComesBackToo() throws {

@@ -114,8 +114,11 @@ extension AgentActivitySource {
   }
 
   fileprivate var fixedIdentity: AgentActivityIdentity? {
-    guard case let .todo(todo) = self, todo.status == .active else { return nil }
-    return AgentActivityIdentity(hue: TodoActivity.hue)
+    switch self {
+    case let .todo(todo): todo.status == .active ? AgentActivityIdentity(hue: TodoActivity.hue) : nil
+    case let .subagent(agent): agent.hue.map(AgentActivityIdentity.init(hue:))
+    case .running, .session, .summary, .lab: nil
+    }
   }
 
   fileprivate var holdsStill: Bool {

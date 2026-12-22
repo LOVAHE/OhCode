@@ -171,6 +171,7 @@ nonisolated extension OpenCodeClient {
     var parentID: String?
     var agent: String?
     var cost: Double?
+    var failed: Bool?
     var revert: RevertPayload?
   }
 

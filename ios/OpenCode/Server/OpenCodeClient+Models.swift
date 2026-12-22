@@ -274,6 +274,7 @@ nonisolated struct OpenCodeSession: Equatable, Codable, Identifiable, Sendable {
   var revertMessageID: String? = nil
   /// When the session was archived (`time.archived`); nil while it isn't.
   var archivedMilliseconds: Int64? = nil
+  var failed: Bool? = nil
 }
 
 nonisolated extension OpenCodeSession {

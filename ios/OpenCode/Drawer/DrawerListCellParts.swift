@@ -37,6 +37,7 @@ enum DrawerListFonts {
 }
 
 final class DrawerListStatusOrb: UIView {
+  private static let runningHue = 215.0
   private(set) var side: CGFloat = 0
   private var host: (any UIView & UIContentView)?
 
@@ -47,19 +48,22 @@ final class DrawerListStatusOrb: UIView {
 
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-  static func activity(sessionID: String, indicator: HomeFeature.State.Indicator) -> SubagentActivity {
+  static func activity(sessionID: String, indicator: HomeFeature.State.Indicator, failed: Bool) -> SubagentActivity {
     let phase: SubagentActivity.Phase = switch indicator {
     case .running, .attention: .running
-    case .unread: .done
+    case .unread: failed ? .failed : .done
     case .none: .idle
     }
-    return SubagentActivity(sessionID: sessionID, phase: phase, needsInput: indicator == .attention, showsIdentity: false)
+    return SubagentActivity(
+      sessionID: sessionID, phase: phase, needsInput: indicator == .attention, showsIdentity: false,
+      hue: indicator == .running ? runningHue : nil
+    )
   }
 
   func configure(_ row: DrawerListRow, side: CGFloat, gate: TranscriptTimelineGate?) {
     self.side = side
     alpha = row.muted ? 0.5 : 1
-    let activity = Self.activity(sessionID: row.session.id, indicator: row.indicator)
+    let activity = Self.activity(sessionID: row.session.id, indicator: row.indicator, failed: row.session.failed == true)
     let configuration = UIHostingConfiguration {
       AgentActivityGlyph(source: .subagent(activity), size: side)
         .environment(\.agentActivityScope, "\(row.server.persistenceID)|drawer")
