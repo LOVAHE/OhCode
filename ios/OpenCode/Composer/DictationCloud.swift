@@ -33,18 +33,6 @@ nonisolated struct DictationCloud: Sendable {
   }
 }
 
-nonisolated enum ClaudeDictation {
-  static let languages: Set<String> = [
-    "cs", "da", "nl", "en", "fr", "de", "el", "hi", "id", "it", "ja", "ko", "no", "pl", "pt", "ru", "es", "sv", "tr", "uk",
-  ]
-
-  static func language(_ code: String?) -> String? {
-    let requested = code ?? "en"
-    let spoken = ["nb", "nn"].contains(requested) ? "no" : requested
-    return languages.contains(spoken) ? spoken : nil
-  }
-}
-
 nonisolated struct DictationPress: Sendable {
   var keyboard: String?
   var cloud: DictationCloud?

@@ -219,13 +219,6 @@ struct DictationCloudTests {
     #expect(loaded.value.contains(english), "a new keyboard language never reuses the last language's model")
   }
 
-  @Test func claudeTakesOnlyTheLanguagesItKnows() {
-    #expect(ClaudeDictation.language("ja") == "ja")
-    #expect(ClaudeDictation.language("nb") == "no")
-    #expect(ClaudeDictation.language(nil) == "en")
-    #expect(ClaudeDictation.language("zh") == nil)
-  }
-
   @Test func theLiveRequestOpensASecureSocketWithItsLanguage() throws {
     let request = try #require(OpenCodeClient.transcribeLiveRequest(server, language: "ja"))
     #expect(request.url?.absoluteString == "wss://box.example:4096/api/omp/transcribe/stream?language=ja")

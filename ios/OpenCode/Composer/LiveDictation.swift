@@ -256,7 +256,7 @@ actor LiveDictation {
         recording.recognition = Task { await self.transcribe(recording, on: cloud, send: send, recorded: recorded) }
         return transcripts
       case let .live(stream):
-        guard let language = ClaudeDictation.language(DictationSettings.serverLanguage(keyboard: options.keyboard)) else { break }
+        let language = DictationSettings.serverLanguage(keyboard: options.keyboard) ?? "en"
         let recorded = input.record(from: format)
         recording.recorded = recorded
         let words = stream(recorded.chunks(), language)

@@ -155,7 +155,7 @@ struct LiveDictationTests {
         return words
       })
       let input = DictationInput()
-      let press = dictation.begin(input: input, press: DictationPress(keyboard: "ja-JP", cloud: cloud))
+      let press = dictation.begin(input: input, press: DictationPress(keyboard: "zh-Hans", cloud: cloud))
       let stream = try await dictation.start(press)
       let heard = LockIsolated<[String]>([])
       let reader = Task { for try await text in stream { heard.withValue { $0.append(text) } } }
@@ -167,7 +167,7 @@ struct LiveDictationTests {
       feed.yield("今日")
       await until { heard.value == ["今日"] }
       #expect(heard.value == ["今日"])
-      #expect(languages.value == ["ja"])
+      #expect(languages.value == ["zh"])
       #expect(fake.loadsStarted.value == 0)
       if fails { feed.finish(throwing: URLError(.networkConnectionLost)) } else { feed.finish() }
       await dictation.stop(press)
