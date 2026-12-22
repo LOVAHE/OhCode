@@ -220,6 +220,7 @@ struct JobLinesView: View {
       }
     }
     .font(TranscriptMetrics.metaFont(dynamicTypeSize: dynamicTypeSize))
+    .padding(.leading, orbSize + spacing)
     .frame(maxWidth: .infinity, alignment: .leading)
     .task(id: sessionID) {
       let changes = ActivityLine.jobChanges(sessionID)
