@@ -225,9 +225,12 @@ struct UsageCacheTests {
     await store.send(.refreshTapped(server)) {
       $0.serverID = id
       $0.isLoading = true
+      $0.isRefreshing = true
     }
     await store.receive(\.loaded) {
       $0.isLoading = false
+      $0.isRefreshing = false
+      $0.replays = 1
       $0.$cacheByServer.withLock { $0[id]?.usageFetchedAt = Self.now }
     }
     await store.receive(\.forecastLoaded) {

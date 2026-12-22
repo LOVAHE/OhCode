@@ -112,7 +112,7 @@ struct DrawerUsageCard: View {
     if let usage {
       VStack(alignment: .leading, spacing: 18) {
         if let outlook = UsageOutlook(usage: usage, forecast: store.forecast) {
-          UsageOutlookCard(outlook: outlook, clock: ripple, refreshedAt: store.usageFetchedAt, isCompact: true)
+          UsageOutlookCard(outlook: outlook, clock: ripple, replays: store.replays, isCompact: true)
         }
         if usage.reports.isEmpty {
           Text("No Subscriptions to Show")
@@ -235,7 +235,7 @@ struct DrawerUsagePage: View {
         let reports = search.reports(in: usage, forecast: store.forecast)
         if query.isEmpty, let outlook = UsageOutlook(usage: usage, forecast: store.forecast) {
           Section {
-            UsageOutlookCard(outlook: outlook, clock: ripple, refreshedAt: store.usageFetchedAt)
+            UsageOutlookCard(outlook: outlook, clock: ripple, replays: store.replays)
               .listRowInsets(EdgeInsets())
           }
         }

@@ -2,30 +2,44 @@ import MetalKit
 import SwiftUI
 
 final class UsageRippleClock {
-  private var refreshedAt: Date?
-  private var elapsed: CFTimeInterval = 0
+  struct Frame: Equatable {
+    var progress: Float = 0
+    var phase: Float = 0
+    var energy: Float
+  }
+
+  var titleSize: CGSize = .zero
+  private var frame: Frame?
+  private var replays = 0
   private var lastFrame: CFTimeInterval?
 
   func pause() {
     lastFrame = nil
   }
 
-  func time(at now: CFTimeInterval, refreshedAt refresh: Date?) -> Float {
-    if refreshedAt != refresh {
-      refreshedAt = refresh
-      elapsed = 0
-    } else if let lastFrame {
-      elapsed += max(0, now - lastFrame)
-    }
+  func advance(to now: CFTimeInterval, replays: Int, energy: Float) -> Frame {
+    let elapsed = Float(max(0, now - (lastFrame ?? now)))
     lastFrame = now
-    return Float(elapsed)
+    guard var next = frame, self.replays == replays else {
+      let first = Frame(energy: energy)
+      self.replays = replays
+      frame = first
+      return first
+    }
+    next.energy += (energy - next.energy) * (1 - exp(-3 * elapsed))
+    let step = elapsed / UsageRippleRenderer.wave(energy: next.energy).duration
+    next.progress = min(1, next.progress + step)
+    next.phase += 2 * step
+    if next.progress == 1 { next.phase.formTruncatingRemainder(dividingBy: 1) }
+    frame = next
+    return next
   }
 }
 
 struct UsageOutlookCard: View {
   let outlook: UsageOutlook
   let clock: UsageRippleClock
-  let refreshedAt: Date?
+  let replays: Int
   var isCompact = false
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -51,7 +65,10 @@ struct UsageOutlookCard: View {
         .multilineTextAlignment(.center)
         .lineLimit(2)
         .minimumScaleFactor(0.7)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { titleSize = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+          titleSize = size
+          clock.titleSize = size
+        }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
     }
@@ -78,6 +95,7 @@ struct UsageOutlookCard: View {
 
   private func field(color: Color) -> some View {
     let dark = colorScheme == .dark
+    let title = titleSize == .zero ? clock.titleSize : titleSize
     let lit = rgba(color)
     let toward: SIMD4<Float> = dark ? [1, 1, 1, 1] : [0, 0, 0, 1]
     let config = UsageRippleRenderer.Config(
@@ -85,10 +103,10 @@ struct UsageOutlookCard: View {
       tint: lit,
       tintCore: lit + (toward - lit) * (dark ? 0.45 : 0.3),
       ink: rgba(ThemePalette.text),
-      clear: [Float(titleSize.width / 2 + 14), Float(titleSize.height / 2 + 10)],
+      clear: [Float(title.width / 2 + 14), Float(title.height / 2 + 10)],
       cornerRadius: Float(isCompact ? Self.compactRadius : Self.pageRadius),
       highContrast: contrast == .increased,
-      refreshedAt: refreshedAt
+      replays: replays
     )
     return DotScopeMetalView(
       state: config,
@@ -120,7 +138,7 @@ final class UsageRippleRenderer: NSObject, MTKViewDelegate, DotScopeMetalRendere
     var clear: SIMD2<Float>
     var cornerRadius: Float
     var highContrast: Bool
-    var refreshedAt: Date?
+    var replays: Int
   }
 
   private struct Uniforms {
@@ -184,19 +202,18 @@ final class UsageRippleRenderer: NSObject, MTKViewDelegate, DotScopeMetalRendere
     let cols = floor(widthPx / pitchPx), rows = floor(heightPx / pitchPx)
     let originX = floor((widthPx - cols * pitchPx) / 2), originY = floor((heightPx - rows * pitchPx) / 2)
 
-    let wave = Self.wave(energy: config.energy)
+    let frame = isStill
+      ? UsageRippleClock.Frame(progress: 1, energy: config.energy)
+      : clock.advance(to: AnimationTimeScale.shared.now(), replays: config.replays, energy: config.energy)
+    let wave = Self.wave(energy: frame.energy)
     let centre = SIMD2<Float>(widthPt / 2, heightPt / 2)
     let reach = (centre.x * centre.x + centre.y * centre.y).squareRoot() + 2 * wave.wavelength
-    let elapsed = isStill ? wave.duration : clock.time(at: AnimationTimeScale.shared.now(), refreshedAt: config.refreshedAt)
-    let progress = min(1, elapsed / wave.duration)
-    let eased = 1 - (1 - progress) * (1 - progress)
-    let cycles = 2 * elapsed / wave.duration
-    let phase = progress < 1 ? cycles : cycles.truncatingRemainder(dividingBy: 1)
+    let eased = 1 - (1 - frame.progress) * (1 - frame.progress)
 
     let uniforms = Uniforms(
       grid: [pitchPx, cols, rows, scale],
       origin: [originX, originY, widthPt, heightPt],
-      wave: [reach * eased + phase * wave.wavelength, wave.wavelength, wave.amplitude, wave.sharpness],
+      wave: [reach * eased + frame.phase * wave.wavelength, wave.wavelength, wave.amplitude, wave.sharpness],
       look: [isDark ? 1 : 0, eased, config.cornerRadius, config.highContrast ? 1.25 : 1],
       centre: [centre.x, centre.y, max(config.clear.x, 1), max(config.clear.y, 1)],
       tint: config.tint, tintCore: config.tintCore, ink: config.ink

@@ -15,16 +15,14 @@ struct DrawerUsageFeature {
     var serverID: String?
     var isLoading = false
     var failed = false
+    var isRefreshing = false
+    var replays = 0
     @Shared(.ompUsageCache) var cacheByServer: [String: OMPUsageCache]
 
     init() {}
 
     var usage: OMPUsage? {
       serverID.flatMap { cacheByServer[$0]?.usage }
-    }
-
-    var usageFetchedAt: Date? {
-      serverID.flatMap { cacheByServer[$0]?.usageFetchedAt }
     }
 
     var forecast: OMPUsageForecast? {
@@ -56,12 +54,16 @@ struct DrawerUsageFeature {
         return load(&state, server: server, refresh: false)
 
       case let .refreshTapped(server):
-        return load(&state, server: server, refresh: true)
+        let effect = load(&state, server: server, refresh: true)
+        state.isRefreshing = true
+        return effect
 
       case let .loaded(serverID, .success(usage)):
         guard serverID == state.serverID else { return .none }
         state.isLoading = false
         state.failed = false
+        if state.isRefreshing { state.replays += 1 }
+        state.isRefreshing = false
         state.$cacheByServer.withLock { caches in
           var cache = caches[serverID] ?? OMPUsageCache()
           cache.storeUsage(usage, at: now)
@@ -73,6 +75,7 @@ struct DrawerUsageFeature {
         guard serverID == state.serverID else { return .none }
         state.isLoading = false
         state.failed = true
+        state.isRefreshing = false
         return .none
 
       case let .forecastLoaded(serverID, .success(fetch)):
@@ -94,6 +97,7 @@ struct DrawerUsageFeature {
     guard state.serverID != serverID else { return }
     state.serverID = serverID
     state.failed = false
+    state.isRefreshing = false
   }
 
   private func load(_ state: inout State, server: OpenCodeServer, refresh: Bool) -> Effect<Action> {

@@ -87,19 +87,35 @@ struct UsageOutlookTests {
 
   @Test
   @MainActor
-  func rippleResumesUntilUsageRefreshes() {
+  func rippleKeepsPlayingWhereItLeftOffUntilTheReaderRefreshes() {
     let clock = UsageRippleClock()
-    let first = Date(timeIntervalSince1970: 100)
-    let second = first.addingTimeInterval(60)
-    #expect(clock.time(at: 10, refreshedAt: first) == 0)
-    #expect(clock.time(at: 12, refreshedAt: first) == 2)
+    let duration = Double(UsageRippleRenderer.wave(energy: 0.5).duration)
+    #expect(clock.advance(to: 10, replays: 0, energy: 0.5) == .init(energy: 0.5))
+    let half = clock.advance(to: 10 + duration / 2, replays: 0, energy: 0.5)
+    #expect(abs(half.progress - 0.5) < 0.001)
     clock.pause()
-    #expect(clock.time(at: 50, refreshedAt: first) == 2)
-    #expect(clock.time(at: 55, refreshedAt: first) == 7)
-    #expect(clock.time(at: 70, refreshedAt: second) == 0)
-    #expect(clock.time(at: 71, refreshedAt: second) == 1)
+    #expect(clock.advance(to: 500, replays: 0, energy: 0.5) == half, "Away from the page it holds, then carries on")
+
+    let later = clock.advance(to: 500 + duration * 3.1, replays: 0, energy: 0.5)
+    let after = clock.advance(to: 500 + duration * 3.2, replays: 0, energy: 0.5)
+    #expect(later.progress == 1 && after.progress == 1)
+    #expect(abs(after.phase - later.phase) > 0.1, "It never comes to rest")
+
     clock.pause()
-    #expect(clock.time(at: 90, refreshedAt: second.addingTimeInterval(20)) == 0)
+    #expect(clock.advance(to: 900, replays: 1, energy: 0.5) == .init(energy: 0.5), "A refresh plays it from the start")
+  }
+
+  @Test
+  @MainActor
+  func aNewForecastEasesTheRippleInsteadOfMakingItJump() {
+    let clock = UsageRippleClock()
+    var frame = clock.advance(to: 0, replays: 0, energy: 0.2)
+    for tick in 1...3_000 { frame = clock.advance(to: Double(tick) / 30, replays: 0, energy: 0.2) }
+    let next = clock.advance(to: 3_001.0 / 30, replays: 0, energy: 0.9)
+    #expect(next.progress == 1)
+    let moved = (next.phase - frame.phase + 1).truncatingRemainder(dividingBy: 1)
+    #expect(moved < 0.05)
+    #expect(next.energy > 0.2 && next.energy < 0.35)
   }
 
   @Test
