@@ -82,6 +82,8 @@ struct StatisticsTests {
     #expect(projects.last?.subtitle == "/home/kit/app")
     #expect(StatisticsList.tools.rows(in: report).map(\.title) == ["bash", "read"])
     #expect(StatisticsList.agents.rows(in: report).map(\.title) == ["Main Agent", "Subagents"])
+    #expect(StatisticsFigure.details(of: report.overall).map(\.value) == ["12", "90%", "25%", "—"])
+    #expect(StatisticsText.footer(unpriced: 0, updated: "Updated now") == "Updated now")
     #expect(StatisticsText.unpriced(0) == nil)
     #expect(StatisticsText.unpriced(1)?.hasPrefix("1 request has no price") == true)
     #expect(StatisticsText.unpriced(2)?.hasPrefix("2 requests have no price") == true)
@@ -98,6 +100,9 @@ struct StatisticsTests {
     #expect(distinct.map { StatisticsText.deviceLabel($0, among: distinct) } == ["Linux", "Windows", "Mac"])
     let shared = [linux, windows, secondLinux]
     #expect(shared.map { StatisticsText.deviceLabel($0, among: shared) } == ["studio", "Windows", "rack"])
+    #expect(StatisticsText.dataStatus(windows, now: Self.now) == "No data yet")
+    let broken = OMPReport.Device(id: "e", name: "old", platform: "linux", dataUntil: 1, error: "unreachable")
+    #expect(StatisticsText.dataStatus(broken, now: Self.now) == "Couldn’t read this computer’s data")
   }
 
   @Test

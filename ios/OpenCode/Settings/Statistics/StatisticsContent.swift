@@ -16,8 +16,6 @@ nonisolated enum StatisticsList: String, CaseIterable, Identifiable, Sendable {
   case projects = "Projects"
   case agents = "Agents"
 
-  static let shortCount = 5
-
   var id: String { rawValue }
   var title: String { rawValue }
 
@@ -102,11 +100,9 @@ nonisolated struct StatisticsFigure: Equatable, Identifiable, Sendable {
 
   var id: String { title }
 
-  static func all(in overall: OMPReport.Overall) -> [Self] {
+  static func details(of overall: OMPReport.Overall) -> [Self] {
     [
-      Self(title: "Cost", value: StatisticsText.cost(overall.totalCost)),
       Self(title: "Requests", value: overall.totalRequests.formatted()),
-      Self(title: "Tokens", value: StatisticsText.compact(overall.totalTokens)),
       Self(title: "Cache Hit Rate", value: StatisticsText.percent(overall.cacheRate)),
       Self(title: "Error Rate", value: StatisticsText.percent(overall.errorRate)),
       Self(title: "Average Speed", value: overall.avgTokensPerSecond.map(StatisticsText.speed) ?? "—"),
@@ -135,6 +131,11 @@ nonisolated enum StatisticsText {
       .units(allowed: [.days, .hours, .minutes], width: .wide, maximumUnitCount: 1, fractionalPart: .hide)
     )
     return "\(ago) ago · \(moment)"
+  }
+
+  static func dataStatus(_ device: OMPReport.Device, now: Date) -> String {
+    if device.error != nil { return "Couldn’t read this computer’s data" }
+    return device.dataDate.map { dataUntil($0, now: now) } ?? "No data yet"
   }
 
   static func provider(_ id: String) -> String {
@@ -186,6 +187,10 @@ nonisolated enum StatisticsText {
       : "\(requests.formatted()) requests have no price and aren’t included in the cost."
   }
 
+  static func footer(unpriced requests: Int?, updated: String) -> String {
+    [unpriced(requests), updated].compactMap(\.self).joined(separator: "\n")
+  }
+
   static func updated(_ date: Date, now: Date, isLoading: Bool, failed: Bool) -> String {
     if isLoading { return "Updating…" }
     let updated = "Updated \(UsageRunwayText.moment(date, now: now))"
@@ -211,6 +216,13 @@ nonisolated enum StatisticsMeasure: String, CaseIterable, Identifiable, Sendable
     switch self {
     case .cost: StatisticsText.cost(bar.cost)
     case .tokens: StatisticsText.tokens(bar.tokens)
+    }
+  }
+
+  func total(of overall: OMPReport.Overall) -> String {
+    switch self {
+    case .cost: StatisticsText.cost(overall.totalCost)
+    case .tokens: StatisticsText.compactTokens(overall.totalTokens)
     }
   }
 

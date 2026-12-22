@@ -15,163 +15,151 @@ struct StatisticsView: View {
   var body: some View {
     List {
       if !store.isUnsupported {
-        devicePicker
         if let activity = store.activity { TokenActivitySections(activity: activity) }
-        periodSection
-        if let entry = store.entry {
-          dataSection(entry)
-          content(entry.report)
-        } else if store.isLoading || !store.hasOpened {
-          loadingSection
-        } else {
-          failedSection
-        }
+        usageSection
+        if let report = store.entry?.report, report.overall.totalRequests > 0 { breakdownSection(report) }
       }
     }
     .overlay {
       if store.isUnsupported { unsupported }
     }
-    .listSectionSpacing(.compact)
     .refreshable { await store.send(.refresh).finish() }
     .navigationTitle(SettingsPage.statistics.rawValue)
+    .navigationSubtitle(store.devices.count > 1 ? selectedComputer : "")
     .screenName("Settings › Statistics")
     .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      if !store.isUnsupported, store.devices.count > 1 {
+        ToolbarItem(placement: .topBarTrailing) { computerMenu }
+      }
+    }
     .task { store.send(.task) }
   }
 
-  @ViewBuilder
-  private var devicePicker: some View {
+  private var selectedComputer: String {
     let devices = store.devices
-    if devices.count > 1 {
-      Section {
-        Picker("Computer", selection: Binding(
-          get: { store.selection.device },
-          set: { store.send(.deviceChanged($0)) }
-        )) {
-          Text("All").tag(OMPReportSelection.allDevices)
-          ForEach(devices) { device in
-            Text(StatisticsText.deviceLabel(device, among: devices)).tag(device.id)
+    return devices.first { $0.id == store.selection.device }
+      .map { StatisticsText.deviceLabel($0, among: devices) } ?? "All Computers"
+  }
+
+  private var computerMenu: some View {
+    let devices = store.devices
+    return Menu {
+      Toggle("All Computers", isOn: isSelected(OMPReportSelection.allDevices))
+      ForEach(devices) { device in
+        Toggle(isOn: isSelected(device.id)) {
+          Text(StatisticsText.deviceLabel(device, among: devices))
+          Text(StatisticsText.dataStatus(device, now: .now))
+        }
+      }
+    } label: {
+      Label("Computer", systemImage: "desktopcomputer")
+    }
+    .accessibilityValue(selectedComputer)
+    .accessibilityIdentifier("statistics-device")
+  }
+
+  private func isSelected(_ device: String) -> Binding<Bool> {
+    Binding(
+      get: { store.selection.device == device },
+      set: { _ in store.send(.deviceChanged(device)) }
+    )
+  }
+
+  private var usageSection: some View {
+    Section {
+      if let report = store.entry?.report {
+        if report.overall.totalRequests == 0 {
+          Text("No activity in this period")
+            .foregroundStyle(.secondary)
+        } else {
+          StatisticsSummary(report: report, range: store.selection.range, measure: $measure)
+          ForEach(StatisticsFigure.details(of: report.overall)) { figure in
+            LabeledContent(figure.title) {
+              Text(figure.value).monospacedDigit()
+            }
           }
         }
-        .pickerStyle(.segmented)
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(Color.clear)
-        .accessibilityIdentifier("statistics-device")
+      } else if store.isLoading || !store.hasOpened {
+        ProgressView()
+          .frame(maxWidth: .infinity, minHeight: 240)
+          .accessibilityLabel("Loading statistics")
+      } else {
+        failure
+      }
+    } header: {
+      HStack {
+        Text("Usage")
+        Spacer()
+        periodMenu
+      }
+      .textCase(nil)
+    } footer: {
+      if let entry = store.entry {
+        Text(StatisticsText.footer(
+          unpriced: entry.report.overall.unpricedRequests,
+          updated: StatisticsText.updated(
+            entry.checkedAt, now: .now, isLoading: store.isLoading, failed: store.errorMessage != nil
+          )
+        ))
       }
     }
   }
 
-  private var periodSection: some View {
-    Section {
-      SettingsMenuRow(
-        "Period",
-        value: store.selection.range.title,
-        selection: Binding(
-          get: { store.selection.range },
-          set: { store.send(.rangeChanged($0)) }
-        )
-      ) {
+  private var periodMenu: some View {
+    Menu {
+      Picker("Period", selection: Binding(
+        get: { store.selection.range },
+        set: { store.send(.rangeChanged($0)) }
+      )) {
         ForEach(OMPReportRange.allCases) { range in
           Text(range.title).tag(range)
         }
       }
-      .accessibilityIdentifier("statistics-period")
+    } label: {
+      HStack(spacing: 4) {
+        Text(store.selection.range.title)
+        Image(systemName: "chevron.up.chevron.down")
+          .imageScale(.small)
+      }
+      .font(.subheadline)
+      .foregroundStyle(ThemePalette.accent)
+      .contentShape(.rect)
     }
+    .accessibilityLabel("Period")
+    .accessibilityValue(store.selection.range.title)
+    .accessibilityIdentifier("statistics-period")
   }
 
-  private func dataSection(_ entry: StatisticsCache.Entry) -> some View {
-    let devices = entry.report.devices
-    let selected = store.selection.device
-    let shown = selected == OMPReportSelection.allDevices ? devices : devices.filter { $0.id == selected }
-    return Section {
-      ForEach(shown) { device in
-        StatisticsDeviceRow(device: device, label: StatisticsText.deviceLabel(device, among: devices))
-      }
-    } header: {
-      Text("Latest Data")
-    } footer: {
-      Text(StatisticsText.updated(entry.checkedAt, now: .now, isLoading: store.isLoading, failed: store.errorMessage != nil))
-    }
-  }
-
-  @ViewBuilder
-  private func content(_ report: OMPReport) -> some View {
-    if report.overall.totalRequests == 0 {
-      Section {
-        ContentUnavailableView {
-          Label("No Activity", systemImage: "chart.bar")
-        } description: {
-          Text("Nothing was used in this period.")
-        } actions: {
-          Button("Refresh") { store.send(.refresh) }
-            .buttonStyle(.borderless)
-            .disabled(store.isLoading)
-        }
-        .listRowBackground(Color.clear)
-      }
-    } else {
-      overviewSection(report.overall)
-      chartSection(report)
+  private func breakdownSection(_ report: OMPReport) -> some View {
+    Section("Breakdown") {
       ForEach(StatisticsList.allCases) { list in
-        StatisticsListSection(store: store, list: list, rows: list.rows(in: report))
-      }
-    }
-  }
-
-  private func overviewSection(_ overall: OMPReport.Overall) -> some View {
-    Section {
-      StatisticsFigures(figures: StatisticsFigure.all(in: overall))
-    } header: {
-      Text("Overview")
-    } footer: {
-      if let unpriced = StatisticsText.unpriced(overall.unpricedRequests) { Text(unpriced) }
-    }
-  }
-
-  @ViewBuilder
-  private func chartSection(_ report: OMPReport) -> some View {
-    let range = store.selection.range
-    if let timeline = StatisticsTimeline(report: report, range: range) {
-      Section("Over Time") {
-        VStack(spacing: 16) {
-          Picker("Show", selection: $measure) {
-            ForEach(StatisticsMeasure.allCases) { measure in
-              Text(measure.title).tag(measure)
+        if let top = list.rows(in: report).first {
+          NavigationLink {
+            StatisticsListPage(store: store, list: list)
+          } label: {
+            LabeledContent(list.title) {
+              Text(top.title)
+                .lineLimit(1)
+                .truncationMode(.middle)
             }
           }
-          .pickerStyle(.segmented)
-          .accessibilityIdentifier("statistics-measure")
-          StatisticsChart(timeline: timeline, measure: measure, range: range)
+          .accessibilityIdentifier("statistics-list-\(list.rawValue.lowercased())")
         }
-        .padding(.vertical, 8)
       }
     }
   }
 
-  private var loadingSection: some View {
-    Section {
-      HStack(spacing: 8) {
-        ProgressView()
-        Text("Loading statistics…")
-          .foregroundStyle(.secondary)
-      }
-      .accessibilityElement(children: .combine)
+  private var failure: some View {
+    ContentUnavailableView {
+      Label("Couldn’t Load Statistics", systemImage: "exclamationmark.triangle")
+    } description: {
+      if let message = store.errorMessage { Text(message) }
+    } actions: {
+      Button("Try Again") { store.send(.refresh) }
+        .buttonStyle(.borderless)
     }
-  }
-
-  private var failedSection: some View {
-    Section {
-      ContentUnavailableView {
-        Label("Couldn’t Load Statistics", systemImage: "exclamationmark.triangle")
-      } description: {
-        if let message = store.errorMessage { Text(message) }
-      } actions: {
-        Button("Try Again") { store.send(.refresh) }
-          .buttonStyle(.borderless)
-      }
-      .listRowBackground(Color.clear)
-      .accessibilityIdentifier("statistics-failed")
-    }
+    .accessibilityIdentifier("statistics-failed")
   }
 
   private var unsupported: some View {
@@ -187,82 +175,45 @@ struct StatisticsView: View {
   }
 }
 
-private struct StatisticsDeviceRow: View {
-  let device: OMPReport.Device
-  let label: String
+private struct StatisticsSummary: View {
+  let report: OMPReport
+  let range: OMPReportRange
+  @Binding var measure: StatisticsMeasure
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
-      LabeledContent(label) {
-        if let date = device.dataDate {
-          TimelineView(.everyMinute) { context in
-            Text(StatisticsText.dataUntil(date, now: context.date))
-              .monospacedDigit()
-          }
-        } else if device.error == nil {
-          Text("No data yet")
-        }
+    VStack(spacing: 20) {
+      HStack(alignment: .top, spacing: 16) {
+        ForEach(StatisticsMeasure.allCases) { total($0) }
       }
-      if device.error != nil {
-        Text("Couldn’t read this computer’s data")
-          .font(.footnote)
-          .foregroundStyle(.secondary)
+      if let timeline = StatisticsTimeline(report: report, range: range) {
+        StatisticsChart(timeline: timeline, measure: measure, range: range)
       }
     }
+    .padding(.vertical, 8)
+  }
+
+  private func total(_ choice: StatisticsMeasure) -> some View {
+    let isSelected = choice == measure
+    return Button {
+      measure = choice
+    } label: {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(choice.title)
+          .font(.subheadline)
+          .foregroundStyle(isSelected ? AnyShapeStyle(ThemePalette.accent) : AnyShapeStyle(.secondary))
+        Text(choice.total(of: report.overall))
+          .font(.title2.weight(.semibold).monospacedDigit())
+          .foregroundStyle(isSelected ? .primary : .secondary)
+      }
+      .lineLimit(1)
+      .minimumScaleFactor(0.7)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
     .accessibilityElement(children: .combine)
-  }
-}
-
-private struct StatisticsFigures: View {
-  let figures: [StatisticsFigure]
-  @ScaledMetric(relativeTo: .title3) private var columnWidth: CGFloat = 130
-
-  var body: some View {
-    LazyVGrid(
-      columns: [GridItem(.adaptive(minimum: columnWidth), spacing: 16, alignment: .topLeading)],
-      alignment: .leading,
-      spacing: 16
-    ) {
-      ForEach(figures) { figure in
-        VStack(alignment: .leading, spacing: 2) {
-          Text(figure.title)
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-          Text(figure.value)
-            .font(.title3.weight(.semibold).monospacedDigit())
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(figure.title)
-        .accessibilityValue(figure.value)
-      }
-    }
-    .padding(.vertical, 6)
-  }
-}
-
-private struct StatisticsListSection: View {
-  let store: StoreOf<StatisticsFeature>
-  let list: StatisticsList
-  let rows: [StatisticsRow]
-
-  var body: some View {
-    if !rows.isEmpty {
-      Section(list.title) {
-        ForEach(rows.prefix(StatisticsList.shortCount)) { row in
-          StatisticsRowView(row: row)
-        }
-        if rows.count > StatisticsList.shortCount {
-          NavigationLink {
-            StatisticsListPage(store: store, list: list)
-          } label: {
-            LabeledContent("Show All", value: rows.count.formatted())
-          }
-          .accessibilityIdentifier("statistics-all-\(list.rawValue.lowercased())")
-        }
-      }
-    }
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .accessibilityIdentifier("statistics-measure-\(choice.rawValue.lowercased())")
   }
 }
 
@@ -275,6 +226,7 @@ private struct StatisticsListPage: View {
       StatisticsRowView(row: row)
     }
     .navigationTitle(list.title)
+    .navigationSubtitle(store.selection.range.title)
     .screenName("Settings › Statistics › \(list.title)")
     .navigationBarTitleDisplayMode(.inline)
   }
