@@ -158,6 +158,11 @@ extension SessionFeature.State {
     }
     /// The composer as an undo/revert left it, plus the pre-undo snapshot
     /// that Undo/Redo restores when the reverted draft is still untouched.
+    nonisolated struct PendingEdit: Equatable, Sendable {
+      var messageID: String
+      var prior: DraftState
+      var restored: DraftState
+    }
     nonisolated struct UndoSnapshot: Codable, Equatable, Sendable {
       var restoredDraft: String
       var priorDraft = ""

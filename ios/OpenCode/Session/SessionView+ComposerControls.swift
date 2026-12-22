@@ -465,6 +465,10 @@ extension SessionView {
       server: store.server,
       onSendNow: { store.send(.pendingInputSendNowTapped($0)) },
       onCopy: { store.send(.copyTextTapped($0)) },
+      onEdit: {
+        showsQueuedMessages = false
+        store.send(.pendingInputEditTapped($0))
+      },
       onCancel: { store.send(.pendingInputCancelTapped($0)) },
       onClose: { showsQueuedMessages = false }
     )

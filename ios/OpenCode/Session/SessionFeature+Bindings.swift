@@ -86,7 +86,7 @@ extension SessionFeature {
          .messageReverted, .redoTapped, .redone, .revertChanged,
          .pendingRequestsResponse, .requestsConnectionChanged, .pendingInputsResponse,
          .pendingInputsRequested, .inputQueueChanged, .pendingInputSendNowTapped,
-         .pendingInputMoveToQueueTapped, .pendingInputCancelTapped, .pendingInputUpdateFailed,
+         .pendingInputMoveToQueueTapped, .pendingInputCancelTapped, .pendingInputEditTapped, .pendingInputEditReady, .pendingInputUpdateFailed,
          .inputEnqueued, .inputCancelled, .requestsChanged, .pendingWorkDue, .pendingWorkCooled, .requestDock, .sessionInfoTapped, .reportProblemTapped, .sessionMenu,
          .sessionSheet, .sessionMediaTapped, .sessionMedia, .delegate:
       passes = true
@@ -101,6 +101,7 @@ extension SessionFeature {
     if !state.isOnlyReturn(state.draft) { state.applyBarEdit() }
     if state.dictationError != nil { state.dictationError = nil }
     if state.holdsSharedItems, !state.hasPromptContent { state.holdsSharedItems = false }
+    if state.isEditingQueuedMessage, !state.hasPromptContent { state.isEditingQueuedMessage = false }
     state.clearEditedUndoDraft()
     return .merge(
       stopDictation(&state),

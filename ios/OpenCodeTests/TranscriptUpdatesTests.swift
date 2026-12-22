@@ -459,7 +459,7 @@ struct AsideMessageTests {
     #expect(!plain.contains("aside"))
   }
 
-  @Test func theUserMessageOfAnAsideIsMarkedAndNotEditable() throws {
+  @Test func theUserMessageOfAnAsideIsMarked() throws {
     let entries = TranscriptEntry.build(from: [
       .userText(id: "msg_row_001", text: "Build it"),
       .assistantMarkdown(id: "msg_row_002-text-0", blocks: OpenCodeMarkdownBlock.blocks(from: "Done.")),
@@ -467,7 +467,6 @@ struct AsideMessageTests {
     ])
     let users = entries.filter { $0.userMessageID != nil }
     #expect(users.compactMap { TranscriptUserMessage(entry: $0)?.isAside } == [false, true])
-    #expect(users.map(TranscriptUserMessage.isEditableUserEntry) == [true, false])
   }
 
   @Test func streamedAsideTextIsMarkedFromItsFirstDeltaAndKeepsTheMarkWhenRestLands() async {

@@ -13,6 +13,7 @@ struct QueuedMessagesSheet: View {
   var server: OpenCodeServer? = nil
   let onSendNow: (String) -> Void
   let onCopy: (String) -> Void
+  let onEdit: (String) -> Void
   let onCancel: (String) -> Void
   let onClose: () -> Void
 
@@ -39,6 +40,7 @@ struct QueuedMessagesSheet: View {
             server: server,
             onSendNow: { onSendNow(input.id) },
             onCopy: { onCopy(input.text) },
+            onEdit: { onEdit(input.id) },
             onCancel: { onCancel(input.id) }
           )
           .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeights[input.id] = $0 }
@@ -117,6 +119,7 @@ struct QueuedMessageRow: View {
   var server: OpenCodeServer? = nil
   let onSendNow: () -> Void
   let onCopy: () -> Void
+  let onEdit: () -> Void
   let onCancel: () -> Void
 
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -163,6 +166,7 @@ struct QueuedMessageRow: View {
     .contentShape(.rect)
     .contextMenu {
       Button("Send Now", systemImage: "arrow.up", action: onSendNow)
+      Button("Edit", systemImage: "pencil", action: onEdit)
       if !input.text.isEmpty {
         Button("Copy", systemImage: "doc.on.doc", action: onCopy)
       }
@@ -180,6 +184,10 @@ struct QueuedMessageRow: View {
         Label("Send Now", systemImage: "arrow.up")
       }
       .tint(Color(.systemGray2))
+      Button(action: onEdit) {
+        Label("Edit", systemImage: "pencil")
+      }
+      .tint(Color(.systemGray))
     }
   }
 
@@ -232,6 +240,7 @@ struct QueuedMessageRow: View {
     .accessibilityIdentifier("queued-message-\(number)")
     .accessibilityActions {
       Button("Send Now", action: onSendNow)
+      Button("Edit", action: onEdit)
       if !input.text.isEmpty {
         Button("Copy", action: onCopy)
       }

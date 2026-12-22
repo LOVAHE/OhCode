@@ -43,10 +43,14 @@ extension SessionFeature {
       return sendComposer(delivery: .steer, isDeferred: true, in: &state)
 
     case .sendTapped, .queueTapped:
-      let delivery: OpenCodeDelivery = if case .queueTapped = action { .queue } else { .steer }
+      let delivery: OpenCodeDelivery = if case .queueTapped = action { .queue }
+        else if state.isEditingQueuedMessage, state.isRunning { .queue }
+        else { .steer }
       // Dictated into the draft, then sent: the audio held for another
       // press isn't needed.
-      return .merge(releaseDictationHold(.sent), sendComposer(delivery: delivery, in: &state))
+      let send = sendComposer(delivery: delivery, in: &state)
+      if !state.hasPromptContent { state.isEditingQueuedMessage = false }
+      return .merge(releaseDictationHold(.sent), send)
 
     case let .failedSendRetryTapped(id):
       // A move on its way sends it again once the session has moved.
@@ -162,17 +166,19 @@ extension SessionFeature {
       return publishCache(state)
 
     case let .revertToHereTapped(messageID):
-      guard !state.isRunning,
-            !state.isUndoingLastMessage,
+      guard !state.isUndoingLastMessage,
             let session = state.session,
             let restored = state.restoredPrompt(for: messageID, uuid: uuid)
       else { return .none }
       haptics.play(.confirm)
+      state.revertStopsRun = state.isRunning
       return stageRevert(messageID: messageID, sessionID: session.id, restoring: restored, into: &state)
 
     case let .messageReverted(sessionID, messageID, restored, error):
       guard state.session?.id == sessionID else { return .none }
-      guard !state.isRunning, state.isUndoingLastMessage else {
+      let stopsRun = state.revertStopsRun
+      state.revertStopsRun = false
+      guard !state.isRunning || stopsRun, state.isUndoingLastMessage else {
         state.isUndoingLastMessage = false
         return .none
       }
@@ -180,7 +186,9 @@ extension SessionFeature {
       if let error { return reportRevertError(error, in: &state) }
       state.setRevertMessageID(messageID)
       fillComposerDraft(restored, in: &state)
-      return publishCache(state)
+      guard state.isRunning else { return publishCache(state) }
+      state.supersedeRunWork()
+      return .merge(publishCache(state), confirmRunState(state, after: Self.runEndCheckDelay))
 
     case .redoTapped:
       guard let session = state.session, session.revertMessageID != nil else { return .none }

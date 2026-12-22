@@ -106,30 +106,27 @@ extension SessionFeature {
       guard let session = state.session,
             state.queuedInputs.contains(where: { $0.id == id }) else { return .none }
       haptics.play(.tap)
-      // Deleted, it leaves the inbox without a next run taking it.
-      state.stopAttempt?.steering.remove(id)
-      // Still being sent: the row goes now, and the server's copy is
-      // cancelled once the send is admitted (or the failure is dropped).
-      // One still waiting in the outbox is simply never posted.
-      let unsent = state.promptStates[id]?.admission == .sent
-      let withdrawn = unsent && promptOutbox.withdraw(id)
-      let inFlight = unsent && !withdrawn
-      if withdrawn { releaseAutoBackgroundClaim(id, in: &state) }
-      removeQueuedInput(id, from: &state)
-      if !inFlight {
-        state.promptStates[id] = nil
-        state.sentDeliveries[id] = nil
+      return withdrawPendingInput(id, sessionID: session.id, in: &state)
+
+    case let .pendingInputEditTapped(id):
+      guard let session = state.session,
+            let input = state.queuedInputs.first(where: { $0.id == id }), input.source == nil,
+            let message = TranscriptUserMessage(queued: OpenCodeQueuedInput(input: input, images: state.queuedInputImages[id])),
+            let prompt = State.composerPrompt(
+              messageID: id, text: message.text, images: message.images, files: message.files, uuid: uuid
+            ) else { return .none }
+      haptics.play(.tap)
+      guard prompt.attachments.contains(where: { $0.data.isEmpty }) else {
+        return editPendingInput(prompt, sessionID: session.id, in: &state)
       }
-      state.deliveryOverrides[id] = nil
-      state.optimisticPromptIDs.remove(id)
-      state.echoedPromptIDs.remove(id)
-      state.cancelledInputIDs.insert(id)
-      if !state.isExternallyActive && !state.hasPendingLocalPrompt {
-        state.isAwaitingReply = false
-        if !state.isRunning { state.resetLiveProjection() }
+      return .run { [mediaReferences, server = state.server] send in
+        let hydrated = await Self.hydrated(prompt, server: server, mediaReferences: mediaReferences)
+        await send(.pendingInputEditReady(sessionID: session.id, hydrated))
       }
-      guard !inFlight, !withdrawn else { return .cancel(id: CancelID.inboxFetch) }
-      return .merge(.cancel(id: CancelID.inboxFetch), cancelOnServer(id, sessionID: session.id, server: state.server))
+
+    case let .pendingInputEditReady(sessionID, prompt):
+      guard state.session?.id == sessionID else { return .none }
+      return editPendingInput(prompt, sessionID: sessionID, in: &state)
 
     case let .strandedSteerSendFailed(sessionID, generation, inputID, error, restoring):
       guard state.session?.id == sessionID else { return .none }
@@ -153,8 +150,14 @@ extension SessionFeature {
       } else {
         state.cancelledInputIDs.remove(inputID)
       }
+      let edit = restoring == nil && state.pendingEdit?.messageID == inputID ? state.pendingEdit : nil
+      if let edit {
+        state.pendingEdit = nil
+        state.isEditingQueuedMessage = false
+        if state.sessionComposer == edit.restored { state.applySessionComposer { $0 = edit.prior } }
+      }
       let message = switch restoring {
-      case nil: "Couldn’t cancel the pending message"
+      case nil: edit == nil ? "Couldn’t cancel the pending message" : "Couldn’t edit the pending message"
       case .queue: "Couldn’t send the pending message now"
       case .steer: "Couldn’t queue the pending message"
       }
@@ -384,6 +387,45 @@ extension SessionFeature {
         AppLog.send.notice("Queued model pick not applied: \(OpenCodeClient.logDescription(error))")
       }
     }
+  }
+
+  private func editPendingInput(_ prompt: PendingPrompt, sessionID: String, in state: inout State) -> Effect<Action> {
+    guard let input = state.queuedInputs.first(where: { $0.id == prompt.messageID }) else { return .none }
+    let withdraw = withdrawPendingInput(input.id, sessionID: sessionID, in: &state)
+    let prior = state.sessionComposer
+    returnToComposer(prompt, appendText: true, preferReturnedLocation: true, in: &state)
+    state.clearEditedUndoDraft()
+    state.pendingEdit = .init(messageID: input.id, prior: prior, restored: state.sessionComposer)
+    state.isEditingQueuedMessage = input.delivery == .queue
+    if state.parkedComposer == nil { state.composerFocusRequest += 1 }
+    return withdraw
+  }
+
+  private func withdrawPendingInput(_ id: String, sessionID: String, in state: inout State) -> Effect<Action> {
+    // Deleted, it leaves the inbox without a next run taking it.
+    state.stopAttempt?.steering.remove(id)
+    // Still being sent: the row goes now, and the server's copy is
+    // cancelled once the send is admitted (or the failure is dropped).
+    // One still waiting in the outbox is simply never posted.
+    let unsent = state.promptStates[id]?.admission == .sent
+    let withdrawn = unsent && promptOutbox.withdraw(id)
+    let inFlight = unsent && !withdrawn
+    if withdrawn { releaseAutoBackgroundClaim(id, in: &state) }
+    removeQueuedInput(id, from: &state)
+    if !inFlight {
+      state.promptStates[id] = nil
+      state.sentDeliveries[id] = nil
+    }
+    state.deliveryOverrides[id] = nil
+    state.optimisticPromptIDs.remove(id)
+    state.echoedPromptIDs.remove(id)
+    state.cancelledInputIDs.insert(id)
+    if !state.isExternallyActive && !state.hasPendingLocalPrompt {
+      state.isAwaitingReply = false
+      if !state.isRunning { state.resetLiveProjection() }
+    }
+    guard !inFlight, !withdrawn else { return .cancel(id: CancelID.inboxFetch) }
+    return .merge(.cancel(id: CancelID.inboxFetch), cancelOnServer(id, sessionID: sessionID, server: state.server))
   }
 
   private func removeQueuedInput(_ id: String, from state: inout State) {

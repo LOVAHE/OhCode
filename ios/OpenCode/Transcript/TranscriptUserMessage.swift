@@ -83,26 +83,6 @@ nonisolated struct TranscriptUserMessage: Equatable, Sendable {
 
   var isCommand: Bool { source == .command }
 
-  /// Equivalent to `TranscriptUserMessage(entry: entry)?.isFromAgent == false`
-  /// without copying attachment arrays or parsing `SharedLocation`.
-  static func isEditableUserEntry(_ entry: TranscriptEntry) -> Bool {
-    guard case let .userGroup(_, items, _) = entry, let id = entry.userMessageID else { return false }
-    var source: OpenCodePromptSource?
-    for item in items {
-      guard TranscriptEntry.promptID(for: item) == id else { return false }
-      switch item {
-      case let .userText(_, _, origin, aside):
-        if aside == true { return false }
-        source = origin
-      case .userImages, .userFiles:
-        break
-      default:
-        return false
-      }
-    }
-    return source == nil
-  }
-
   /// Whether every attachment on this message can be restored to the composer
   /// without losing inline binary files whose bytes aren't retained.
   var canRestoreToComposer: Bool {
@@ -159,7 +139,10 @@ struct TranscriptUserMessageView: View {
     VStack(alignment: .trailing, spacing: TranscriptMetrics.clustered) {
       content(reveal)
         // A message of only images or files has no bubble to hold.
-        .modifier(PendingAttachmentMenu(actions: message.displayText.isEmpty ? pendingActions : nil))
+        .modifier(PendingAttachmentMenu(
+          actions: message.displayText.isEmpty ? pendingActions : nil,
+          onRevertToHere: message.displayText.isEmpty && failedSend == nil ? onRevertToHere : nil
+        ))
         // The message's state, once: the status line below names it itself.
         .modifier(UserMessageAccessibilityStatus(status: accessibilityStatus))
         .accessibilityActions {
@@ -325,7 +308,6 @@ struct TranscriptMessageRow: View {
   /// Why it hasn't reached the server yet, when it's taking a while.
   var deliveryNote: String?
   var canSendNow = false
-  var canEditMessage: Bool? = nil
   let server: OpenCodeServer
   let sessionID: String?
   let directory: String?
@@ -343,13 +325,6 @@ struct TranscriptMessageRow: View {
   private var userMessage: TranscriptUserMessage? {
     if let entry { return TranscriptUserMessage(entry: entry) }
     return queued.flatMap(TranscriptUserMessage.init(queued:))
-  }
-
-  private var showsEditActions: Bool {
-    guard let canEditMessage else {
-      return sessionID != nil
-    }
-    return canEditMessage
   }
 
   private var insets: (top: CGFloat, bottom: CGFloat) {
@@ -372,6 +347,7 @@ struct TranscriptMessageRow: View {
     let id = queued.id
     return TranscriptPendingActions(
       sendNow: canSendNow ? { send(.pendingInputSendNowTapped(id)) } : nil,
+      edit: queued.input.source == nil ? { send(.pendingInputEditTapped(id)) } : nil,
       moveToQueue: { send(.pendingInputMoveToQueueTapped(id)) },
       delete: { send(.pendingInputCancelTapped(id)) },
       copy: { send(.copyTextTapped($0)) }
@@ -391,7 +367,7 @@ struct TranscriptMessageRow: View {
     TopAnchoredRow {
       Group {
         if let userMessage {
-          let canRevertOwnMessage = entry != nil && failure == nil && deliveryNote == nil && userMessage.pending == nil && !userMessage.isFromAgent && !userMessage.isAside && userMessage.canRestoreToComposer && showsEditActions
+          let canRevertOwnMessage = entry != nil && failure == nil && deliveryNote == nil && userMessage.pending == nil && !userMessage.isFromAgent && !userMessage.isAside && userMessage.canRestoreToComposer
           let id = userMessage.id
           TranscriptUserMessageView(
             message: userMessage, onPreviewImage: onPreviewImage, onOpenFile: onOpenFile,
@@ -807,10 +783,16 @@ private struct FoldProposal: Layout {
 /// The long-press menu on a waiting steering message that has no text bubble.
 private struct PendingAttachmentMenu: ViewModifier {
   var actions: TranscriptPendingActions?
+  var onRevertToHere: (() -> Void)?
 
   func body(content: Content) -> some View {
     // Over the content, which keeps its identity when the message promotes.
-    content.overlay {
+    content.contextMenu {
+      if let onRevertToHere {
+        Button("Revert to Here", systemImage: "arrow.uturn.backward", action: onRevertToHere)
+      }
+    }
+    .overlay {
       if let actions {
         Color.clear
           .contentShape(.rect)
@@ -824,6 +806,7 @@ private struct PendingAttachmentMenu: ViewModifier {
 /// names for VoiceOver.
 struct TranscriptPendingActions {
   var sendNow: (() -> Void)? = nil
+  var edit: (() -> Void)? = nil
   var moveToQueue: () -> Void
   var delete: () -> Void
   var copy: (String) -> Void = { _ in }
@@ -843,6 +826,7 @@ struct TranscriptPendingActions {
     if let sendNow {
       Button("Send Now", systemImage: OpenCodeDelivery.steer.symbolName, action: sendNow)
     }
+    if let edit { Button("Edit", systemImage: "pencil", action: edit) }
     Button("Move to Queue", systemImage: OpenCodeDelivery.queue.symbolName, action: moveToQueue)
     Button("Delete", systemImage: "trash", role: .destructive, action: delete)
   }
@@ -852,6 +836,7 @@ struct TranscriptPendingActions {
       Button("Copy") { copy(text) }
     }
     if let sendNow { Button("Send Now", action: sendNow) }
+    if let edit { Button("Edit", action: edit) }
     Button("Move to Queue", action: moveToQueue)
     Button("Delete", action: delete)
   }

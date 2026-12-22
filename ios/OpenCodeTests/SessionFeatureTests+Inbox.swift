@@ -499,6 +499,64 @@ extension SessionFeatureTests {
     await store.finish()
   }
 
+  @Test(arguments: [OpenCodeDelivery.steer, .queue])
+  func editingAPendingMessageMovesItToTheComposer(delivery: OpenCodeDelivery) async {
+    let session = testSession(id: "ses_edit", title: "Edit")
+    let file = OpenCodeFileReference(name: "spec.pdf", mime: "application/pdf", path: "/project/spec.pdf")
+    let pending = OpenCodePendingInput(id: "msg_edit", text: "Fix teh bug", delivery: delivery, files: [file])
+    var state = makeState(session: session, cachedItems: [.userText(id: "msg_first", text: "First")])
+    state.isExternallyActive = true
+    state.queuedInputs = [pending]
+    state.draft = "Also this"
+    let cancelled = LockIsolated<[String]>([])
+    let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
+      $0.uuid = .incrementing
+      $0.openCodeClient.cancelPendingInput = { _, _, id in cancelled.withValue { $0.append(id) } }
+      $0.openCodeClient.pendingInputs = { _, _ in [] }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.pendingInputEditTapped(pending.id)) {
+      $0.queuedInputs = []
+      $0.draft = "Also this\n\nFix teh bug"
+      $0.isEditingQueuedMessage = delivery == .queue
+      $0.composerFocusRequest = 1
+    }
+    #expect(store.state.pendingFiles.map(\.name) == ["spec.pdf"])
+    await store.receive(\.pendingInputsRequested)
+    #expect(cancelled.value == [pending.id])
+    await store.send(\.binding.draft, "")
+    #expect(!store.state.isEditingQueuedMessage || store.state.hasPromptContent)
+    await store.skipInFlightEffects(strict: false)
+  }
+
+  @Test(arguments: [false, true])
+  func anEditThatComesTooLateLeavesTheComposerAsItWas(retyped: Bool) async {
+    let session = testSession(id: "ses_late", title: "Late")
+    let pending = OpenCodePendingInput(id: "msg_late", text: "Too late", delivery: .queue)
+    var state = makeState(session: session, cachedItems: [.userText(id: "msg_first", text: "First")])
+    state.isExternallyActive = true
+    state.queuedInputs = [pending]
+    state.draft = "Mine"
+    let gate = AsyncStream<Void>.makeStream()
+    let store = TestStore(initialState: state) { SessionFeature() } withDependencies: {
+      $0.uuid = .incrementing
+      $0.openCodeClient.cancelPendingInput = { _, _, _ throws(OpenCodeClientError) in
+        for await _ in gate.stream { break }
+        throw OpenCodeClientError(message: "Already sent", statusCode: 409)
+      }
+      $0.openCodeClient.pendingInputs = { _, _ in [] }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.pendingInputEditTapped(pending.id))
+    #expect(store.state.draft == "Mine\n\nToo late")
+    if retyped { await store.send(\.binding.draft, "Mine\n\nChanged") }
+    gate.continuation.finish()
+    await store.receive(\.pendingInputUpdateFailed)
+    #expect(store.state.draft == (retyped ? "Mine\n\nChanged" : "Mine"))
+    #expect(!store.state.isEditingQueuedMessage)
+    await store.skipInFlightEffects(strict: false)
+  }
+
   @Test(arguments: [false, true])
   func cancelledPromotionRejectsItsLateEcho(remote: Bool) async {
     let session = testSession(id: "ses_cancel", title: "Cancel")

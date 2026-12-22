@@ -86,6 +86,12 @@ extension SessionFeature.State {
       }
     }
     guard matched, source == nil else { return nil }
+    return Self.composerPrompt(messageID: messageID, text: text, images: images, files: files, uuid: uuid)
+  }
+
+  static func composerPrompt(
+    messageID: String, text: String, images: [OpenCodeImageAttachment], files: [OpenCodeTranscriptFile], uuid: UUIDGenerator
+  ) -> SessionFeature.PendingPrompt? {
     @Dependency(\.mediaReferenceClient) var mediaReferences
     var attachments: [OpenCodeOutgoingAttachment] = []
     for image in images {

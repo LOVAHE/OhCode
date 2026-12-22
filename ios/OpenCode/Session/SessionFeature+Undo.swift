@@ -70,28 +70,35 @@ extension SessionFeature {
     return .run { [mediaReferences] send in
       do throws(OpenCodeClientError) {
         try await openCodeClient.stageRevert(server, sessionID, messageID)
-        var hydrated = restoring
-        for index in hydrated.attachments.indices {
-          guard hydrated.attachments[index].data.isEmpty,
-                let hash = hydrated.attachments[index].mediaHash else { continue }
-          if case let .loaded(data) = await mediaReferences.load(server, hash: hash) {
-            hydrated.attachments[index].data = data
-            if hydrated.attachments[index].byteCount == nil {
-              hydrated.attachments[index].byteCount = Int64(data.count)
-            }
-            if hydrated.attachments[index].pastedText == nil,
-               let pasted = PastedText.text(mime: hydrated.attachments[index].mime, data: data) {
-              hydrated.attachments[index].pastedText = pasted
-              hydrated.attachments[index].pasted = PastedTextSummary(pasted)
-            }
-          }
-        }
+        let hydrated = await Self.hydrated(restoring, server: server, mediaReferences: mediaReferences)
         await send(.messageReverted(sessionID: sessionID, messageID: messageID, restored: hydrated, nil))
       } catch {
         await send(.messageReverted(sessionID: sessionID, messageID: messageID, restored: restoring, error))
       }
     }
     .cancellable(id: CancelID.revert, cancelInFlight: true)
+  }
+
+  nonisolated static func hydrated(
+    _ prompt: PendingPrompt, server: OpenCodeServer, mediaReferences: MediaReferenceClient
+  ) async -> PendingPrompt {
+    var hydrated = prompt
+    for index in hydrated.attachments.indices {
+      guard hydrated.attachments[index].data.isEmpty,
+            let hash = hydrated.attachments[index].mediaHash else { continue }
+      if case let .loaded(data) = await mediaReferences.load(server, hash: hash) {
+        hydrated.attachments[index].data = data
+        if hydrated.attachments[index].byteCount == nil {
+          hydrated.attachments[index].byteCount = Int64(data.count)
+        }
+        if hydrated.attachments[index].pastedText == nil,
+           let pasted = PastedText.text(mime: hydrated.attachments[index].mime, data: data) {
+          hydrated.attachments[index].pastedText = pasted
+          hydrated.attachments[index].pasted = PastedTextSummary(pasted)
+        }
+      }
+    }
+    return hydrated
   }
 
   func reportRevertError(_ error: OpenCodeClientError, in state: inout State) -> Effect<Action> {

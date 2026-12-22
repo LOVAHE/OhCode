@@ -665,36 +665,45 @@ struct RunErrorTests {
     #expect(store.state.composerFocusRequest == 0)
   }
 
-  @Test func revertToHereIsDisabledWhileWorkingOrWhenFlagIsOffOrForNonUserMessages() async {
+  @Test func revertToHereStopsTheRunAndSettlesOnlyWhatItStopped() async {
+    let staged = LockIsolated<[String]>([])
+    let gate = AsyncStream<Void>.makeStream()
+    var initial = state(failedTurn)
+    initial.isExternallyActive = true
+    let store = TestStore(initialState: initial) { SessionFeature() } withDependencies: {
+      $0.uuid = .incrementing
+      $0.openCodeClient.stageRevert = { _, _, messageID in
+        staged.withValue { $0.append(messageID) }
+        for await _ in gate.stream { break }
+      }
+      $0.openCodeClient.isSessionActive = { _, _ in false }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.revertToHereTapped("msg_earlier")) {
+      $0.isUndoingLastMessage = true
+      $0.revertStopsRun = true
+    }
+    gate.continuation.finish()
+    await store.receive(\.messageReverted) {
+      $0.isUndoingLastMessage = false
+      $0.revertStopsRun = false
+      $0.setRevertMessageID("msg_earlier")
+      $0.draft = "Hi"
+    }
+    #expect(staged.value == ["msg_earlier"])
+    await store.skipInFlightEffects(strict: false)
+  }
+
+  @Test func revertToHereIgnoresPendingAndAgentMessages() async {
     let hapticsLog = LockIsolated<[String]>([])
     let staged = LockIsolated<[String]>([])
     var initial = state(failedTurn)
     initial.items.append(.userText(id: "msg_agent", text: "From subagent", source: .session(id: "ses_child")))
     initial.items.append(.userText(id: "msg_pending", text: "Still sending"))
     initial.optimisticPromptIDs.insert("msg_pending")
-    initial.isAwaitingReply = true
 
-    let store = TestStore(initialState: initial) {
-      SessionFeature()
-    } withDependencies: {
-      $0.haptics = .recording(hapticsLog)
-      $0.uuid = .incrementing
-      $0.openCodeClient.stageRevert = { _, sessionID, messageID in
-        staged.withValue { $0.append("\(sessionID) \(messageID)") }
-      }
-    }
-
-    // Disabled while Working (`isRunning == true`).
-    await store.send(.revertToHereTapped("msg_earlier"))
-    #expect(staged.value.isEmpty)
-    #expect(hapticsLog.value.isEmpty)
-
-    // Disabled on optimistic/pending or agent-authored messages even when idle.
-    var idleState = initial
-    idleState.isAwaitingReply = false
-    let idleStore = TestStore(initialState: idleState) {
-      SessionFeature()
-    } withDependencies: {
+    let idleStore = TestStore(initialState: initial) { SessionFeature() } withDependencies: {
       $0.haptics = .recording(hapticsLog)
       $0.uuid = .incrementing
       $0.openCodeClient.stageRevert = { _, sessionID, messageID in

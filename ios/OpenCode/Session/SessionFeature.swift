@@ -306,6 +306,9 @@ struct SessionFeature {
     var activePicker: ActivePicker?
     /// Edit's undo is on its way (`stageRevert`).
     var isUndoingLastMessage = false
+    var revertStopsRun = false
+    var isEditingQueuedMessage = false
+    var pendingEdit: PendingEdit?
     /// A pushed subagent covers this screen: it keeps reading, but only the
     /// screen on top announces a request's arrival.
     var isCovered = false
@@ -744,6 +747,8 @@ struct SessionFeature {
     /// A steering message waits for the response to finish instead.
     case pendingInputMoveToQueueTapped(String)
     case pendingInputCancelTapped(String)
+    case pendingInputEditTapped(String)
+    case pendingInputEditReady(sessionID: String, PendingPrompt)
     /// `restoring` puts back the delivery an optimistic switch replaced; nil
     /// for a cancellation.
     case pendingInputUpdateFailed(sessionID: String, inputID: String, restoring: OpenCodeDelivery?, OpenCodeClientError)

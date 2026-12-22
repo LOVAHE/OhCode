@@ -980,10 +980,12 @@ final class TranscriptCellDragCoordinator: NSObject, UIDragInteractionDelegate {
 
     // Schedule a fallback cleanup in case a brief hold lifts the preview but
     // ends before `sessionWillBegin` is reached.
-    let cleanup = DispatchWorkItem { [weak self] in
-      self?.releaseLiftView()
+    let cleanup = DispatchWorkItem { [weak self, weak lift] in
+      lift?.removeFromSuperview()
+      if let self, liftView === lift { releaseLiftView() }
     }
     pendingRelease = cleanup
+    // motion-allow: sleep-visual-timer -- failsafe that removes an abandoned lift, not a motion
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: cleanup)
 
     let parameters = UIPreviewParameters()
@@ -995,6 +997,16 @@ final class TranscriptCellDragCoordinator: NSObject, UIDragInteractionDelegate {
   func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: any UIDragSession) {
     pendingRelease?.cancel()
     pendingRelease = nil
+    guard let lift = liftView, let active = session.items.first?.localObject as? ActiveDrag else { return }
+    Self.remove(lift, after: active)
+  }
+
+  private static func remove(_ lift: UIView, after drag: ActiveDrag) {
+    // motion-allow: sleep-visual-timer -- failsafe that removes an abandoned lift, not a motion
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak lift, weak drag] in
+      guard let lift, lift.superview != nil else { return }
+      if let drag { Self.remove(lift, after: drag) } else { lift.removeFromSuperview() }
+    }
   }
 
   func dragInteraction(

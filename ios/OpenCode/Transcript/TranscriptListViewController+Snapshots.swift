@@ -137,10 +137,6 @@ extension TranscriptListViewController {
           var newProps = newPropsRaw ?? RowProps()
           oldProps.isGrowing = false
           newProps.isGrowing = false
-          // Menu availability has no painted content to refresh. Reloading every
-          // user row when a run starts discards its measured height mid-send glide.
-          oldProps.canEditMessage = false
-          newProps.canEditMessage = false
           if rowChanged || runChanged || oldProps != newProps {
             idleRepaintItems.append(item)
           }

@@ -45,7 +45,6 @@ extension TranscriptListViewController {
 
   nonisolated struct RowProps: Equatable, Sendable {
     var canSendNow = false
-    var canEditMessage = false
     /// The running reply's last text row: streamed text there holds its
     /// lines (`ArrivingText.holdsLines`); the run ending reconfigures it.
     var isGrowing = false
@@ -262,7 +261,6 @@ extension TranscriptListViewController {
       }
       let props = visit.rowPropsByStableID[stableID] ?? RowProps()
       let rowGrowth = imageGrowth(for: stableID)
-      let canEditMessage = !configuration.isRunning && configuration.sessionID != nil
       cell.contentConfiguration = hosted(tuning: layoutTuning) {
         TranscriptMessageRow(
           rowID: stableID,
@@ -271,7 +269,6 @@ extension TranscriptListViewController {
           failure: failure,
           deliveryNote: note,
           canSendNow: props.canSendNow,
-          canEditMessage: canEditMessage,
           server: configuration.server,
           sessionID: configuration.sessionID,
           directory: configuration.directory,
@@ -455,14 +452,9 @@ extension TranscriptListViewController {
         guard rowsByStableID[stableID] == nil else { return nil }
         rowsByStableID[stableID] = row
         switch row {
-        case let .entry(entry, failure, note):
+        case let .entry(entry, _, _):
           var props = RowProps()
           props.isGrowing = stableID == growingStableID
-          if !configuration.isRunning, configuration.sessionID != nil,
-             failure == nil, note == nil,
-             TranscriptUserMessage.isEditableUserEntry(entry) {
-            props.canEditMessage = true
-          }
           if case let .single(.runError(id, _)) = entry, configuration.actionableRunErrorID == id {
             props.runErrorActions = configuration.actionableRunErrorActions
           }
