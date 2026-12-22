@@ -642,26 +642,21 @@ final class MotionAuditTests: SessionLabUITestCase {
     }
   }
 
-  /// Expanding a subagent card, pushing its child session, and popping back
+  /// Tapping a subagent card, pushing its child session, and popping back
   /// to the parent session.
   func testSubagentPushAndPop() async throws {
     try await audit("subagent-push-pop") {
       try await self.open("subagent", $0)
     } scenario: {
-      let used = self.button("Used 1 tool")
-      if used.waitForExistence(timeout: 8) {
-        try await self.waitUntilStill([used])
-        used.tapDrawn()
-        let task = self.app.buttons["subagent-task"]
-        if task.waitForExistence(timeout: 5) {
-          try await Task.sleep(for: .milliseconds(600))
-          task.tapDrawn()
-          let back = self.app.buttons["subagent-back"]
-          if back.waitForExistence(timeout: 8) {
-            try await Task.sleep(for: .seconds(1.2))
-            back.tapDrawn()
-            try await Task.sleep(for: .seconds(1.4))
-          }
+      let task = self.app.buttons["subagent-task"]
+      if task.waitForExistence(timeout: 8) {
+        try await self.waitUntilStill([task])
+        task.tapDrawn()
+        let back = self.app.buttons["subagent-back"]
+        if back.waitForExistence(timeout: 8) {
+          try await Task.sleep(for: .seconds(1.2))
+          back.tapDrawn()
+          try await Task.sleep(for: .seconds(1.4))
         }
       }
     }

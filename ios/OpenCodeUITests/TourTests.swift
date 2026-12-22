@@ -64,18 +64,14 @@ final class TourTests: GauntletUITestCase {
     if latest.waitForExistence(timeout: 4) { tap(latest) }
     try await beat(0.9)
 
-    // Expand a delegated task, visit its child session, then return.
-    let subagents = button("Used 1 tool")
-    XCTAssertTrue(scrollTranscript(to: subagents, toward: .later))
-    tap(subagents)
-    try await beat(0.9)
+    // Visit a delegated task's child session, then return.
     let subagentTask = app.buttons["subagent-task"]
     XCTAssertTrue(scrollTranscript(to: subagentTask, toward: .later))
     tap(subagentTask)
     XCTAssertTrue(app.buttons["subagent-back"].waitForExistence(timeout: 8))
     try await beat(1.1)
     tap(app.buttons["subagent-back"])
-    XCTAssertTrue(scrollTranscript(to: subagents, toward: .later))
+    XCTAssertTrue(scrollTranscript(to: subagentTask, toward: .later))
     try await beat(0.9)
 
     // Sending with the keyboard up flies the bubble into the transcript while

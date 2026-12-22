@@ -487,7 +487,7 @@ struct TranscriptAssistiveScrollTests {
     controller.update(configuration: config, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0)
     controller.view.layoutIfNeeded()
     let userRowBefore = controller.configurationsForTesting["user-m0"] ?? 0
-    let toolRowBefore = controller.configurationsForTesting["group-t0"] ?? 0
+    let toolRowBefore = controller.configurationsForTesting["t0"] ?? 0
     #expect(userRowBefore >= 1)
     #expect(toolRowBefore >= 1)
 
@@ -497,7 +497,7 @@ struct TranscriptAssistiveScrollTests {
     controller.update(configuration: config, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0)
     controller.view.layoutIfNeeded()
     #expect(controller.configurationsForTesting["user-m0"] == userRowBefore)
-    #expect((controller.configurationsForTesting["group-t0"] ?? 0) > toolRowBefore)
+    #expect((controller.configurationsForTesting["t0"] ?? 0) > toolRowBefore)
   }
 }
 

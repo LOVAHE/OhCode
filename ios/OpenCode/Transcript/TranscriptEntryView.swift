@@ -204,17 +204,8 @@ nonisolated struct TranscriptSubagent: Equatable, Sendable {
 
 extension TranscriptEntry {
   var subagentSessionIDs: [String] {
-    switch self {
-    case let .single(.tool(_, call)) where call.isSubagentLaunch:
-      return call.subagentLinks.map(\.sessionID)
-    case let .toolGroup(_, tools):
-      return tools.flatMap { item -> [String] in
-        guard case let .tool(_, call) = item, call.isSubagentLaunch else { return [] }
-        return call.subagentLinks.map(\.sessionID)
-      }
-    default:
-      return []
-    }
+    guard case let .single(.tool(_, call)) = self, call.isSubagentLaunch else { return [] }
+    return call.subagentLinks.map(\.sessionID)
   }
 }
 
@@ -441,7 +432,7 @@ struct TranscriptEntryView: View {
 
   @ViewBuilder
   private func toolView(id: String, call: OpenCodeToolCall) -> some View {
-    if call.name == "subagent" || call.name == "task" {
+    if call.isSubagentLaunch {
       subagentToolView(call)
     } else if let questions = call.questions {
       inlineQuestionView(id: id, call: call, questions: questions)
@@ -578,9 +569,6 @@ struct TranscriptEntryView: View {
   @ViewBuilder
   private func inlineToolRow(_ row: InlineToolRow) -> some View {
     switch row.kind {
-    case let .tool(call) where call.name == "subagent" || call.name == "task":
-      // The subagent card stays a card, in the band.
-      subagentToolView(call).padding(.vertical, InlineRowMetrics.rowPadding)
     case .notice:
       inlineRowLabel(row, expanded: false)
         .accessibilityElement(children: .combine)

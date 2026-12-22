@@ -185,6 +185,9 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
         if call.status == .running || call.status == .streaming { continue }
         flush()
         entries.append(.single(item))
+      case let .tool(_, call) where call.isSubagentLaunch:
+        flush()
+        entries.append(.single(item))
       case .tool, .notice:
         append(item, to: .tools)
       case .userText, .userImages, .userFiles:
@@ -235,6 +238,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
       case let .tool(_, call) where call.name == "question"
         && (call.questions != nil || call.status == .running || call.status == .streaming):
         call.status == .running || call.status == .streaming ? .passes : .breaks
+      case let .tool(_, call) where call.isSubagentLaunch: .breaks
       case .tool, .notice: .run("tools")
       case .userText, .userImages, .userFiles: .run("user:\(promptID(for: item) ?? item.id)")
       case .sendFailure, .runRetry: .passes

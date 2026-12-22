@@ -10,7 +10,7 @@ import XCTest
 @MainActor
 final class BackSwipeTests: SessionLabUITestCase {
   private var back: XCUIElement { app.buttons["subagent-back"] }
-  private var used: XCUIElement { button("Used 1 tool") }
+  private var card: XCUIElement { app.buttons["subagent-task"] }
   private var settingsBar: XCUIElement { app.navigationBars["Settings"] }
 
   private func startLab(_ mode: String = "subagent", arguments: [String] = []) async throws {
@@ -27,20 +27,17 @@ final class BackSwipeTests: SessionLabUITestCase {
   }
 
   private func openSubagent() async throws {
-    XCTAssertTrue(used.waitForExistence(timeout: 10))
-    tap(used)
-    let task = app.buttons["subagent-task"]
-    XCTAssertTrue(task.waitForExistence(timeout: 5))
-    try await waitUntil(timeout: 5) { task.isEnabled }
+    XCTAssertTrue(card.waitForExistence(timeout: 10))
+    try await waitUntil(timeout: 5) { self.card.isEnabled }
     try await Task.sleep(for: .milliseconds(500))
-    tap(task)
+    tap(card)
     XCTAssertTrue(back.waitForExistence(timeout: 10), "The subagent pushes with a back button")
     try await waitUntil(timeout: 3) { self.back.isHittable }
     try await Task.sleep(for: .milliseconds(500))
   }
 
   private func waitForParent() async throws {
-    try await waitUntil(timeout: 5) { !self.back.exists && self.used.isHittable }
+    try await waitUntil(timeout: 5) { !self.back.exists && self.card.isHittable }
   }
 
   /// Open a subagent from its card, swipe from the leading edge back to the
@@ -48,7 +45,6 @@ final class BackSwipeTests: SessionLabUITestCase {
   func testSubagentPushesThenTheEdgeSwipeGoesBackThenOpensTheDrawer() async throws {
     try await startLab()
     try await openSubagent()
-    // The subagent has its own Used 1 tool row; the task card is the parent's.
     XCTAssertFalse(app.buttons["subagent-task"].exists, "The parent waits underneath, out of reach")
     capture("subagent-pushed")
 
@@ -137,7 +133,7 @@ final class BackSwipeTests: SessionLabUITestCase {
     transcriptList.swipeUp(velocity: .fast)
     transcriptList.swipeUp(velocity: .fast)
     try await Task.sleep(for: .milliseconds(800))
-    try await waitUntilStill([used])
+    try await waitUntilStill([card])
   }
 
   private var firstUserText: String?
@@ -155,7 +151,7 @@ final class BackSwipeTests: SessionLabUITestCase {
   /// A drag down the parent's transcript moves it: the subagent card at its
   /// foot travels down with the content.
   private func assertParentScrolls(_ name: String, marker: XCUIElement? = nil, file: StaticString = #filePath, line: UInt = #line) async throws {
-    let marker = marker ?? used
+    let marker = marker ?? card
     XCTAssertTrue(marker.waitForExistence(timeout: 5), file: file, line: line)
     try await waitUntilStill([marker])
     let before = marker.frame.minY
@@ -186,7 +182,7 @@ final class BackSwipeTests: SessionLabUITestCase {
       text(containing: "Both shell checks passed"),
       text(containing: "The release notes are up to date"),
       text(containing: "Can you also check the release notes"),
-      used,
+      card,
     ]
   }
 
@@ -250,17 +246,13 @@ final class BackSwipeTests: SessionLabUITestCase {
     try await scrollToFoot()
   }
 
-  /// A finished card opens collapsed and expands under the composer, so
-  /// scroll it into view before tapping its subagent.
+  /// The card can sit under the composer, so scroll it into view first.
   private func openFinishedSubagent() async throws {
-    XCTAssertTrue(used.waitForExistence(timeout: 10))
-    tap(used)
-    let task = app.buttons["subagent-task"]
-    XCTAssertTrue(task.waitForExistence(timeout: 5))
+    XCTAssertTrue(card.waitForExistence(timeout: 10))
     try await Task.sleep(for: .milliseconds(500))
     try await scrollToFoot()
-    try await waitUntil(timeout: 5) { task.isHittable }
-    tap(task)
+    try await waitUntil(timeout: 5) { self.card.isHittable }
+    tap(card)
     XCTAssertTrue(back.waitForExistence(timeout: 10), "The subagent pushes with a back button")
     try await waitUntil(timeout: 3) { self.back.isHittable }
     try await Task.sleep(for: .milliseconds(500))
@@ -719,13 +711,8 @@ final class BackSwipeCompareTests: SessionLabUITestCase {
 
   func testSubagentAndSettingsBackSwipes() async throws {
     try await start(mode: "subagent")
-    let used = button("Used 1 tool")
-    XCTAssertTrue(used.waitForExistence(timeout: 10))
-    try await Task.sleep(for: .seconds(1))
-    try await markSyncPoint()
-    tap(used)
     let task = app.buttons["subagent-task"]
-    XCTAssertTrue(task.waitForExistence(timeout: 5))
+    XCTAssertTrue(task.waitForExistence(timeout: 10))
     try await waitUntil(timeout: 5) { task.isEnabled }
     try await Task.sleep(for: .seconds(1))
     try await markSyncPoint()
