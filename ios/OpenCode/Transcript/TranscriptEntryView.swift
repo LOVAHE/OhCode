@@ -22,7 +22,7 @@ extension TranscriptEntry {
     case let .single(.info(id, _)) where id.hasPrefix(TranscriptTimeStamps.prefix):
       // A time sits close over the message it dates.
       (TranscriptMetrics.sectionHalf, TranscriptMetrics.compact)
-    case .single, .toolGroup:
+    case .single, .toolGroup, .subagents:
       (TranscriptMetrics.flowHalf, TranscriptMetrics.flowHalf)
     case .replyEnd:
       // Belongs to the reply above it; the next row is a new turn.
@@ -204,8 +204,17 @@ nonisolated struct TranscriptSubagent: Equatable, Sendable {
 
 extension TranscriptEntry {
   var subagentSessionIDs: [String] {
-    guard case let .single(.tool(_, call)) = self, call.isSubagentLaunch else { return [] }
-    return call.subagentLinks.map(\.sessionID)
+    switch self {
+    case let .subagents(_, call):
+      return call.subagentLinks.map(\.sessionID)
+    case let .toolGroup(_, tools):
+      return tools.flatMap { item -> [String] in
+        guard case let .tool(_, call) = item, call.isSubagentLaunch else { return [] }
+        return call.subagentLinks.map(\.sessionID)
+      }
+    default:
+      return []
+    }
   }
 }
 
@@ -239,6 +248,8 @@ struct TranscriptEntryView: View {
         EmptyView()
       case let .toolGroup(_, tools):
         inlineToolGroupView(tools: tools)
+      case let .subagents(_, call):
+        subagentToolView(call)
       case let .replyEnd(_, blocks):
         LinkPreviewReplyEnd(blocks: blocks, key: rowID ?? entry.id, entryID: entry.id, disclosure: disclosure) {
           ReplyActions(blocks: blocks) { send(.copyTextTapped($0)) }
@@ -432,7 +443,7 @@ struct TranscriptEntryView: View {
 
   @ViewBuilder
   private func toolView(id: String, call: OpenCodeToolCall) -> some View {
-    if call.isSubagentLaunch {
+    if call.name == "subagent" || call.name == "task" {
       subagentToolView(call)
     } else if let questions = call.questions {
       inlineQuestionView(id: id, call: call, questions: questions)
@@ -569,6 +580,9 @@ struct TranscriptEntryView: View {
   @ViewBuilder
   private func inlineToolRow(_ row: InlineToolRow) -> some View {
     switch row.kind {
+    case let .tool(call) where call.name == "subagent" || call.name == "task":
+      // The subagent card stays a card, in the band.
+      subagentToolView(call).padding(.vertical, InlineRowMetrics.rowPadding)
     case .notice:
       inlineRowLabel(row, expanded: false)
         .accessibilityElement(children: .combine)

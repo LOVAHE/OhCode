@@ -64,15 +64,14 @@ import Testing
     #expect(entries.map(\.id) == ["group-one", "question", "group-two"])
   }
 
-  @Test func subagentCardsStandInTheConversation() {
-    let items = [
-      tool("read"), tool("launch", name: "task"), tool("second", name: "subagent"), tool("shell"), tool("edit"),
-    ]
-    let entries = TranscriptEntry.build(from: items)
-    #expect(entries.map(\.id) == ["group-read", "launch", "second", "group-shell"])
-    #expect(entries.last?.itemIDs == ["shell", "edit"])
-    #expect(TranscriptEntry.entryStart(at: 4, in: items) == 3)
-    #expect(TranscriptEntry.entryStart(at: 2, in: items) == 2)
+  @Test func subagentCardsFollowTheirToolGroup() {
+    let entries = TranscriptEntry.build(from: [
+      tool("read"), tool("launch", name: "task"), tool("shell"), tool("second", name: "subagent"),
+      .assistantMarkdown(id: "answer", blocks: []),
+    ])
+    #expect(entries.map(\.id) == ["group-read", "subagents-launch", "subagents-second", "answer"])
+    #expect(entries[0].itemIDs == ["read", "launch", "shell", "second"])
+    #expect(TranscriptEntry.entryID(containing: "launch", in: entries) == "group-read")
   }
 
   @Test func findsContainingEntry() {
