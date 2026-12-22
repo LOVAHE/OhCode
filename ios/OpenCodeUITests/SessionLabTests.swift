@@ -898,17 +898,22 @@ final class SessionLabTests: SessionLabUITestCase {
 
   func testExpandedSubagentOpensChildAndReturnsToParent() async throws {
     try await startLab("subagent")
+    let used = button("Used 1 tool")
+    XCTAssertTrue(used.waitForExistence(timeout: 10))
+    tap(used)
     let task = app.buttons["subagent-task"]
-    XCTAssertTrue(task.waitForExistence(timeout: 10))
+    XCTAssertTrue(task.waitForExistence(timeout: 5))
     try await waitUntil(timeout: 5) { task.isEnabled }
     capture("subagent-expanded-card")
     tap(task)
     let back = app.buttons["subagent-back"]
     XCTAssertTrue(back.waitForExistence(timeout: 10))
     try await waitUntil(timeout: 3) { back.isHittable }
+    // The child has a Used 1 tool row of its own; the parent's subagent card
+    // is what it covers.
     XCTAssertFalse(task.exists, "The child session covers the parent transcript")
     tap(back)
-    XCTAssertTrue(task.waitForExistence(timeout: 10))
+    XCTAssertTrue(used.waitForExistence(timeout: 10))
     XCTAssertFalse(back.exists)
   }
   func testComposerCollapsesWhenUnfocusedAndExpandsForEditing() async throws {
@@ -1426,14 +1431,14 @@ final class SessionLabTests: SessionLabUITestCase {
         case "markdown": marker = "What I would change"
         case "compaction": marker = "Context compacted"
         case "tool-running", "tool-completed": marker = "Used 1 tool"
+        case "subagent": marker = "Used 1 tool"
         case "history": marker = "History message 240"
         case "error": marker = "The layout check failed."
         case "complete": marker = "Ready to review"
         default: marker = "Detail 12"
         }
         let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", marker)).firstMatch
-        let control = checkpoint == "subagent" ? app.buttons["subagent-task"]
-          : app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", marker)).firstMatch
+        let control = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", marker)).firstMatch
         try await waitUntil(timeout: 10) { text.exists || control.exists }
         // Let normal native scrolling expose the newest checkpoint contents.
         app.swipeUp()
@@ -1445,6 +1450,8 @@ final class SessionLabTests: SessionLabUITestCase {
           let shell = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Shell")).firstMatch
           if shell.exists && (shell.value as? String) != "Expanded" { tap(shell) }
           app.swipeUp()
+        } else if checkpoint == "subagent" {
+          tap(button("Used 1 tool"))
         } else {
           app.swipeDown()
           app.swipeUp()

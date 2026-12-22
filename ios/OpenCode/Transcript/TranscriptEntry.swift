@@ -31,7 +31,6 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
   case single(OpenCodeTranscriptItem)
   case userGroup(id: String, items: [OpenCodeTranscriptItem], startsTurn: Bool)
   case toolGroup(id: String, tools: [OpenCodeTranscriptItem])
-  case subagents(id: String, call: OpenCodeToolCall)
   /// After a finished reply: actions on the whole reply, such as Copy.
   case replyEnd(id: String, blocks: [OpenCodeMarkdownBlock])
 
@@ -40,7 +39,6 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
     case let .single(item): item.id
     case let .userGroup(id, _, _): "user-\(id)"
     case let .toolGroup(id, _): "group-\(id)"
-    case let .subagents(id, _): "subagents-\(id)"
     case let .replyEnd(id, _): id
     }
   }
@@ -51,7 +49,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
     case let .single(item): [item.id]
     case let .userGroup(_, items, _): items.map(\.id)
     case let .toolGroup(_, tools): tools.map(\.id)
-    case .subagents, .replyEnd: []
+    case .replyEnd: []
     }
   }
 
@@ -61,7 +59,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
     switch self {
     case let .single(item): tools = [item]
     case let .toolGroup(_, items): tools = items
-    case .userGroup, .subagents, .replyEnd: return []
+    case .userGroup, .replyEnd: return []
     }
     return tools.flatMap { item -> [OpenCodeImageAttachment] in
       guard case let .tool(_, call) = item else { return [] }
@@ -85,7 +83,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
     switch self {
     case let .toolGroup(_, tools): tools
     case let .userGroup(_, items, _): items
-    case .single, .subagents, .replyEnd: nil
+    case .single, .replyEnd: nil
     }
   }
 
@@ -146,11 +144,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
 
     func flush() {
       switch kind {
-      case .tools:
-        entries.append(.toolGroup(id: run[0].id, tools: run))
-        for case let .tool(id, call) in run where call.isSubagentLaunch {
-          entries.append(.subagents(id: id, call: call))
-        }
+      case .tools: entries.append(.toolGroup(id: run[0].id, tools: run))
       case .user:
         let startsTurn = if case .userGroup? = entries.last { false } else { true }
         entries.append(.userGroup(id: run[0].id, items: run, startsTurn: startsTurn))

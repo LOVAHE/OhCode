@@ -710,8 +710,11 @@ final class SessionSheetTests: SessionLabUITestCase {
 
   func testSubagentHeaderKeepsBackButtonAndOffersNoListActions() async throws {
     try await startLab("subagent") { try await setContext(40) }
+    let used = button("Used 1 tool")
+    XCTAssertTrue(used.waitForExistence(timeout: 10))
+    tap(used)
     let task = app.buttons["subagent-task"]
-    XCTAssertTrue(task.waitForExistence(timeout: 10))
+    XCTAssertTrue(task.waitForExistence(timeout: 5))
     try await waitUntil(timeout: 5) { task.isEnabled }
     tap(task)
     let back = app.buttons["subagent-back"]

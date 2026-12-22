@@ -22,7 +22,7 @@ extension TranscriptEntry {
     case let .single(.info(id, _)) where id.hasPrefix(TranscriptTimeStamps.prefix):
       // A time sits close over the message it dates.
       (TranscriptMetrics.sectionHalf, TranscriptMetrics.compact)
-    case .single, .toolGroup, .subagents:
+    case .single, .toolGroup:
       (TranscriptMetrics.flowHalf, TranscriptMetrics.flowHalf)
     case .replyEnd:
       // Belongs to the reply above it; the next row is a new turn.
@@ -205,7 +205,7 @@ nonisolated struct TranscriptSubagent: Equatable, Sendable {
 extension TranscriptEntry {
   var subagentSessionIDs: [String] {
     switch self {
-    case let .subagents(_, call):
+    case let .single(.tool(_, call)) where call.isSubagentLaunch:
       return call.subagentLinks.map(\.sessionID)
     case let .toolGroup(_, tools):
       return tools.flatMap { item -> [String] in
@@ -248,8 +248,6 @@ struct TranscriptEntryView: View {
         EmptyView()
       case let .toolGroup(_, tools):
         inlineToolGroupView(tools: tools)
-      case let .subagents(_, call):
-        subagentToolView(call)
       case let .replyEnd(_, blocks):
         LinkPreviewReplyEnd(blocks: blocks, key: rowID ?? entry.id, entryID: entry.id, disclosure: disclosure) {
           ReplyActions(blocks: blocks) { send(.copyTextTapped($0)) }
