@@ -173,6 +173,7 @@ final class DrawerKeyboardMonitor {
   static let shared = DrawerKeyboardMonitor()
 
   private(set) var isKeyboardOnScreen = false
+  @ObservationIgnored private(set) var blocksDrawerPan = false
   private var hideGeneration = 0
 
   private init() {
@@ -192,6 +193,9 @@ final class DrawerKeyboardMonitor {
       let screenHeight = (notification.object as? UIScreen)?.bounds.height
       MainActor.assumeIsolated { self?.update(endFrame: endFrame, screenHeight: screenHeight, didSettle: true) }
     }
+    center.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.blocksDrawerPan = false }
+    }
     center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.scheduleClear() }
     }
@@ -202,6 +206,7 @@ final class DrawerKeyboardMonitor {
       if !didSettle {
         hideGeneration += 1
         isKeyboardOnScreen = true
+        blocksDrawerPan = true
       }
       return
     }
@@ -209,6 +214,7 @@ final class DrawerKeyboardMonitor {
       ?? UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.height }.first
       ?? 0
     let overlaps = endFrame.height > 0 && (height <= 0 || endFrame.minY < height - 1)
+    blocksDrawerPan = overlaps
     if overlaps {
       hideGeneration += 1
       isKeyboardOnScreen = true
@@ -223,6 +229,7 @@ final class DrawerKeyboardMonitor {
     DispatchQueue.main.async { [weak self] in
       guard let self, self.hideGeneration == generation else { return }
       self.isKeyboardOnScreen = false
+      self.blocksDrawerPan = false
     }
   }
 }

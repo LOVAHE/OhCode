@@ -1092,7 +1092,7 @@ final class SessionDrawerViewController<Content: View, Drawer: View, Chrome: Vie
   /// earliest velocity sample is noisy, while simultaneous recognition makes
   /// the drawer visibly fight a scroll view.
   private var allowsDrawerPan: Bool {
-    sidebarShown == nil && !DrawerKeyboardMonitor.shared.isKeyboardOnScreen
+    sidebarShown == nil && !DrawerKeyboardMonitor.shared.blocksDrawerPan
   }
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

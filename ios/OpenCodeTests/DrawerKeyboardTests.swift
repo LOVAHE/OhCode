@@ -234,6 +234,13 @@ struct DrawerKeyboardHoldTests {
     #expect(DrawerKeyboardMonitor.shared.isKeyboardOnScreen)
     #expect(!harness.controller.gestureRecognizerShouldBegin(harness.controller.panRecognizer))
 
+    NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+    #expect(DrawerKeyboardMonitor.shared.isKeyboardOnScreen, "The keys are still sliding away")
+    #expect(harness.controller.gestureRecognizerShouldBegin(harness.controller.panRecognizer), "A swipe need not wait for them")
+
+    harness.postKeyboardWillShow()
+    #expect(!harness.controller.gestureRecognizerShouldBegin(harness.controller.panRecognizer), "Back up, it blocks again")
+
     harness.postKeyboardDidHide()
     try await Task.sleep(for: .milliseconds(50))
     #expect(!DrawerKeyboardMonitor.shared.isKeyboardOnScreen)
