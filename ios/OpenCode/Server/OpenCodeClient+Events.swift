@@ -599,7 +599,9 @@ nonisolated extension OpenCodeClient {
           }
         }
         do {
-          guard let url = server.endpoint(path: "/api/event") else {
+          guard let url = server.endpoint(
+            path: "/api/event", query: [URLQueryItem(name: "toolInput", value: "sparse")]
+          ) else {
             throw OpenCodeClientError(message: "Enter a valid HTTP or HTTPS server URL.")
           }
           var request = URLRequest(url: url)
