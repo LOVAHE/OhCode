@@ -36,67 +36,49 @@ enum DrawerListFonts {
   }
 }
 
-/// The Working ring in layers: an open arc with a fading tail, turned by a Core
-/// Animation rotation (`RenderServerLoop`), so the render server spins it with
-/// no main-thread work per frame, and it's back turning after the app was
-/// suspended. Stops under Reduce Motion; opaque tail under Reduce
-/// Transparency or Increase Contrast.
-final class DrawerListActivityRing: UIView {
-  private let gradient = CAGradientLayer()
-  private let arc = CAShapeLayer()
-  /// One turn per half of `Motion.sweepPeriod`, in step with every sweep.
-  private lazy var spin = RenderServerLoop.sweep(
-    layer: layer, key: "spin", keyPath: "transform.rotation.z", from: 0, to: Double.pi * 2, fraction: 0.5
-  )
-  var isSpinning: Bool {
-    get { spin.isEnabled }
-    set { spin.isEnabled = newValue }
-  }
-  var opaqueTail = false {
-    didSet { if opaqueTail != oldValue { updateColors() } }
-  }
+final class DrawerListStatusOrb: UIView {
+  private(set) var side: CGFloat = 0
+  private var host: (any UIView & UIContentView)?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false
-    gradient.type = .conic
-    gradient.startPoint = CGPoint(x: 0.5, y: 0.5)
-    gradient.endPoint = CGPoint(x: 1, y: 0.5)
-    gradient.locations = [0, 0.72, 0.78, 0.9]
-    arc.fillColor = nil
-    arc.strokeColor = UIColor.black.cgColor
-    arc.lineWidth = 1.8
-    arc.lineCap = .round
-    arc.strokeEnd = 0.72
-    gradient.mask = arc
-    layer.addSublayer(gradient)
-    updateColors()
-    registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (view: Self, _) in
-      view.updateColors()
-    }
   }
 
   @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-  private func updateColors() {
-    let color = UIColor.secondaryLabel.resolvedColor(with: traitCollection)
-    let tail = color.withAlphaComponent(opaqueTail ? color.cgColor.alpha : 0)
-    gradient.colors = [tail.cgColor, color.cgColor, color.cgColor, tail.cgColor]
+  static func activity(sessionID: String, indicator: HomeFeature.State.Indicator) -> SubagentActivity {
+    let phase: SubagentActivity.Phase = switch indicator {
+    case .running, .attention: .running
+    case .unread: .done
+    case .none: .idle
+    }
+    return SubagentActivity(sessionID: sessionID, phase: phase, needsInput: indicator == .attention, showsIdentity: false)
+  }
+
+  func configure(_ row: DrawerListRow, side: CGFloat, gate: TranscriptTimelineGate?) {
+    self.side = side
+    alpha = row.muted ? 0.5 : 1
+    let activity = Self.activity(sessionID: row.session.id, indicator: row.indicator)
+    let configuration = UIHostingConfiguration {
+      AgentActivityGlyph(source: .subagent(activity), size: side)
+        .environment(\.agentActivityScope, "\(row.server.persistenceID)|drawer")
+        .environment(\.transcriptTimelineGate, gate)
+    }
+    .margins(.all, 0)
+    if let host {
+      host.configuration = configuration
+      return
+    }
+    let view = configuration.makeContentView()
+    view.backgroundColor = .clear
+    addSubview(view)
+    host = view
   }
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    gradient.frame = bounds
-    arc.frame = bounds
-    arc.path = UIBezierPath(ovalIn: bounds.insetBy(dx: 0.9, dy: 0.9)).cgPath
-    CATransaction.commit()
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    spin.windowChanged(window)
+    host?.frame = bounds
   }
 }
 

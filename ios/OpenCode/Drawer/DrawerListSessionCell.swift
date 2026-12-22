@@ -17,8 +17,8 @@ struct DrawerListRowActions {
   var movePinDown: () -> Void
 }
 
-/// A drawer session row, laid out by hand. The project tile, the fading
-/// title, the status (a Core Animation ring or a dot), the selected
+/// A drawer session row, laid out by hand. The status orb, the fading
+/// title, the selected
 /// highlight and the time the reveal slides in all live in `slide`, which
 /// the time reveal moves; the touch surface (`DrawerRowInteraction`'s row
 /// view and coordinator: tap, hold menu, lift to pin or reorder) stays put
@@ -28,10 +28,8 @@ final class DrawerListSessionCell: UICollectionViewCell {
   private let fill = UIView()
   private let outline = CAShapeLayer()
   private let bar = UIView()
-  private let tile = DrawerListProjectTile()
+  private let orb = DrawerListStatusOrb()
   private let title = DrawerListTitleView()
-  private let dot = UIImageView()
-  private let ring = DrawerListActivityRing()
   private let time = UILabel()
   private let snippet = UILabel()
   private let note = UILabel()
@@ -53,14 +51,13 @@ final class DrawerListSessionCell: UICollectionViewCell {
 
   private(set) var row: DrawerListRow?
   private var actions: DrawerListRowActions?
+  private var gate: TranscriptTimelineGate?
   /// The row's menu card stands in for it (`DrawerRowView.onHeld`).
   private var isHeld = false
   /// A drag's platter is a frozen copy the system drops without the
   /// raised surface going down: the row takes that surface over as the
   /// platter goes and fades it, so it never blinks off.
   private let landing = UIView()
-
-  static let indicatorSize: CGFloat = 18
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -76,11 +73,8 @@ final class DrawerListSessionCell: UICollectionViewCell {
     slide.layer.addSublayer(outline)
     bar.layer.cornerCurve = .continuous
     slide.addSubview(bar)
-    slide.addSubview(tile)
+    slide.addSubview(orb)
     slide.addSubview(title)
-    dot.contentMode = .center
-    slide.addSubview(dot)
-    slide.addSubview(ring)
     time.numberOfLines = 1
     time.textColor = .secondaryLabel
     time.textAlignment = .right
@@ -112,7 +106,7 @@ final class DrawerListSessionCell: UICollectionViewCell {
     edgeMask.addSublayer(edgeSlider)
     registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitLegibilityWeight.self]) { (cell: Self, _) in
       guard let row = cell.row, let actions = cell.actions else { return }
-      cell.configure(row, actions: actions, pinDrag: cell.coordinator?.row.pinDrag, iconClient: cell.tile.client)
+      cell.configure(row, actions: actions, pinDrag: cell.coordinator?.row.pinDrag, gate: cell.gate)
     }
   }
 
@@ -122,12 +116,11 @@ final class DrawerListSessionCell: UICollectionViewCell {
     super.prepareForReuse()
     coordinator?.releaseHeldIfNotDragging()
     setHeld(false)
-    tile.prepareForReuse()
     landing.layer.removeAllAnimations()
     landing.alpha = 0
   }
 
-  func configure(_ row: DrawerListRow, actions: DrawerListRowActions, pinDrag: DrawerPinDrag?, iconClient: ProjectIconClient) {
+  func configure(_ row: DrawerListRow, actions: DrawerListRowActions, pinDrag: DrawerPinDrag?, gate: TranscriptTimelineGate?) {
     #if DEBUG
     if DrawerPerfProbe.isEnabled { DrawerPerfProbe.rowBodyEvaluations += 1 }
     #endif
@@ -138,7 +131,7 @@ final class DrawerListSessionCell: UICollectionViewCell {
     }
     self.row = row
     self.actions = actions
-    tile.client = iconClient
+    self.gate = gate
     configureInteraction(row, actions: actions, pinDrag: pinDrag)
 
     let style = row.style
@@ -164,15 +157,7 @@ final class DrawerListSessionCell: UICollectionViewCell {
       reducedMotion: row.reducedMotion
     )
 
-    if let project = row.project {
-      tile.isHidden = false
-      tile.reducedMotion = row.reducedMotion
-      tile.increasedContrast = row.increasedContrast
-      let side = DrawerListProjectTile.side(base: style.row.projectIconSize, category: traits.preferredContentSizeCategory)
-      tile.configure(project: project, server: row.server, muted: row.muted, side: side, style: style.row.projectTile)
-    } else {
-      tile.isHidden = true
-    }
+    orb.configure(row, side: Self.orbSide(style: style, traits: traits), gate: gate)
 
     time.font = DrawerListFonts.monospacedDigits(DrawerListFonts.font(.footnote, weight: .regular, traits: traits))
     time.text = row.time
@@ -192,7 +177,6 @@ final class DrawerListSessionCell: UICollectionViewCell {
     bar.isHidden = selection != .bar
     bar.backgroundColor = tintColor
 
-    applyIndicator(row, animated: previous?.session.id == row.session.id && previous?.indicator != row.indicator)
     if previous?.session.id != row.session.id { isHeld = false }
     applyHidden()
 
@@ -226,12 +210,7 @@ final class DrawerListSessionCell: UICollectionViewCell {
     element.accessibilityCustomActions = custom
     element.activate = actions.select
 
-    let reflow = previous.map { $0.indicator == .none } != (row.indicator == .none) && previous?.session.id == row.session.id
     setNeedsLayout()
-    // The title makes room for the status on the indicator's own spring.
-    if reflow, window != nil, !row.reducedMotion {
-      Motion.microIn.animate(reduceMotion: false) { self.layoutIfNeeded() }
-    }
   }
 
   private func configureSubtitles(_ row: DrawerListRow, traits: UITraitCollection, onTint: Bool) {
@@ -333,25 +312,6 @@ final class DrawerListSessionCell: UICollectionViewCell {
     DrawerRowInteraction.install(on: surface, coordinator: coordinator)
   }
 
-  private func applyIndicator(_ row: DrawerListRow, animated: Bool) {
-    let change = {
-      self.ring.alpha = row.indicator == .running ? 1 : 0
-      self.dot.alpha = row.indicator == .attention || row.indicator == .unread ? 1 : 0
-    }
-    ring.isSpinning = row.indicator == .running && !row.reducedMotion
-    ring.opaqueTail = UIAccessibility.isReduceTransparencyEnabled || row.increasedContrast
-    let config = UIImage.SymbolConfiguration(textStyle: .caption2)
-    dot.image = UIImage(systemName: "circle.fill", withConfiguration: config)?.withRenderingMode(.alwaysTemplate)
-    dot.tintColor = row.indicator == .attention ? .systemOrange : tintColor
-    // The dot and the ring arrive on `Motion.microIn` and leave on
-    // `microOut`, cross-fading (`Motion.reduced`) under Reduce Motion.
-    if animated, window != nil {
-      Motion.microIn.animate(row.indicator == .none ? .exit : .enter, reduceMotion: row.reducedMotion, animations: change)
-    } else {
-      change()
-    }
-  }
-
   /// The time reveal: the row slides toward the card, its time riding in on
   /// the leading side. Under Reduce Motion the row
   /// stays put and the title cross-fades into the time.
@@ -423,10 +383,7 @@ final class DrawerListSessionCell: UICollectionViewCell {
   static func height(for row: DrawerListRow, traits: UITraitCollection) -> CGFloat {
     let style = row.style
     let font = DrawerListFonts.font(style.row.rowFont.uiTextStyle, weight: row.selected ? .semibold : .regular, traits: traits)
-    var line = ceil(font.lineHeight)
-    if row.project != nil {
-      line = max(line, DrawerListProjectTile.side(base: style.row.projectIconSize, category: traits.preferredContentSizeCategory))
-    }
+    let line = max(ceil(font.lineHeight), orbSide(style: style, traits: traits))
     let subtitles = subtitleHeights(for: row, traits: traits)
     guard !subtitles.isEmpty else { return max(style.rowHeight, line) + style.row.rowGap }
     let content = line + subtitles.reduce(0) { $0 + subtitleGap + $1 }
@@ -434,6 +391,10 @@ final class DrawerListSessionCell: UICollectionViewCell {
   }
 
   static let subtitleInset: CGFloat = 8
+
+  private static func orbSide(style: DrawerListStyle, traits: UITraitCollection) -> CGFloat {
+    DrawerListProjectTile.side(base: style.row.projectIconSize, category: traits.preferredContentSizeCategory)
+  }
 
   override func preferredLayoutAttributesFitting(_ attributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
     guard let row else { return attributes }
@@ -478,19 +439,14 @@ final class DrawerListSessionCell: UICollectionViewCell {
     place(bar, CGRect(x: 0, y: 10, width: 3, height: max(0, height - 20)))
     bar.layer.cornerRadius = 1.5
 
-    let lineHeight = max(title.lineHeight, tile.isHidden ? 0 : tile.side)
+    let lineHeight = max(title.lineHeight, orb.side)
     let subtitles = Self.subtitleHeights(for: row, traits: traitCollection)
     let contentHeight = lineHeight + subtitles.reduce(0) { $0 + Self.subtitleGap + $1 }
     let lineMidY = (height - contentHeight) / 2 + lineHeight / 2
 
-    var x = style.textInset
-    if !tile.isHidden {
-      place(tile, CGRect(x: x, y: lineMidY - tile.side / 2, width: tile.side, height: tile.side))
-      x += tile.side + style.row.projectIconGap
-    }
-    let indicator = Self.indicatorSize
-    let statusInset = row.indicator == .none ? 0 : indicator + style.row.statusGap
-    let titleMaxX = width - style.trailingInset - statusInset
+    place(orb, CGRect(x: style.textInset, y: lineMidY - orb.side / 2, width: orb.side, height: orb.side))
+    let x = style.textInset + orb.side + style.row.projectIconGap
+    let titleMaxX = width - style.trailingInset
     place(title, CGRect(x: x, y: lineMidY - lineHeight / 2, width: max(0, titleMaxX - x), height: lineHeight))
     var subtitleY = lineMidY + lineHeight / 2
     let subtitleWidth = max(0, width - style.trailingInset - x)
@@ -499,9 +455,6 @@ final class DrawerListSessionCell: UICollectionViewCell {
       place(label, CGRect(x: x, y: subtitleY, width: subtitleWidth, height: labelHeight))
       subtitleY += labelHeight
     }
-    let indicatorX = width - style.trailingInset - indicator
-    place(ring, CGRect(x: indicatorX + 2, y: lineMidY - 7, width: 14, height: 14))
-    place(dot, CGRect(x: indicatorX, y: lineMidY - indicator / 2, width: indicator, height: indicator))
 
     // Right-aligned in the gutter the slide opens, `spacing` before the row.
     let timeSize = time.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: height))

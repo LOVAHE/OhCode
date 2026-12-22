@@ -67,7 +67,6 @@ struct DrawerListRow: Equatable {
   var unread: Bool
   var isLifted: Bool
   var time: String
-  var project: OpenCodeProject?
   var server: OpenCodeServer
   var reducedMotion: Bool
   var increasedContrast: Bool
@@ -159,10 +158,8 @@ struct DrawerRowStyleSnapshot: Equatable {
   var selectionOpacity: Double = DrawerTunables.selectionOpacity.value
   var projectIconGap: CGFloat = DrawerTunables.projectIconGap.value
   var projectIconSize: CGFloat = DrawerTunables.projectIconSize.value
-  var projectTile = DrawerProjectTileStyle()
   var rowFont: DrawerTextStyle = DrawerTunables.rowFont.value
   var titleFade: CGFloat = DrawerTunables.titleFade.value
-  var statusGap: CGFloat = DrawerTunables.statusGap.value
   var revealFadeRamp: CGFloat = DrawerTunables.revealFadeRamp.value
   /// Multiple Windows (iPad): rows drag out into windows of their own.
   var opensWindows: Bool = SceneWindows.isSupported
@@ -359,10 +356,6 @@ extension DrawerListModel {
     let hiddenIDs = state.hiddenSessionIDs
     let listedIDs: Set<String> = results.contentHits.isEmpty ? [] : Set(state.sessions.map(\.id))
     func row(_ session: OpenCodeSession, pinned: Bool, groupedTitle: String? = nil) -> DrawerListRow {
-      // Every row has a project: a session in the home folder or at the
-      // server's root gets one derived from its directory, so its tile is
-      // stable from the first frame.
-      let project = projects.resolved(for: session)
       let hit = results.contentHits[session.id]
       let deleted = hit?.deletedOnServer ?? false
       let unlisted = hit != nil && !listedIDs.contains(session.id)
@@ -376,7 +369,6 @@ extension DrawerListModel {
         unread: !unlisted && status.isUnread(session),
         isLifted: liftedID == session.id,
         time: day.text(for: session.updatedAt),
-        project: project,
         server: state.server,
         reducedMotion: inputs.reducedMotion,
         increasedContrast: inputs.increasedContrast,

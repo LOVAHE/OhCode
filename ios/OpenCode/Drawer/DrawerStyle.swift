@@ -241,10 +241,8 @@ nonisolated extension DrawerTunables {
   static let projectIconEdgeOpacity = Tunable<Double>("drawer.projectIcon.edgeOpacity", "Project icon edge", default: 0.6, in: 0...1, step: 0.05)
   static let projectIconShadow = Tunable<Double>("drawer.projectIcon.shadow", "Project icon shadow", default: 1, in: 0...2, step: 0.05)
   /// A long title fades out over its last `titleFade` points instead of an
-  /// ellipsis, ending at the row's trailing inset, or `statusGap` before a
-  /// status indicator.
+  /// ellipsis, ending at the row's trailing inset.
   static let titleFade = Tunable<CGFloat>("drawer.row.titleFade", "Title fade width", default: 20, in: 0...64, step: 1)
-  static let statusGap = Tunable<CGFloat>("drawer.row.statusGap", "Title fade to status", default: 4, in: 0...20, step: 1)
   /// While the time reveal slides the rows, they fade out at the card's edge
   /// (`DrawerListSessionCell`): the fade moves onto the edge over the first
   /// `revealFadeRamp` points of slide and reaches full strength on

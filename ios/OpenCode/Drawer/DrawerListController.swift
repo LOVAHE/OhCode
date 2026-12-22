@@ -28,7 +28,8 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
   private let shortcutMotion: DrawerShortcutMotion
   private let serverSwap: ServerSwapMotion
   private let search: DrawerSearchState?
-  private let iconClient: ProjectIconClient
+  private let timelineGate = TranscriptTimelineGate()
+  private var isOffScreen = false
   private let projectColors: ProjectColors
   var actions: DrawerListActions
   private var inputs: DrawerListInputs
@@ -92,7 +93,6 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     inputs: DrawerListInputs,
     actions: DrawerListActions
   ) {
-    @Dependency(\.projectIconClient) var iconClient
     @Dependency(\.projectColors) var projectColors
     self.store = store
     self.pinDrag = pinDrag
@@ -101,7 +101,6 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
     self.shortcutMotion = shortcutMotion
     self.serverSwap = serverSwap
     self.search = search
-    self.iconClient = iconClient
     self.projectColors = projectColors
     self.inputs = inputs
     self.actions = actions
@@ -205,7 +204,20 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
+    isOffScreen = true
+    updateTimelineGate()
     pinDrag.cancelDrag(near: collectionView, immediate: true)
+  }
+
+  override func viewIsAppearing(_ animated: Bool) {
+    super.viewIsAppearing(animated)
+    isOffScreen = false
+    updateTimelineGate()
+  }
+
+  private func updateTimelineGate() {
+    let paused = isOffScreen || !inputs.isDrawerVisible
+    if timelineGate.isPaused != paused { timelineGate.isPaused = paused }
   }
 
   func cancelInteractionsOnDismantle() {
@@ -231,6 +243,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
         focusPending = true
       }
       self.inputs = inputs
+      updateTimelineGate()
       markDirty(.inputs)
     }
     if safeArea != self.safeArea {
@@ -399,7 +412,7 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
   private func configureDataSource() {
     let sessionRegistration = UICollectionView.CellRegistration<DrawerListSessionCell, String> { [weak self] cell, _, id in
       guard let self, let row = self.model.rows[id] else { return }
-      cell.configure(row, actions: self.rowActions(for: row), pinDrag: self.pinDrag, iconClient: self.iconClient)
+      cell.configure(row, actions: self.rowActions(for: row), pinDrag: self.pinDrag, gate: self.timelineGate)
       cell.applyReveal(offset: self.revealOffset, progress: self.revealProgress)
     }
     let headerRegistration = UICollectionView.CellRegistration<DrawerListHeaderCell, DrawerSectionHeaderKind> { [weak self] cell, _, kind in

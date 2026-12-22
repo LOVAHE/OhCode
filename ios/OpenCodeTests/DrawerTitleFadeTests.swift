@@ -163,7 +163,7 @@ func makeDrawerTestCell(layout: UISemanticContentAttribute, reducedMotion: Bool 
     DrawerListRow(
       session: OpenCodeSession(id: "ses_reveal", title: "Reveal", projectID: "project", directory: "/work", updatedAt: .now),
       isPinnedSection: false, selected: false, indicator: .none, muted: false, unread: false, isLifted: false,
-      time: "Yesterday", project: nil,
+      time: "Yesterday",
       server: OpenCodeServer(url: "https://fixture.invalid", username: "", password: ""),
       reducedMotion: reducedMotion, increasedContrast: false, style: style
     ),
@@ -172,7 +172,7 @@ func makeDrawerTestCell(layout: UISemanticContentAttribute, reducedMotion: Bool 
       togglePin: {}, rename: {}, toggleRead: {}, archive: {}, delete: {}, movePinUp: {}, movePinDown: {}
     ),
     pinDrag: nil,
-    iconClient: ProjectIconClient()
+    gate: nil
   )
   cell.layoutIfNeeded()
   return cell

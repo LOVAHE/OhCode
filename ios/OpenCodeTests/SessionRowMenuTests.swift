@@ -79,7 +79,7 @@ struct SessionRowMenuTests {
       DrawerListRow(
         session: session,
         isPinnedSection: false, selected: false, indicator: .none, muted: false, hidden: true, unread: false, isLifted: false,
-        time: "Now", project: nil, server: server,
+        time: "Now", server: server,
         reducedMotion: false, increasedContrast: false, style: style
       ),
       actions: DrawerListRowActions(
@@ -88,7 +88,7 @@ struct SessionRowMenuTests {
         archive: {}, delete: {}, movePinUp: {}, movePinDown: {}
       ),
       pinDrag: nil,
-      iconClient: ProjectIconClient()
+      gate: nil
     )
     let customActions = try #require(cell.accessibilityRow.accessibilityCustomActions)
     let names = customActions.map(\.name)
