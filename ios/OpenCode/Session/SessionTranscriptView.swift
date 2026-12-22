@@ -756,9 +756,9 @@ struct SyncingSessionTitle: View {
   }
 }
 
-/// The session's run status: the status orb, then the model's latest thought
-/// typed out (`ThinkingLineText`), or “Working” (or “Needs your input”) as
-/// still text when there is none.
+/// The session's run status: the status orb, then what the agent says it's
+/// doing, typed out (`ActivityLineText`), or “Working” (or “Needs your
+/// input”) as still text when there is none.
 struct WorkingIndicator: View {
   var activity = WorkingActivity()
   @Environment(\.dynamicTypeSize) var dynamicTypeSize
@@ -777,8 +777,8 @@ struct WorkingIndicator: View {
         // The server's retry counts down once a second.
         TimelineView(.periodic(from: .now, by: 1)) { context in
           let _ = PerfRecording.redraw("WorkingRow.clock", kind: "clock")
-          if let sessionID = activity.thinkingSessionID(at: context.date) {
-            ThinkingLineText(sessionID: sessionID, fallback: activity.title(at: context.date))
+          if let sessionID = activity.intentSessionID(at: context.date) {
+            ActivityLineText(sessionID: sessionID, fallback: activity.title(at: context.date))
           } else {
             Text(activity.title(at: context.date))
               .foregroundStyle(.secondary)
@@ -786,8 +786,8 @@ struct WorkingIndicator: View {
               .lineLimit(1)
           }
         }
-      } else if let sessionID = activity.thinkingSessionID(at: Date()) {
-        ThinkingLineText(sessionID: sessionID, fallback: activity.title)
+      } else if let sessionID = activity.intentSessionID(at: Date()) {
+        ActivityLineText(sessionID: sessionID, fallback: activity.title)
       } else {
         Text(activity.title)
           .foregroundStyle(.secondary)

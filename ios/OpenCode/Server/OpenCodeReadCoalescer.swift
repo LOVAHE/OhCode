@@ -174,6 +174,8 @@ nonisolated final class OpenCodeReadCoalescer: Sendable {
     case let .inputEnqueued(sessionID, _), let .inputCancelled(sessionID, _):
       let inboxPath = "/api/session/\(sessionID)/inbox"
       invalidate(serverID: serverID) { Self.targetPath($0) == inboxPath }
+    case .intentUpdated:
+      return
     case .attentionChanged:
       invalidate(serverID: serverID) { target in
         let path = Self.targetPath(target)

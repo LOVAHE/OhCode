@@ -597,7 +597,7 @@ struct AgentRevealAndOrbModelTests {
   }
 
   @Test func theTypewriterRestsOnceTheLineIsTypedAndNothingNewWaits() {
-    var typewriter = ThinkingTypewriter()
+    var typewriter = ActivityTypewriter()
     #expect(typewriter.rests(on: nil))
     #expect(!typewriter.rests(on: "Reading the parser"))
     var now = 0.0
@@ -611,29 +611,29 @@ struct AgentRevealAndOrbModelTests {
     #expect(steps == "Reading the parser".count)
     #expect(!typewriter.rests(on: "Reading the parser and lexer"), "A longer line keeps typing")
     #expect(!typewriter.rests(on: "Checking the tests"), "A new line deletes and retypes")
-    _ = typewriter.step(toward: "Checking the tests", at: now + ThinkingTypewriter.hold)
+    _ = typewriter.step(toward: "Checking the tests", at: now + ActivityTypewriter.hold)
     #expect(!typewriter.rests(on: "Reading the parser"), "Deleting is under way")
     _ = typewriter.step(toward: nil, at: now + 2)
     #expect(typewriter.rests(on: nil))
-    var shown = ThinkingTypewriter()
+    var shown = ActivityTypewriter()
     shown.show("Reading the parser")
     #expect(shown.rests(on: "Reading the parser"))
   }
 
   @Test func theTypewriterTypesAtItsOwnSpeedInFewerTicks() {
     let line = "Reading the parser and the lexer"
-    var stepped = ThinkingTypewriter(), advanced = ThinkingTypewriter()
+    var stepped = ActivityTypewriter(), advanced = ActivityTypewriter()
     var steppedTime = 0.0, advancedTime = 0.0, ticks = 0
     while !stepped.rests(on: line) { steppedTime += stepped.step(toward: line, at: steppedTime) }
     while !advanced.rests(on: line), ticks < 100 {
       let delay = advanced.advance(toward: line, at: advancedTime)
-      #expect(delay >= ThinkingTypewriter.frameInterval || advanced.rests(on: line))
+      #expect(delay >= ActivityTypewriter.frameInterval || advanced.rests(on: line))
       advancedTime += delay
       ticks += 1
     }
     #expect(advanced.text == line)
     #expect(abs(advancedTime - steppedTime) < 1e-9, "Same typing speed")
-    #expect(ticks <= Int((Double(line.count) * ThinkingTypewriter.typingInterval / ThinkingTypewriter.frameInterval).rounded(.up)))
+    #expect(ticks <= Int((Double(line.count) * ActivityTypewriter.typingInterval / ActivityTypewriter.frameInterval).rounded(.up)))
 
     var replaced = advanced
     var now = advancedTime
@@ -643,20 +643,21 @@ struct AgentRevealAndOrbModelTests {
       deleted = deleted || (replaced.text.count < line.count && line.hasPrefix(replaced.text))
     }
     #expect(deleted && replaced.text == "Checking the tests")
-    #expect(now - advancedTime >= ThinkingTypewriter.hold, "The finished line still holds before it goes")
+    #expect(now - advancedTime >= ActivityTypewriter.hold, "The finished line still holds before it goes")
   }
 
-  @Test func theLedgerWakesThinkingLineWatchersWhenTheLineChanges() async {
+  @Test func theLedgerWakesIntentWatchersWhenTheLineChanges() async {
     let ledger = AgentActivityLedger.shared
     let id = "ses_line_\(UUID().uuidString)"
-    var changes = ledger.thinkingLineChanges(id).makeAsyncIterator()
-    ledger.record(.contentBatch(sessionID: id, events: [.reasoningDelta(messageID: "m", ordinal: 0, delta: "Reading the parser.")]))
+    var changes = ledger.intentChanges(id).makeAsyncIterator()
+    ledger.record(.intentUpdated(sessionID: id, text: "Reading the parser"))
     #expect(await changes.next() != nil)
-    #expect(ledger.thinkingLine(id) == "Reading the parser.")
-    ledger.record(.contentBatch(sessionID: id, events: [.textDelta(messageID: "m", ordinal: 1, delta: "hi")]))
+    #expect(ledger.intent(id) == "Reading the parser")
+    ledger.record(.contentBatch(sessionID: id, events: [.reasoningDelta(messageID: "m", ordinal: 0), .textDelta(messageID: "m", ordinal: 1, delta: "hi")]))
+    #expect(ledger.intent(id) == "Reading the parser")
     ledger.record(.executionEnded(sessionID: id))
     #expect(await changes.next() != nil)
-    #expect(ledger.thinkingLine(id) == nil)
+    #expect(ledger.intent(id) == nil)
   }
 
   @MainActor @Test func aResumedOrbDoesNotReplayWhatArrivedWhileItWasPaused() {

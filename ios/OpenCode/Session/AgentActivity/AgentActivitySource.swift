@@ -121,7 +121,7 @@ nonisolated struct WorkingActivity: Equatable, Sendable {
     return "Working"
   }
 
-  func thinkingSessionID(at now: Date) -> String? {
+  func intentSessionID(at now: Date) -> String? {
     guard phase == .running, !needsInput, !isHeld, let sessionID else { return nil }
     if let retry, retry.at > now.addingTimeInterval(-1) { return nil }
     return sessionID
@@ -503,11 +503,6 @@ nonisolated enum AgentActivitySource: Equatable, Sendable {
 /// arrive; glyphs read it while they draw.
 nonisolated final class AgentActivityLedger: Sendable {
   static let shared = AgentActivityLedger()
-  static let thinkingLimit = 400
-
-  static func thinkingTail(_ text: String) -> String {
-    text.utf8.count <= thinkingLimit ? text : String(text.suffix(thinkingLimit))
-  }
 
   struct Record: Sendable {
     var isActive = false
@@ -517,8 +512,7 @@ nonisolated final class AgentActivityLedger: Sendable {
     var toolAt: TimeInterval?
     var spawnedAt: TimeInterval?
     var counts = AgentActivityCounts()
-    var thinking = ""
-    var thinkingLine: String?
+    var intent: String?
   }
 
   private let records = Mutex<[String: Record]>([:])
@@ -526,9 +520,9 @@ nonisolated final class AgentActivityLedger: Sendable {
 
   func record(_ sessionID: String) -> Record? { records.withLock { $0[sessionID] } }
 
-  func thinkingLine(_ sessionID: String) -> String? { records.withLock { $0[sessionID]?.thinkingLine } }
+  func intent(_ sessionID: String) -> String? { records.withLock { $0[sessionID]?.intent } }
 
-  func thinkingLineChanges(_ sessionID: String) -> AsyncStream<Void> {
+  func intentChanges(_ sessionID: String) -> AsyncStream<Void> {
     let (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     let id = UUID()
     continuation.onTermination = { [weak self] _ in
@@ -544,27 +538,20 @@ nonisolated final class AgentActivityLedger: Sendable {
   func record(_ event: OpenCodeServerEvent, at now: TimeInterval = Date.timeIntervalSinceReferenceDate) {
     switch event {
     case let .executionStarted(sessionID):
-      update(sessionID, now) { $0.isActive = true; $0.startedAt = now; $0.thinking = ""; $0.thinkingLine = nil }
+      update(sessionID, now) { $0.isActive = true; $0.startedAt = now; $0.intent = nil }
     case let .executionEnded(sessionID):
-      update(sessionID, now) { $0.isActive = false; $0.thinking = ""; $0.thinkingLine = nil }
+      update(sessionID, now) { $0.isActive = false; $0.intent = nil }
+    case let .intentUpdated(sessionID, text):
+      update(sessionID, now) { $0.isActive = true; $0.intent = text }
     case let .contentBatch(sessionID, events):
       update(sessionID, now) { record in
         // Its own events mean it's running, even when its start came before
         // the stream connected.
         record.isActive = true
         var output = false
-        var thought = false
         for event in events {
           switch event {
           case .textDelta: output = true
-          case .reasoningStarted:
-            if let last = record.thinking.last, !last.isNewline {
-              record.thinking.append("\n")
-              thought = true
-            }
-          case let .reasoningDelta(_, _, delta) where !delta.isEmpty:
-            record.thinking.append(delta)
-            thought = true
           case .toolCalled:
             record.toolAt = now
             record.counts.tool += 1
@@ -577,10 +564,6 @@ nonisolated final class AgentActivityLedger: Sendable {
           record.textAt = now
           record.counts.output += 1
         }
-        if thought {
-          record.thinking = ThinkingLine.trimmed(record.thinking)
-          record.thinkingLine = ThinkingLine.latest(in: record.thinking)
-        }
       }
     default: break
     }
@@ -589,7 +572,7 @@ nonisolated final class AgentActivityLedger: Sendable {
   private func update(_ sessionID: String, _ now: TimeInterval, _ change: (inout Record) -> Void) {
     let lineChanged: Bool = records.withLock { records in
       var record = records[sessionID] ?? Record(activityAt: now)
-      let line = record.thinkingLine
+      let line = record.intent
       record.activityAt = now
       change(&record)
       records[sessionID] = record
@@ -597,7 +580,7 @@ nonisolated final class AgentActivityLedger: Sendable {
       if records.count > 256, let stale = records.min(by: { $0.value.activityAt < $1.value.activityAt })?.key {
         records[stale] = nil
       }
-      return record.thinkingLine != line
+      return record.intent != line
     }
     guard lineChanged else { return }
     let watchers = lineWatchers.withLock { $0[sessionID].map { Array($0.values) } ?? [] }

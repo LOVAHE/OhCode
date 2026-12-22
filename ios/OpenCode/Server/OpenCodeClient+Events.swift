@@ -47,6 +47,7 @@ nonisolated enum OpenCodeServerEvent: Equatable, Sendable {
   /// A bounded, ordered projection batch. The event stream coalesces noisy
   /// ephemeral deltas before they cross into TCA.
   case contentBatch(sessionID: String, events: [OpenCodeLiveContentEvent])
+  case intentUpdated(sessionID: String, text: String)
   /// A durable event changed projected history in a way that is cheaper and
   /// safer to settle from REST than to duplicate in the reducer.
   case messageInvalidated(sessionID: String)
@@ -84,6 +85,7 @@ nonisolated enum OpenCodeServerEvent: Equatable, Sendable {
          let .inputEnqueued(sessionID, _),
          let .inputCancelled(sessionID, _),
          let .contentBatch(sessionID, _),
+         let .intentUpdated(sessionID, _),
          let .messageInvalidated(sessionID),
          let .revertChanged(sessionID, _, _):
       return sessionID
@@ -107,11 +109,9 @@ nonisolated enum OpenCodeLiveContentEvent: Equatable, Sendable {
   /// `accumulatedText` includes this delta when the batcher saw the part from its start.
   case textDelta(messageID: String, ordinal: Int, delta: String, accumulatedText: String? = nil, aside: Bool = false)
   case textEnded(messageID: String, ordinal: Int, text: String, aside: Bool = false)
-  /// Reasoning marks the run as thinking. A delta carries only the tail of
-  /// its text (`AgentActivityLedger.thinkingLimit`), for the Working line;
-  /// servers that omit it leave it empty.
+  /// Reasoning marks the run as thinking; its text is never read.
   case reasoningStarted(messageID: String, ordinal: Int)
-  case reasoningDelta(messageID: String, ordinal: Int, delta: String = "")
+  case reasoningDelta(messageID: String, ordinal: Int)
   case reasoningEnded(messageID: String, ordinal: Int)
   case toolInputStarted(messageID: String, toolID: String, name: String)
   case toolInputDelta(messageID: String, toolID: String, delta: String)
@@ -125,7 +125,7 @@ nonisolated enum OpenCodeLiveContentEvent: Equatable, Sendable {
     switch self {
     case let .stepStarted(id), let .stepStreamed(id), let .stepEnded(id): id
     case let .textStarted(id, _, _), let .textDelta(id, _, _, _, _), let .textEnded(id, _, _, _): id
-    case let .reasoningStarted(id, _), let .reasoningDelta(id, _, _), let .reasoningEnded(id, _): id
+    case let .reasoningStarted(id, _), let .reasoningDelta(id, _), let .reasoningEnded(id, _): id
     case let .toolInputStarted(id, _, _), let .toolInputDelta(id, _, _), let .toolInputEnded(id, _, _),
          let .toolCalled(id, _, _), let .toolProgress(id, _, _), let .toolSucceeded(id, _, _, _),
          let .toolFailed(id, _, _, _, _, _): id
@@ -161,9 +161,8 @@ nonisolated enum OpenCodeLiveContentEvent: Equatable, Sendable {
     case let (.textDelta(message, ordinal, delta, nil, aside), .textDelta(nextMessage, nextOrdinal, nextDelta, nil, nextAside))
       where message == nextMessage && ordinal == nextOrdinal:
       .textDelta(messageID: message, ordinal: ordinal, delta: delta + nextDelta, aside: aside || nextAside)
-    case let (.reasoningDelta(message, ordinal, delta), .reasoningDelta(nextMessage, nextOrdinal, nextDelta))
-      where message == nextMessage && ordinal == nextOrdinal:
-      .reasoningDelta(messageID: message, ordinal: ordinal, delta: AgentActivityLedger.thinkingTail(delta + nextDelta))
+    case (.reasoningDelta, .reasoningDelta) where self == next:
+      self
     case let (.toolInputDelta(message, tool, delta), .toolInputDelta(nextMessage, nextTool, nextDelta))
       where message == nextMessage && tool == nextTool:
       .toolInputDelta(messageID: message, toolID: tool, delta: delta + nextDelta)
@@ -299,6 +298,7 @@ actor EventBatcher {
   func receive(_ event: OpenCodeServerEvent) {
     guard !isTerminated else { return }
     AgentActivityLedger.shared.record(event)
+    if case .intentUpdated = event { return }
     guard case let .contentBatch(sessionID, events) = event else {
       if let targetSessionID = event.targetSessionID {
         flush(sessionID: targetSessionID)
@@ -724,7 +724,7 @@ nonisolated extension OpenCodeClient {
       "session.inbox.cancelled", "session.inbox.enqueued", "session.inbox.delivery.changed", "session.inbox.delivered",
       "session.step.started", "session.step.streamed", "session.step.ended", "session.step.failed",
       "session.text.started", "session.text.delta", "session.text.ended",
-      "session.reasoning.started", "session.reasoning.delta", "session.reasoning.ended",
+      "session.reasoning.started", "session.reasoning.delta", "session.reasoning.ended", "session.intent.updated",
       "session.tool.input.started", "session.tool.input.delta", "session.tool.input.ended",
       "session.tool.called", "session.tool.progress", "session.tool.success", "session.tool.failed",
       "session.message.content.updated", "session.synthetic", "session.instructions.updated",
@@ -743,12 +743,9 @@ nonisolated extension OpenCodeClient {
       if _tag != nil {
         data = nil
       } else if let type, type.hasPrefix("session.reasoning.") {
-        // Thinking streams for tens of seconds; only its latest text is read.
+        // Thinking streams for tens of seconds; its text is never read.
         data = (try? container.decodeIfPresent(Payload.Part.self, forKey: .data)).map {
-          Payload(
-            sessionID: $0.sessionID, assistantMessageID: $0.assistantMessageID, ordinal: $0.ordinal,
-            delta: $0.delta?.value.map(AgentActivityLedger.thinkingTail)
-          )
+          Payload(sessionID: $0.sessionID, assistantMessageID: $0.assistantMessageID, ordinal: $0.ordinal)
         }
       } else if type == "experimental.job.updated" {
         // Its `info` is a job, not a shell.
@@ -821,7 +818,6 @@ nonisolated extension OpenCodeClient {
         var sessionID: String?
         var assistantMessageID: String?
         var ordinal: Int?
-        var delta: Lenient<String>?
       }
 
       struct Form: Decodable { var sessionID: String }
@@ -949,10 +945,12 @@ nonisolated extension OpenCodeClient {
     case "session.reasoning.started":
       return ordinalContentEvent(envelope) { .reasoningStarted(messageID: $0, ordinal: $1) }
     case "session.reasoning.delta":
-      let delta = envelope.data?.delta ?? ""
-      return ordinalContentEvent(envelope) { .reasoningDelta(messageID: $0, ordinal: $1, delta: delta) }
+      return ordinalContentEvent(envelope) { .reasoningDelta(messageID: $0, ordinal: $1) }
     case "session.reasoning.ended":
       return ordinalContentEvent(envelope) { .reasoningEnded(messageID: $0, ordinal: $1) }
+    case "session.intent.updated":
+      guard let id = envelope.data?.sessionID, let text = envelope.data?.text, !text.isEmpty else { return nil }
+      return .intentUpdated(sessionID: id, text: text)
     case "session.tool.input.started":
       guard let name = envelope.data?.name else { return nil }
       return toolContentEvent(envelope) { messageID, toolID, _ in

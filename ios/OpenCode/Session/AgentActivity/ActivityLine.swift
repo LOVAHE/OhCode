@@ -1,68 +1,17 @@
 import Foundation
 import SwiftUI
 
-nonisolated enum ThinkingLine {
-  static let maximumLength = 80
-  private static let sentenceEnds: Set<Character> = [".", "!", "?", "…"]
-  private static let closedSentenceEnds: Set<Character> = ["。", "！", "？"]
-  private static let leadingNoise: Set<Character> = ["#", "*", "-", "+", ">", "`", "_", "•"]
-  private static let trailingNoise: Set<Character> = ["*", "#", "`", "_"]
-
+nonisolated enum ActivityLine {
   static func current(_ sessionID: String) -> String? {
-    AgentActivityLedger.shared.thinkingLine(sessionID)
+    AgentActivityLedger.shared.intent(sessionID)
   }
 
   static func changes(_ sessionID: String) -> AsyncStream<Void> {
-    AgentActivityLedger.shared.thinkingLineChanges(sessionID)
-  }
-
-  static func latest(in buffer: String) -> String? {
-    var complete: String?
-    var current = ""
-    var endsSentence = false
-    for character in buffer {
-      if character.isNewline || (endsSentence && character.isWhitespace) {
-        if let line = clean(current) { complete = line }
-        current = ""
-        endsSentence = false
-        continue
-      }
-      current.append(character)
-      if closedSentenceEnds.contains(character) {
-        if let line = clean(current) { complete = line }
-        current = ""
-        endsSentence = false
-      } else {
-        endsSentence = sentenceEnds.contains(character)
-      }
-    }
-    return complete ?? clean(current)
-  }
-
-  static func clean(_ raw: String) -> String? {
-    var text = raw
-      .replacingOccurrences(of: "**", with: "")
-      .replacingOccurrences(of: "__", with: "")
-      .replacingOccurrences(of: "`", with: "")
-    while let first = text.first, first.isWhitespace || leadingNoise.contains(first) { text.removeFirst() }
-    while let last = text.last, last.isWhitespace || trailingNoise.contains(last) { text.removeLast() }
-    text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    guard text.count > 3, text.contains(where: \.isLetter) else { return nil }
-    guard text.count > maximumLength else { return text }
-    let cut = String(text.prefix(maximumLength - 1))
-    return cut.trimmingCharacters(in: .whitespaces) + "…"
-  }
-
-  static func trimmed(_ buffer: String) -> String {
-    guard buffer.utf8.count > AgentActivityLedger.thinkingLimit * 2 else { return buffer }
-    let tail = buffer.suffix(AgentActivityLedger.thinkingLimit)
-    let boundary = tail.firstIndex { $0.isNewline || sentenceEnds.contains($0) || closedSentenceEnds.contains($0) }
-    guard let boundary, tail.index(after: boundary) < tail.endIndex else { return String(tail) }
-    return String(tail[tail.index(after: boundary)...])
+    AgentActivityLedger.shared.intentChanges(sessionID)
   }
 }
 
-nonisolated struct ThinkingTypewriter: Equatable, Sendable {
+nonisolated struct ActivityTypewriter: Equatable, Sendable {
   static let typingInterval = 1.0 / 40
   static let deletingInterval = 1.0 / 80
   static let hold: TimeInterval = 1.2
@@ -147,7 +96,7 @@ nonisolated struct ThinkingTypewriter: Equatable, Sendable {
   }
 }
 
-struct ThinkingLineText: View {
+struct ActivityLineText: View {
   var sessionID: String
   var fallback: String
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -155,7 +104,7 @@ struct ThinkingLineText: View {
   @Environment(\.appIsActive) private var appIsActive
   @Environment(\.transcriptTimelineGate) private var timelineGate
   @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-  @State private var typewriter = ThinkingTypewriter()
+  @State private var typewriter = ActivityTypewriter()
 
   private struct Drive: Equatable {
     var sessionID: String
@@ -179,15 +128,15 @@ struct ThinkingLineText: View {
       }
       .task(id: Drive(sessionID: sessionID, animates: animates, isActive: isActive)) {
         guard isActive else { return }
-        let changes = ThinkingLine.changes(sessionID)
-        if typewriter.line.isEmpty, let target = ThinkingLine.current(sessionID) {
+        let changes = ActivityLine.changes(sessionID)
+        if typewriter.line.isEmpty, let target = ActivityLine.current(sessionID) {
           var seen = typewriter
           seen.show(target)
           typewriter = seen
         }
         await typeLine(animates: animates)
         for await _ in changes {
-          try? await Task.sleep(for: .seconds(ThinkingTypewriter.pollInterval))
+          try? await Task.sleep(for: .seconds(ActivityTypewriter.pollInterval))
           await typeLine(animates: animates)
         }
       }
@@ -195,7 +144,7 @@ struct ThinkingLineText: View {
 
   private func typeLine(animates: Bool) async {
     while !Task.isCancelled {
-      let target = ThinkingLine.current(sessionID)
+      let target = ActivityLine.current(sessionID)
       var next = typewriter
       var delay = 0.0
       if animates {
@@ -204,7 +153,7 @@ struct ThinkingLineText: View {
         next.show(target)
       }
       if next != typewriter { typewriter = next }
-      PerfRecording.redraw("ThinkingLine.typewriter", kind: "task")
+      PerfRecording.redraw("ActivityLine.typewriter", kind: "task")
       if next.rests(on: target) { return }
       try? await Task.sleep(for: .seconds(delay))
     }

@@ -218,6 +218,9 @@ extension HomeFeature {
         forwardRunState
       )
 
+    case .intentUpdated:
+      return .none
+
     case let .sessionRenamed(sessionID, title):
       return applySessionRenamed(into: &state, sessionID: sessionID, title: title)
 

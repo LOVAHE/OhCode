@@ -161,7 +161,7 @@ struct ReadCoalescerTests {
     for target in targets { _ = try await fetch(target) }
     #expect(counts.value.values.allSatisfy { $0 == 1 })
 
-    coalescer.observe(.contentBatch(sessionID: "ses_1", events: [.reasoningDelta(messageID: "m1", ordinal: 0, delta: "...")]), serverID: "server")
+    coalescer.observe(.contentBatch(sessionID: "ses_1", events: [.reasoningDelta(messageID: "m1", ordinal: 0)]), serverID: "server")
     for target in targets { _ = try await fetch(target) }
     #expect(counts.value.values.allSatisfy { $0 == 1 })
 
