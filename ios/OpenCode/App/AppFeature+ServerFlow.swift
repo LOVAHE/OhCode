@@ -34,6 +34,7 @@ extension AppFeature {
   func serverSwitchTimedOut(_ attemptID: Int, _ state: inout State) -> Effect<Action> {
     guard state.connectionAttempt?.id == attemptID, state.connectionAttempt?.switchesBack == true else { return .none }
     AppLog.network.notice("Server switch timed out attempt=\(attemptID)")
+    if let target = state.home?.switchingTo, opensOffline(target, after: nil, state) { return restoreHomeOffline(for: target, &state) }
     return switchBack(&state, reason: .timedOut(ServerFlowTunables.timeout.value))
   }
 
@@ -41,6 +42,7 @@ extension AppFeature {
   func switchBack(_ state: inout State, after error: OpenCodeClientError) -> Effect<Action> {
     let rejected = error.statusCode == HomeFeature.State.credentialsRejectedStatus
     AppLog.network.notice("Server switch failed status=\(error.statusCode ?? 0), switching back")
+    if let target = state.home?.switchingTo, opensOffline(target, after: error, state) { return restoreHomeOffline(for: target, &state) }
     return switchBack(&state, reason: rejected ? .signInFailed : .unreachable)
   }
 

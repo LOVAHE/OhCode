@@ -347,6 +347,7 @@ struct AppFeature {
     case homeResponse(attemptID: Int, Result<OpenCodeHomeSnapshot, OpenCodeClientError>)
     /// Server Flow: the switch's server didn't answer in time.
     case serverSwitchTimedOut(attemptID: Int)
+    case devicesListed(OpenCodeServer, [OMPDevice])
   }
 
   /// Form edits cannot change the target of work already in flight. A new ID
@@ -416,7 +417,7 @@ struct AppFeature {
     }
   }
 
-  nonisolated enum CancelID { case health, home, systemActions, systemSession, switchTimeout, diagnosis }
+  nonisolated enum CancelID { case health, home, systemActions, systemSession, switchTimeout, diagnosis, devices }
 
   @Dependency(\.openCodeClient) var openCodeClient
   @Dependency(\.serverLink) var serverLink
@@ -754,6 +755,7 @@ struct AppFeature {
         return selectServer(server, &state)
 
       case let .serverDeleted(server):
+        let devices = noteRemoval(of: server, &state)
         if state.returnServer?.persistenceID == server.persistenceID { state.returnServer = nil }
         let wasEditingServer = state.editingSavedServer?.persistenceID == server.persistenceID
         if wasEditingServer {
@@ -768,7 +770,7 @@ struct AppFeature {
         discardStagedFiles(of: state.pendingShares.filter { $0.handoff.serverID == server.persistenceID })
         state.pendingShares.removeAll { $0.handoff.serverID == server.persistenceID }
         shareInbox.removeTargets(server.persistenceID)
-        let forgotten = forgetIdentity(server.persistenceID, &state)
+        let forgotten = Effect<Action>.merge(devices, forgetIdentity(server.persistenceID, &state))
         if state.savedServers.isEmpty {
           state.pairingError = nil
           state.pasteError = nil
@@ -962,6 +964,13 @@ struct AppFeature {
            let .home(.subagentStack(.element(id: _, action: .browser(.pairingLinkTapped(url))))):
         guard OpenCodePairingLink.shouldHandleOpenURL(url) else { return .none }
         return requestPairing(url.absoluteString, &state)
+
+      case let .home(.serverConnected(server)):
+        return listDevices(through: server)
+
+      case let .devicesListed(server, devices):
+        devicesListed(devices, through: server, &state)
+        return .none
 
       case .home:
         return .none

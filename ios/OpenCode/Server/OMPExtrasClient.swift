@@ -56,6 +56,9 @@ nonisolated struct OMPExtrasClient: Sendable {
   ) async throws(OpenCodeClientError) -> OMPReportFetch = { _, _, _ throws(OpenCodeClientError) in
     throw OpenCodeClientError(message: "Unstubbed")
   }
+  var devices: @Sendable (_ server: OpenCodeServer) async throws(OpenCodeClientError) -> [OMPDevice] = {
+    _ throws(OpenCodeClientError) in []
+  }
   var billing: @Sendable (_ server: OpenCodeServer, _ sessionID: String) async throws(OpenCodeClientError) -> OMPBilling
   var transcribe: @Sendable (
     _ server: OpenCodeServer, _ audio: Data, _ mime: String, _ language: String?
@@ -120,6 +123,12 @@ nonisolated extension OMPExtrasClient: DependencyKey, TestDependencyKey {
         }
         throw error
       }
+    },
+    devices: { server throws(OpenCodeClientError) in
+      let payload: OpenCodeClient.DataPayload<[OMPDevice]> = try await OpenCodeClient.request(
+        path: "/api/omp/devices", server: server
+      )
+      return payload.data
     },
     billing: { server, sessionID throws(OpenCodeClientError) in
       let payload: OpenCodeClient.DataPayload<OMPBilling> = try await OpenCodeClient.request(
