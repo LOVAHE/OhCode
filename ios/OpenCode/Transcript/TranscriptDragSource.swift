@@ -24,7 +24,7 @@ nonisolated enum TranscriptDragSurfaceStyle: Equatable, Sendable {
   case band
   /// A user message bubble (`systemBackground`, bubble corner radius).
   case bubble
-  /// An inline file or web link inside prose (`UIPreviewParameters(textLineRects:)`).
+  /// An inline file or web link inside prose, lifted line by line.
   case inlineLink
 }
 
@@ -928,16 +928,9 @@ final class TranscriptCellDragCoordinator: NSObject, UIDragInteractionDelegate {
     else { return nil }
 
     let resolved = active.resolved
-    if resolved.surfaceStyle == .inlineLink,
-       let rects = resolved.textLineRectsInAnchor, !rects.isEmpty,
-       let host = interaction.view {
-      let hostRects = rects.map { anchor.convert($0, to: host).insetBy(dx: -4, dy: -2) }
-      let parameters = UIPreviewParameters(textLineRects: hostRects.map(NSValue.init(cgRect:)))
-      return UITargetedDragPreview(view: host, parameters: parameters)
-    }
-
     releaseLiftView()
-    let rectInAnchor = resolved.rectInAnchor
+    let linkRects = (resolved.textLineRectsInAnchor ?? []).map { $0.insetBy(dx: -4, dy: -2) }
+    let rectInAnchor = linkRects.first.map { linkRects.dropFirst().reduce($0) { $0.union($1) } } ?? resolved.rectInAnchor
     let frameInWindow = anchor.convert(rectInAnchor, to: window)
     guard frameInWindow.width > 1, frameInWindow.height > 1 else { return nil }
 
@@ -955,7 +948,11 @@ final class TranscriptCellDragCoordinator: NSObject, UIDragInteractionDelegate {
     }
 
     let bounds = CGRect(origin: .zero, size: frameInWindow.size)
-    let clipPath = UIBezierPath(roundedRect: bounds, cornerRadius: radius)
+    let clipPath = UIBezierPath()
+    for rect in linkRects.isEmpty ? [rectInAnchor] : linkRects {
+      let line = rect.offsetBy(dx: -rectInAnchor.minX, dy: -rectInAnchor.minY)
+      clipPath.append(UIBezierPath(roundedRect: line, cornerRadius: radius))
+    }
     let snapshot = UIGraphicsImageRenderer(bounds: bounds).image { rendererContext in
       clipPath.addClip()
       surfaceColor.setFill()
@@ -991,7 +988,7 @@ final class TranscriptCellDragCoordinator: NSObject, UIDragInteractionDelegate {
 
     let parameters = UIPreviewParameters()
     parameters.backgroundColor = .clear
-    parameters.visiblePath = UIBezierPath(roundedRect: lift.bounds, cornerRadius: radius)
+    parameters.visiblePath = clipPath
     return UITargetedDragPreview(view: lift, parameters: parameters)
   }
 
