@@ -64,6 +64,34 @@ import Testing
     #expect(entries.map(\.id) == ["group-one", "question", "group-two"])
   }
 
+  @Test func aTaskCardFollowsTheToolGroupThatKeepsItsCall() throws {
+    let tasks = (0..<6).map { OpenCodeJSONValue.object(["name": .string("Worker\($0)"), "agent": .string("task")]) }
+    let launch = OpenCodeTranscriptItem.tool(id: "launch", call: OpenCodeToolCall(
+      callID: "call-launch", name: "task", status: .running,
+      input: .object(["context": .string("# Goal\nShip it\n```\n# code\n```"), "tasks": .array(tasks)]),
+      output: [], error: nil,
+      metadata: ["subagents": .array([
+        .object(["sessionID": .string("ses_b"), "title": .string("Write tests"), "index": .number(1)]),
+      ])]
+    ))
+    let entries = TranscriptEntry.build(from: [tool("read"), launch, tool("shell"), tool("plain", name: "subagent")])
+    #expect(entries.map(\.id) == ["group-read", "task-launch"])
+    #expect(entries[0].itemIDs == ["read", "launch", "shell", "plain"])
+    #expect(TranscriptEntry.entryID(containing: "launch", in: entries) == "group-read")
+    guard case let .task(_, _, card) = try #require(entries.last) else {
+      Issue.record("The launch has a card")
+      return
+    }
+    #expect(card.countLabel == "6 agents")
+    #expect(card.agents[0].link == nil)
+    #expect(card.agents[1].link?.sessionID == "ses_b")
+    #expect(card.shownAgents(isExpanded: false).count == 4)
+    #expect(card.moreLabel(isExpanded: false) == "2 more agents")
+    #expect(card.shownAgents(isExpanded: true).count == 6)
+    #expect(TaskCard.smallHeadings(card.context) == "#### Goal\nShip it\n```\n# code\n```")
+    #expect(TaskCard.detail(name: "Worker1", title: "Worker1") == nil)
+  }
+
   @Test func findsContainingEntry() {
     let entries = TranscriptEntry.build(from: [
       .userText(id: "first", text: "One"),

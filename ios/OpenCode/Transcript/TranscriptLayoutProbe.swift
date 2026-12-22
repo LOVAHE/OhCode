@@ -303,6 +303,7 @@ extension TranscriptEntry {
     switch self {
     case .userGroup: return "user"
     case .toolGroup: return "tools"
+    case .task: return "task"
     case .replyEnd: return "reply-end"
     case let .single(.assistantMarkdown(_, blocks, _, _)):
       if blocks.contains(where: { if case .table = $0.kind { true } else { false } }) { return "table" }

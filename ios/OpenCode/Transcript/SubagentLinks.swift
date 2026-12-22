@@ -5,6 +5,7 @@ nonisolated struct SubagentLink: Equatable, Sendable, Identifiable {
   let agent: String?
   let title: String?
   let status: String?
+  var index: Int? = nil
 
   var id: String { sessionID }
 
@@ -28,7 +29,11 @@ extension OpenCodeToolCall {
           sessionID: sessionID,
           agent: object["agent"]?.string,
           title: object["title"]?.string,
-          status: object["status"]?.string
+          status: object["status"]?.string,
+          index: object["index"].flatMap { value -> Int? in
+            guard case let .number(number) = value else { return nil }
+            return Int(exactly: number)
+          }
         )
       }
       if !links.isEmpty { return links }

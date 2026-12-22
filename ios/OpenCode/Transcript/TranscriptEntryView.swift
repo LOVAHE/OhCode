@@ -22,7 +22,7 @@ extension TranscriptEntry {
     case let .single(.info(id, _)) where id.hasPrefix(TranscriptTimeStamps.prefix):
       // A time sits close over the message it dates.
       (TranscriptMetrics.sectionHalf, TranscriptMetrics.compact)
-    case .single, .toolGroup:
+    case .single, .toolGroup, .task:
       (TranscriptMetrics.flowHalf, TranscriptMetrics.flowHalf)
     case .replyEnd:
       // Belongs to the reply above it; the next row is a new turn.
@@ -207,6 +207,8 @@ extension TranscriptEntry {
     switch self {
     case let .single(.tool(_, call)) where call.isSubagentLaunch:
       return call.subagentLinks.map(\.sessionID)
+    case let .task(_, call, _):
+      return call.subagentLinks.map(\.sessionID)
     case let .toolGroup(_, tools):
       return tools.flatMap { item -> [String] in
         guard case let .tool(_, call) = item, call.isSubagentLaunch else { return [] }
@@ -248,6 +250,8 @@ struct TranscriptEntryView: View {
         EmptyView()
       case let .toolGroup(_, tools):
         inlineToolGroupView(tools: tools)
+      case let .task(id, call, card):
+        taskCardView(id: id, call: call, card: card)
       case let .replyEnd(_, blocks):
         LinkPreviewReplyEnd(blocks: blocks, key: rowID ?? entry.id, entryID: entry.id, disclosure: disclosure) {
           ReplyActions(blocks: blocks) { send(.copyTextTapped($0)) }
@@ -461,57 +465,148 @@ struct TranscriptEntryView: View {
   }
 
   private func subagentCard(_ call: OpenCodeToolCall, link: SubagentLink?, showsDescription: Bool) -> some View {
+    let child = link.flatMap { subagents[$0.sessionID] }
+    let name = AgentDisplayName.of(child?.agent ?? link?.agent ?? call.input.object?["agent"]?.string) ?? TranscriptNoticeKind.Source.subagent.title
+    let title = child?.title ?? link?.title
+    let description = showsDescription ? call.input.object?["description"]?.string : nil
+    return subagentButton(call, link: link) {
+      Text(title ?? name).font(.subheadline.weight(.medium))
+      if let description {
+        Text(description).font(.subheadline).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      } else if !showsDescription, title != nil {
+        Text(name).font(.caption).foregroundStyle(.secondary)
+      }
+    } surface: { row in
+      row
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: TranscriptMetrics.cardCornerRadius))
+    }
+  }
+
+  private func subagentButton<Words: View, Surface: View>(
+    _ call: OpenCodeToolCall,
+    link: SubagentLink?,
+    @ViewBuilder words: () -> Words,
+    @ViewBuilder surface: (AnyView) -> Surface
+  ) -> some View {
     let childID = link?.sessionID
     let child = childID.flatMap { subagents[$0] }
     let isKnown = child?.isKnown == true
-    let name = AgentDisplayName.of(child?.agent ?? link?.agent ?? call.input.object?["agent"]?.string) ?? TranscriptNoticeKind.Source.subagent.title
     let failed = call.status == .error || link?.hasFailed == true
     let callRunning = (call.status == .running || call.status == .streaming) && link?.hasFinished != true
     let running = !failed && (callRunning || child?.isRunning == true)
+    // Like the desktop card, the glyph alone says this subagent is
+    // working; the session's own “Working…” line stays the main run's.
+    let row = HStack(alignment: .top, spacing: 10) {
+      AgentActivityGlyph(source: .subagent(SubagentActivity(
+        sessionID: childID,
+        phase: failed ? .failed
+          : running ? (call.status == .streaming || childID == nil ? .spawning : .running)
+          : .done,
+        needsInput: child?.needsInput == true
+      )))
+      .environment(\.agentActivityScope, agentActivityScope)
+      .frame(width: 18, height: 20)
+      .accessibilityHidden(true)
+      VStack(alignment: .leading, spacing: TranscriptMetrics.compact) {
+        words()
+        if failed {
+          Text("Failed").font(.caption.weight(.medium)).foregroundStyle(.red)
+        }
+      }
+      Spacer(minLength: 0)
+      if isKnown {
+        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+          .accessibilityHidden(true)
+      }
+    }
     return Button {
       if let childID { send(.subagentTapped(childID)) }
     } label: {
-      // Like the desktop card, the glyph alone says this subagent is
-      // working; the session's own “Working…” line stays the main run's.
-      HStack(alignment: .top, spacing: 10) {
-        AgentActivityGlyph(source: .subagent(SubagentActivity(
-          sessionID: childID,
-          phase: failed ? .failed
-            : running ? (call.status == .streaming || childID == nil ? .spawning : .running)
-            : .done,
-          needsInput: child?.needsInput == true
-        )))
-        .environment(\.agentActivityScope, agentActivityScope)
-        .frame(width: 18, height: 20)
-        .accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: TranscriptMetrics.compact) {
-          Text(child?.title ?? link?.title ?? name).font(.subheadline.weight(.medium))
-          if showsDescription, let description = call.input.object?["description"]?.string {
-            Text(description).font(.subheadline).foregroundStyle(.secondary)
-              .fixedSize(horizontal: false, vertical: true)
-          } else if !showsDescription, child?.title != nil || link?.title != nil {
-            Text(name).font(.caption).foregroundStyle(.secondary)
-          }
-          if failed {
-            Text("Failed").font(.caption.weight(.medium)).foregroundStyle(.red)
-          }
-        }
-        Spacer(minLength: 0)
-        if isKnown {
-          Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            .accessibilityHidden(true)
-        }
-      }
-      .padding(12)
-      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-      .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: TranscriptMetrics.cardCornerRadius))
-      .contentShape(.rect)
+      surface(AnyView(row)).contentShape(.rect)
     }
     .buttonStyle(.plain)
     .disabled(!isKnown)
     .accessibilityIdentifier("subagent-task")
     .accessibilityValue(failed ? "Failed" : running ? "Running" : "Completed")
     .accessibilityHint(!isKnown ? "" : "Opens the subagent’s session")
+  }
+
+  private func taskCardView(id: String, call: OpenCodeToolCall, card: TaskCard) -> some View {
+    let isExpanded = disclosure.taskCards.contains(id)
+    let foldsContext = card.foldsContext && !isExpanded
+    return VStack(alignment: .leading, spacing: TranscriptMetrics.clustered) {
+      HStack(spacing: 6) {
+        Text("Task").font(.subheadline.weight(.medium))
+        Text(card.countLabel).font(.subheadline).foregroundStyle(.secondary)
+      }
+      .accessibilityElement(children: .combine)
+      if !card.context.isEmpty {
+        MarkdownBlocksView(
+          blocks: TaskCard.blocks(for: card.context),
+          server: server,
+          directory: directory,
+          onPreviewImage: onPreviewImage,
+          onOpenFile: onOpenFile
+        )
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxHeight: foldsContext ? 132 : nil, alignment: .top)
+        .clipped()
+        .mask {
+          LinearGradient(
+            stops: [.init(color: .black, location: 0.6), .init(color: .black.opacity(foldsContext ? 0 : 1), location: 1)],
+            startPoint: .top,
+            endPoint: .bottom
+          )
+        }
+        Divider()
+      }
+      ForEach(card.shownAgents(isExpanded: isExpanded)) { agent in
+        taskAgentRow(call, agent: agent)
+      }
+      if card.folds {
+        Button {
+          disclosure.toggle(\.taskCards, id, in: entry.id, crossFades: true)
+        } label: {
+          HStack(spacing: 4) {
+            Text(card.moreLabel(isExpanded: isExpanded))
+            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+              .imageScale(.small)
+              .accessibilityHidden(true)
+          }
+          .font(.footnote.weight(.semibold))
+          .foregroundStyle(ThemePalette.secondaryText)
+          .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+          .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+        .accessibilityIdentifier("transcript-task-more")
+      }
+    }
+    .padding(12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: TranscriptMetrics.cardCornerRadius))
+  }
+
+  private func taskAgentRow(_ call: OpenCodeToolCall, agent: TaskCard.Agent) -> some View {
+    let child = agent.link.flatMap { subagents[$0.sessionID] }
+    let title = child?.title ?? agent.link?.title
+    let name = agent.name ?? title ?? AgentDisplayName.of(agent.agent) ?? TranscriptNoticeKind.Source.subagent.title
+    return subagentButton(call, link: agent.link) {
+      Text(name).font(.subheadline.weight(.medium))
+      if let detail = TaskCard.detail(name: name, title: title) {
+        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    } surface: { row in
+      row
+        .padding(.vertical, TranscriptMetrics.compact)
+        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+    }
   }
 
   // MARK: Inline Rows

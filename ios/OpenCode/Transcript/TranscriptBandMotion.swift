@@ -18,6 +18,7 @@ final class TranscriptDisclosureState {
   /// by the reply-end row's identity.
   var linkLists: Set<String> = []
   var commandOutputs: Set<String> = []
+  var taskCards: Set<String> = []
 #if DEBUG
   /// `-lab-expand-tools` opens Used N groups by default, for captures.
   static let labExpandsTools = ProcessInfo.processInfo.arguments.contains("-lab-expand-tools")
@@ -83,6 +84,7 @@ final class TranscriptDisclosureState {
     if !userMessages.isEmpty { userMessages.removeAll() }
     if !linkLists.isEmpty { linkLists.removeAll() }
     if !commandOutputs.isEmpty { commandOutputs.removeAll() }
+    if !taskCards.isEmpty { taskCards.removeAll() }
     motions.removeAll()
   }
 

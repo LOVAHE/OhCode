@@ -31,6 +31,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
   case single(OpenCodeTranscriptItem)
   case userGroup(id: String, items: [OpenCodeTranscriptItem], startsTurn: Bool)
   case toolGroup(id: String, tools: [OpenCodeTranscriptItem])
+  case task(id: String, call: OpenCodeToolCall, card: TaskCard)
   /// After a finished reply: actions on the whole reply, such as Copy.
   case replyEnd(id: String, blocks: [OpenCodeMarkdownBlock])
 
@@ -39,6 +40,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
     case let .single(item): item.id
     case let .userGroup(id, _, _): "user-\(id)"
     case let .toolGroup(id, _): "group-\(id)"
+    case let .task(id, _, _): "task-\(id)"
     case let .replyEnd(id, _): id
     }
   }
@@ -49,7 +51,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
     case let .single(item): [item.id]
     case let .userGroup(_, items, _): items.map(\.id)
     case let .toolGroup(_, tools): tools.map(\.id)
-    case .replyEnd: []
+    case .task, .replyEnd: []
     }
   }
 
@@ -59,7 +61,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
     switch self {
     case let .single(item): tools = [item]
     case let .toolGroup(_, items): tools = items
-    case .userGroup, .replyEnd: return []
+    case .userGroup, .task, .replyEnd: return []
     }
     return tools.flatMap { item -> [OpenCodeImageAttachment] in
       guard case let .tool(_, call) = item else { return [] }
@@ -83,7 +85,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
     switch self {
     case let .toolGroup(_, tools): tools
     case let .userGroup(_, items, _): items
-    case .single, .replyEnd: nil
+    case .single, .task, .replyEnd: nil
     }
   }
 
@@ -144,7 +146,11 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
 
     func flush() {
       switch kind {
-      case .tools: entries.append(.toolGroup(id: run[0].id, tools: run))
+      case .tools:
+        entries.append(.toolGroup(id: run[0].id, tools: run))
+        for case let .tool(id, call) in run {
+          if let card = call.taskCard { entries.append(.task(id: id, call: call, card: card)) }
+        }
       case .user:
         let startsTurn = if case .userGroup? = entries.last { false } else { true }
         entries.append(.userGroup(id: run[0].id, items: run, startsTurn: startsTurn))
