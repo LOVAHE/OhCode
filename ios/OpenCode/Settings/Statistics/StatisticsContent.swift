@@ -279,7 +279,7 @@ nonisolated struct StatisticsTimeline: Equatable, Sendable {
     let firstStart = bars.first?.start ?? first
     let lastEnd = bars.last?.end ?? last
     let now = report.generatedDate
-    let lower = range.span.map { now.addingTimeInterval(-$0) } ?? firstStart
+    let lower = range.start(before: now, calendar: calendar) ?? firstStart
     self.bars = bars
     domain = min(lower, firstStart)...max(now, lastEnd)
   }

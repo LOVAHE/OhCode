@@ -125,6 +125,11 @@ struct StatisticsTests {
     #expect(week.bars.count == 3)
     #expect(week.domain.lowerBound == Self.now.addingTimeInterval(-7 * 86_400))
 
+    report.timeSeries = [OMPReport.Point(timestamp: Self.nowMilliseconds, tokens: 2, cost: 1)]
+    let today = try #require(StatisticsTimeline(report: report, range: .today, calendar: calendar))
+    #expect(today.domain.lowerBound == calendar.startOfDay(for: Self.now))
+    #expect(today.bars.map { $0.end.timeIntervalSince($0.start) } == [3_600])
+
     report.timeSeries = []
     #expect(StatisticsTimeline(report: report, range: .week, calendar: calendar) == nil)
   }

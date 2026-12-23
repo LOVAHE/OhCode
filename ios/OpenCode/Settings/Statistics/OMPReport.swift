@@ -1,6 +1,7 @@
 import Foundation
 
 nonisolated enum OMPReportRange: String, CaseIterable, Codable, Identifiable, Sendable {
+  case today
   case day = "24h"
   case week = "7d"
   case month = "30d"
@@ -11,6 +12,7 @@ nonisolated enum OMPReportRange: String, CaseIterable, Codable, Identifiable, Se
 
   var title: String {
     switch self {
+    case .today: "Today"
     case .day: "24 Hours"
     case .week: "7 Days"
     case .month: "30 Days"
@@ -19,19 +21,20 @@ nonisolated enum OMPReportRange: String, CaseIterable, Codable, Identifiable, Se
     }
   }
 
-  var span: TimeInterval? {
+  func start(before now: Date, calendar: Calendar) -> Date? {
     switch self {
-    case .day: 86_400
-    case .week: 7 * 86_400
-    case .month: 30 * 86_400
-    case .quarter: 90 * 86_400
+    case .today: calendar.startOfDay(for: now)
+    case .day: now.addingTimeInterval(-86_400)
+    case .week: now.addingTimeInterval(-7 * 86_400)
+    case .month: now.addingTimeInterval(-30 * 86_400)
+    case .quarter: now.addingTimeInterval(-90 * 86_400)
     case .all: nil
     }
   }
 
-  var longestBucket: TimeInterval {
-    self == .day ? 3_600 : 86_400
-  }
+  var isHourly: Bool { self == .today || self == .day }
+
+  var longestBucket: TimeInterval { isHourly ? 3_600 : 86_400 }
 }
 
 nonisolated struct OMPReportSelection: Hashable, Sendable {

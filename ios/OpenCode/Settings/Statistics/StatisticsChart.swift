@@ -53,7 +53,7 @@ struct StatisticsChart: View {
 
   private var xAxisFormat: Date.FormatStyle {
     switch range {
-    case .day: .dateTime.hour()
+    case .today, .day: .dateTime.hour()
     case .week: .dateTime.weekday(.abbreviated)
     case .month, .quarter: .dateTime.month(.abbreviated).day()
     case .all: isLong ? .dateTime.month(.abbreviated).year() : .dateTime.month(.abbreviated).day()
@@ -65,7 +65,7 @@ struct StatisticsChart: View {
   }
 
   private func barLabel(_ bar: StatisticsTimeline.Bar) -> String {
-    range == .day
+    range.isHourly
       ? bar.start.formatted(date: .omitted, time: .shortened)
       : bar.start.formatted(date: .abbreviated, time: .omitted)
   }
