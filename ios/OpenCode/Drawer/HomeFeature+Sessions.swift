@@ -226,13 +226,6 @@ extension HomeFeature {
         state.pendingDeletion = session
         state.deletionError = nil
         return .send(.deleteSessionConfirmed)
-      case .reportProblem:
-#if APP_STORE
-        return .none
-#else
-        let context = state.problemReportContext
-        return .send(.traces(.reportProblemTapped(context, to: state.problemReportDestination(for: context))))
-#endif
       }
 
     default:

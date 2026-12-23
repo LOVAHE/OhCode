@@ -365,11 +365,6 @@ final class PhotoFlights {
     recorder?.finish()
     recorder = nil
     window?.isHidden = true
-    #if DEBUG
-    if MotionXRay.shared.isRecording {
-      MotionXRay.shared.recordFlights([])
-    }
-    #endif
   }
 
   private func showCanvas(in scene: UIWindowScene? = nil) {
@@ -474,29 +469,6 @@ final class PhotoFlights {
       }
       canvas?.sync(flights)
     }
-    #if DEBUG
-    if MotionXRay.shared.isRecording {
-      MotionXRay.shared.recordFlights(flights.map { flight in
-        let badge = flight.closeBadgeAppearance()
-        let r = flight.rect
-        let s = flight.source.frame
-        let t = flight.target
-        return MotionXRay.FlightTelemetry(
-          id: flight.id.uuidString,
-          photoID: flight.photo,
-          state: String(describing: flight.state),
-          rect: [Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)],
-          targetRect: t.map { [Double($0.minX), Double($0.minY), Double($0.width), Double($0.height)] },
-          sourceRect: [Double(s.minX), Double(s.minY), Double(s.width), Double(s.height)],
-          radius: Double(flight.radius),
-          opacity: Double(flight.opacity),
-          closeBadgeOpacity: Double(badge.opacity),
-          closeBadgeScale: Double(badge.scale),
-          retargets: flight.retargets
-        )
-      })
-    }
-    #endif
     if flights.isEmpty { sleep() }
   }
 
@@ -992,7 +964,6 @@ struct PhotoFlightTraceProbe: View {
         .accessibilityElement()
         .accessibilityIdentifier("photo-flight-trace")
         .accessibilityValue(value)
-        .onAppear { PlusInteractionTrace.install() }
         .task(id: flights.isFlying) {
           guard !flights.isFlying else { return }
           try? await Task.sleep(for: .milliseconds(120))

@@ -485,8 +485,7 @@ struct MarkdownBlockTests {
     }
     #expect(level == 1)
 
-    let store = TuningStore(defaults: nil)
-    let style = MarkdownStyle(store: store)
+    let style = MarkdownStyle()
     let paragraphStyled = style.styled(heading)
     let paragraphCodeFonts = paragraphStyled.runs.compactMap { run -> Font? in
       guard run.inlinePresentationIntent?.contains(.code) == true else { return nil }
@@ -580,12 +579,6 @@ struct MarkdownBlockTests {
 
   @Test @MainActor
   func refinedStandardTypographyDefaultsAndIncreaseContrast() {
-    let wasEnabled = TuningStore.shared.isEnabled
-    TuningStore.shared.setEnabled(false)
-    defer {
-      if wasEnabled { TuningStore.shared.setEnabled(true) }
-    }
-    let store = TuningStore(defaults: nil)
     #expect(TranscriptTunables.bodySize.defaultValue == 17)
     #expect(TranscriptTunables.bodyLeading.defaultValue == 4.5)
     #expect(TranscriptTunables.bodyTone.defaultValue == 0.92)
@@ -598,12 +591,11 @@ struct MarkdownBlockTests {
     #expect(TranscriptTunables.listNumSize.defaultValue == 13)
     #expect(TranscriptTunables.codeLeading.defaultValue == 3)
     #expect(TranscriptTunables.paragraphGap.defaultValue == MarkdownStyle.inheritedParagraphGap)
-    #expect(TranscriptTunables.paragraphGap.label == "Paragraph gap (pt, 0 = 2 × flowHalf)")
     #expect(TranscriptMetrics.metaFont() == .body)
     #expect(TranscriptMetrics.metaFont(weight: .medium) == .body.weight(.medium))
     #expect(TranscriptMetrics.metaRollingFont == .textStyle(.body, monospacedDigits: true))
 
-    let standard = MarkdownStyle(contrast: .standard, dynamicTypeSize: .large, store: store)
+    let standard = MarkdownStyle(contrast: .standard, dynamicTypeSize: .large)
     #expect(standard.bodyFont == .body)
     #expect(standard.lineSpacing == 4.5)
     #expect(standard.codeLineSpacing == 3)
@@ -617,7 +609,7 @@ struct MarkdownBlockTests {
     #expect(standard.paragraphGap == 16)
 
     // Under Increase Contrast, body prose returns to full primary.
-    let highContrast = MarkdownStyle(contrast: .increased, dynamicTypeSize: .large, store: store)
+    let highContrast = MarkdownStyle(contrast: .increased, dynamicTypeSize: .large)
     #expect(highContrast.bodyColor == ThemePalette.strongText)
 
     // Bold spans pop at 100% primary against 92% body prose, while done-task
@@ -646,12 +638,8 @@ struct MarkdownBlockTests {
 
   @Test @MainActor
   func accessibilityDynamicTypeScalesH3MarkersAndLeading() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    TranscriptTunables.register(in: store)
-
     let ax3Traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(.accessibility3))
-    let ax3 = MarkdownStyle(contrast: .standard, dynamicTypeSize: .accessibility3, store: store)
+    let ax3 = MarkdownStyle(contrast: .standard, dynamicTypeSize: .accessibility3)
 
     let expectedH3Size = UIFontMetrics(forTextStyle: .headline).scaledValue(for: 18, compatibleWith: ax3Traits)
     #expect(ax3.headingPointSize(3) == expectedH3Size)
@@ -666,23 +654,14 @@ struct MarkdownBlockTests {
     #expect(ax3.codeLineSpacing == expectedCodeLeading)
     #expect(ax3.codeLineSpacing > 3)
 
-    // Default 13 pt list numbers use `.footnote.monospacedDigit()`, and tuned
-    // marker sizes scale along `.footnote` with Dynamic Type.
+    // Default 13 pt list numbers use `.footnote.monospacedDigit()`.
     #expect(ax3.listNumberFont == .footnote.monospacedDigit())
-    store.set("transcript.typography.listNumSize", to: .number(14))
-    let expectedMarkerSize = UIFontMetrics(forTextStyle: .footnote).scaledValue(for: 14, compatibleWith: ax3Traits)
-    #expect(ax3.listNumberFont == Font.system(size: expectedMarkerSize, weight: .regular, design: .default).monospacedDigit())
-
-    // Zero code leading (Before D-52) stays zero across Dynamic Type sizes.
-    store.set("transcript.typography.codeLeading", to: .number(0))
-    #expect(ax3.codeLineSpacing == 0)
   }
 
   @Test @MainActor
   func quotesAndTablesKeepMainColourPolicyAcrossContrastModes() {
-    let store = TuningStore(defaults: nil)
-    let standard = MarkdownStyle(contrast: .standard, dynamicTypeSize: .large, store: store)
-    let increased = MarkdownStyle(contrast: .increased, dynamicTypeSize: .large, store: store)
+    let standard = MarkdownStyle(contrast: .standard, dynamicTypeSize: .large)
+    let increased = MarkdownStyle(contrast: .increased, dynamicTypeSize: .large)
 
     let blocks = OpenCodeMarkdownBlock.blocks(
       from: "> Quoted **bold** and `inlineCode` stay on the quote's hierarchy.",
@@ -743,8 +722,7 @@ struct MarkdownBlockTests {
 
   @Test @MainActor
   func multilineCodeMeasuredHeightEqualsSettledHeight() {
-    let store = TuningStore(defaults: nil)
-    let style = MarkdownStyle(store: store)
+    let style = MarkdownStyle()
     let codeLeading = style.codeLineSpacing
     #expect(codeLeading == 3)
 
@@ -797,14 +775,12 @@ struct MarkdownBlockTests {
 
   @Test @MainActor
   func paragraphGapSurvivesBakeAndExplicitInheritFollowsFlowHalf() {
-    let offStore = TuningStore(defaults: nil)
-    // Simulate `bun scripts/tune.ts bake` having rewritten `default:` to 18,
-    // with tuning off so `value == defaultValue == 18`.
+    // Simulate `bun scripts/tune.ts bake` having rewritten `default:` to 18.
     let baked18 = Tunable<CGFloat>("transcript.typography.paragraphGap", "Paragraph gap (pt)", default: 18, in: 0...24, step: 1)
-    #expect(offStore.value(of: baked18) == baked18.defaultValue)
-    #expect(MarkdownStyle.resolvedParagraphGap(paragraphGap: offStore.value(of: baked18), flowHalf: 8) == 18)
+    #expect(baked18.value == baked18.defaultValue)
+    #expect(MarkdownStyle.resolvedParagraphGap(paragraphGap: baked18.value, flowHalf: 8) == 18)
 
-    // Explicit inherit sentinel (`0`, live or baked) and `nil` follow `flowHalf * 2`.
+    // Explicit inherit sentinel (`0`) and `nil` follow `flowHalf * 2`.
     let bakedInherit = Tunable<CGFloat>(
       "transcript.typography.paragraphGap",
       "Paragraph gap (pt)",
@@ -812,28 +788,9 @@ struct MarkdownBlockTests {
       in: 0...24,
       step: 1
     )
-    #expect(MarkdownStyle.resolvedParagraphGap(paragraphGap: offStore.value(of: bakedInherit), flowHalf: 10) == 20)
+    #expect(MarkdownStyle.resolvedParagraphGap(paragraphGap: bakedInherit.value, flowHalf: 10) == 20)
     #expect(MarkdownStyle.resolvedParagraphGap(paragraphGap: nil, flowHalf: 12) == 24)
-
-    let liveStore = TuningStore(defaults: nil)
-    liveStore.setEnabled(true)
-    TranscriptTunables.register(in: liveStore)
-    let style = MarkdownStyle(store: liveStore)
-
-    // Because `paragraphGap` defaults to `0` (`inheritedParagraphGap`), tuning
-    // `transcript.row.flowHalf` without touching `paragraphGap` produces
-    // `flowHalf * 2` gaps.
-    for (flowHalf, expectedGap) in [(CGFloat(8), CGFloat(16)), (6, 12), (10, 20), (12, 24)] {
-      liveStore.set("transcript.row.flowHalf", to: .number(Double(flowHalf)))
-      #expect(liveStore.value(of: TranscriptTunables.paragraphGap) == MarkdownStyle.inheritedParagraphGap)
-      #expect(style.paragraphGap == expectedGap)
-      #expect(TranscriptTunables.layoutSnapshot(in: liveStore).paragraphGap == expectedGap)
-    }
-
-    // A positive tuned value overrides the inherited gap until reset to `0`.
-    liveStore.set("transcript.typography.paragraphGap", to: .number(18))
-    #expect(style.paragraphGap == 18)
-    #expect(TranscriptTunables.layoutSnapshot(in: liveStore).paragraphGap == 18)
+    #expect(TranscriptTunables.layoutSnapshot().paragraphGap == 16)
   }
 
   @Test
@@ -1176,44 +1133,14 @@ struct TextRevealTuningTests {
     #expect(arrivals[0]?.map(\.time) == [0.01, 0.09])
   }
 
-  @Test func revealPresetsSetStyleAndDurationAndTodayIsTheDefault() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    TextRevealTunables.register(in: store)
-    let keys = Set(store.descriptors.map(\.key))
-    for key in [
-      "transcript.textReveal.style", "transcript.textReveal.duration", "transcript.textReveal.feather",
-      "transcript.textReveal.blurRadius", "transcript.textReveal.phosphorLift", "transcript.textReveal.stagger",
-    ] {
-      #expect(keys.contains(key))
-    }
-    #expect(store.value(of: TextRevealTunables.style) == .chunk)
-    #expect(store.value(of: TranscriptTunables.textFadeDuration) == 0.2)
-    store.applyPreset("transcript.textReveal", at: 2)
-    #expect(store.value(of: TextRevealTunables.style) == .focus)
-    #expect(store.value(of: TranscriptTunables.textFadeDuration) == 0.24)
-    store.applyPreset("transcript.textReveal", at: 1)
-    #expect(store.value(of: TextRevealTunables.style) == .frontier)
-    #expect(store.value(of: TranscriptTunables.textFadeDuration) == 0.22)
-    store.applyPreset("transcript.textReveal", at: 0)
-    #expect(store.value(of: TextRevealTunables.style) == .chunk)
-    #expect(store.value(of: TranscriptTunables.textFadeDuration) == 0.2)
+  @Test func revealStyleAndDurationKeepTheirDefaults() {
+    #expect(TextRevealTunables.style.value == .chunk)
+    #expect(TranscriptTunables.textFadeDuration.value == 0.2)
   }
 
-  @Test func titleLoadingPresetsPickEachVariantAndDefaultsMatchToday() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    TitleLoadingTunables.register(in: store)
-    let keys = Set(store.descriptors.map(\.key))
-    for key in ["session.title.loadingStyle", "session.titleLoading.minOpacity", "session.titleLoading.sweepPeriod"] {
-      #expect(keys.contains(key))
-    }
-    #expect(store.value(of: TitleLoadingTunables.style) == .breathing)
-    for (index, style) in [TitleLoadingStyle.breathing, .shimmer, .phosphor, .wave].enumerated() {
-      store.applyPreset("session.titleLoading", at: index)
-      #expect(store.value(of: TitleLoadingTunables.style) == style)
-    }
-    // With tuning off (as in tests) the breath is today's: the ambient clock's 1.7 s, down to 45%.
+  @Test func titleLoadingDefaultsMatchToday() {
+    #expect(TitleLoadingTunables.style.value == .breathing)
+    // The breath is today's: the ambient clock's 1.7 s, down to 45%.
     #expect(abs(TitleBreath.period - 1.7) < 1e-9)
     #expect(abs(TitleBreath.depth - 0.55) < 1e-9)
   }

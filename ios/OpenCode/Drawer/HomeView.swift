@@ -11,9 +11,6 @@ struct HomeView: View {
   @Bindable var store: StoreOf<HomeFeature>
   @Environment(\.scenePhase) var scenePhase
   @Environment(\.accessibilityReduceMotion) var reducedMotion
-#if !APP_STORE
-  @Environment(\.composerPlaygroundBridge) private var composerPlaygroundBridge
-#endif
   @Dependency(\.haptics) var haptics
   @State var isSessionDrawerPresented: Bool
   /// True when an app-level sheet, alert, or onboarding covers Home in this window.
@@ -214,8 +211,7 @@ struct HomeView: View {
   }
 
   private var homePresentation: some View {
-    let sessionID: String? = store.topDetail?.session?.id
-    return homeLayout
+    homeLayout
     // The drawer's insets never include the keyboard: its bottom inset pads
     // New Session and Settings, which raised them with the keyboard (and,
     // when that inset went stale, left them in the middle of the drawer).
@@ -223,8 +219,6 @@ struct HomeView: View {
     // Settings, sheets, and viewers shown over Home name themselves later,
     // so they win while they're up.
     .screenName(visibleScreenName)
-    .screenContext("server", store.server.friendlyName)
-    .screenContext("session", sessionID)
     .modifier(SettingsPresentation(
       store: store,
       focusesServers: settingsFocusesServers,
@@ -272,24 +266,13 @@ struct HomeView: View {
       if !shown { settingsFocusesServers = false }
     }
     .onChange(of: store.drawerCloseRequests) { closeSessionDrawer() }
-#if !APP_STORE
-    .onChange(of: composerPlaygroundBridge?.drawerRequestGeneration) { (_: Int?, _: Int?) in
-      guard let open = composerPlaygroundBridge?.requestedDrawerOpen else { return }
-      setSessionDrawerPresented(open)
-    }
-#endif
   }
 
   private var homeLifecycle: some View {
     drawerLifecycle
-    // The tuning panel lists what's on screen.
-    .tuningContext(tuningContext)
     .task(id: store.server.persistenceID) {
       store.send(.systemPublishRequested)
     }
-#if !APP_STORE
-    .traceUploads(store.scope(\.traces, action: \.traces))
-#endif
     .sendToSheet(store)
     .modifier(SessionKeyboardShortcutsModifier(
       store: store,

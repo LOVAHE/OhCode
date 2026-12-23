@@ -74,7 +74,7 @@ struct ResonanceCameraFeed: View {
   }
 
   private var camera: some View {
-    OnboardingCameraPreview(isRunning: isRunning, onScanned: onCode)
+    QRCodeCamera(isRunning: isRunning, onScanned: onCode)
   }
 
   /// `.feed::after`: `radial-gradient(120% 70% at 50% 46%, transparent 40%,

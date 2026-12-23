@@ -195,17 +195,6 @@ struct InlineRowsTests {
     #expect(DisclosureMotion.animation(opening: true) == .spring(duration: 0.26, bounce: 0.0))
     #expect(DisclosureMotion.animation(opening: false) == .spring(duration: 0.20, bounce: 0.0))
 
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    TranscriptTunables.register(in: store)
-    let keys = Set(store.descriptors.map(\.key))
-    #expect(keys.isSuperset(of: [
-      "transcript.disclosure.open.duration", "transcript.disclosure.open.bounce",
-      "transcript.disclosure.close.duration", "transcript.disclosure.close.bounce",
-    ]))
-    #expect(!Motion.isRetiredKey("transcript.disclosure.open.duration"))
-    #expect(!Motion.isRetiredKey("transcript.disclosure.close.duration"))
-
     let openBand = BandMotion(requested: 10, opening: true, from: 0)
     let closeBand = BandMotion(requested: 10, opening: false, from: 1)
     #expect(openBand.duration == 0.26 && openBand.bounce == 0.0)

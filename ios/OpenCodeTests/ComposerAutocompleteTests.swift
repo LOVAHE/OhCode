@@ -753,19 +753,7 @@ struct ComposerAutocompleteTests {
   }
 
   @Test
-  func caretAwareTriggerDetectionAndAutoRunCancellationWorkCleanly() async {
-    let wasEnabled = TuningStore.shared.isEnabled
-    TuningStore.shared.setEnabled(true)
-    _ = ComposerAutocompleteTunables.commandAction.value
-    TuningStore.shared.set(
-      ComposerAutocompleteTunables.commandAction.key,
-      to: .choice(AutocompleteCommandAction.run.rawValue)
-    )
-    defer {
-      TuningStore.shared.set(ComposerAutocompleteTunables.commandAction.key, to: nil)
-      TuningStore.shared.setEnabled(wasEnabled)
-    }
-
+  func caretAwareTriggerDetectionWorksCleanly() async {
     let clock = TestClock()
     let store = makeStore(
       configureState: {
@@ -780,7 +768,7 @@ struct ComposerAutocompleteTests {
       }
     )
 
-    // 1. Caret in the middle of "hello @kit world" (at offset 10) detects "@kit" and replaces only [6, 10).
+    // Caret in the middle of "hello @kit world" (at offset 10) detects "@kit" and replaces only [6, 10).
     await store.send(\.binding.draft, "hello @kit world") {
       $0.draft = "hello @kit world"
     }
@@ -804,33 +792,6 @@ struct ComposerAutocompleteTests {
       $0.autocomplete.lastChosenChip = expectedSkillChip
       $0.autocomplete.closePopover(dismissed: false)
     }
-
-    // 2. Auto-run command schedules a delayed `.sendTapped` that is cancelled when the draft changes or is dismissed.
-    await store.send(.autocomplete(.caretChanged(nil))) {
-      $0.autocomplete.caretUTF16Offset = nil
-      $0.autocomplete.caretDraftUTF16Length = nil
-    }
-    await store.send(\.binding.draft, "/rev") {
-      $0.draft = "/rev"
-      $0.autocomplete.chips = []
-      $0.autocomplete.activeTrigger = AutocompleteTrigger(mode: .command, query: "rev", key: "slash:0", utf16Start: 0, utf16End: 4)
-      $0.autocomplete.recomputeRows()
-    }
-    let expectedCommandChip = chip(1, .command(sampleCommands[0]))
-    await store.send(.autocomplete(.confirmSelection)) {
-      $0.draft = "/review "
-      $0.autocomplete.chips = [expectedCommandChip]
-      $0.autocomplete.chooseGeneration = 2
-      $0.autocomplete.lastChosenChip = expectedCommandChip
-      $0.autocomplete.closePopover(dismissed: false)
-    }
-
-    // Edit draft before `runDelay` (0.35 s) expires; advancing the clock must not emit `.sendTapped`.
-    await store.send(\.binding.draft, "/review wait") {
-      $0.draft = "/review wait"
-    }
-    await clock.advance(by: .seconds(1))
-    #expect(store.state.draft == "/review wait", "Cancelled auto-run did not send the draft")
   }
 
   @Test

@@ -401,18 +401,9 @@ struct OnePickerTests {
     #expect(reduced.drawnFrame().glassOpacity == 1)
   }
 
-  @Test func tunablesRegisterAndUnregisterCleanly() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    OnePickerTunables.register(in: store)
-    #expect(!store.descriptors.contains { $0.key == "modelPicker.one.open.duration" }, "Its timing is the motion roles'")
-    #expect(store.descriptors.contains { $0.key == "modelPicker.one.compactHeight" })
-    #expect(!store.descriptors.contains { $0.key == "modelPicker.one.levelBlur" })
-    #expect(!store.descriptors.contains { $0.key == "modelPicker.one.levelDim" })
+  @Test func arcGlyphsStayOffByDefault() {
     #expect(!OnePickerTunables.chipShowsArc.value, "Arc glyph dropped from chip by default")
     #expect(!OnePickerTunables.rowShowsArc.value, "Arc glyph dropped from rows by default")
-    OnePickerTunables.unregister(in: store)
-    #expect(!store.descriptors.contains { $0.key.hasPrefix("modelPicker.one.") })
   }
 
   @Test func keyboardDropOnOpenAndReturnOnCloseMoveInLockstepWithZeroGap() {
@@ -492,161 +483,7 @@ struct OnePickerTests {
 
   #if DEBUG
   @MainActor
-  @Test func motionXRayCatchesRound4DefectsAndPassesNewSingleGlassTrajectory() async {
-    let xray = MotionXRay.shared
-
-    // Part A: Prove the new MotionXRay checks catch BOTH marked Round-4 defect frames:
-    // 1. Frame `t785-r10-4.8s` (opening): an empty glass box (`S:level-popover-glass` at opacity 1.0
-    //    while `S:level-popover-content` is at opacity 0.03), PLUS two overlapping labels mid-crossfade
-    //    ("High" + "Medium" -> "Mightium") in the same row cell!
-    // 2. Frame `t785-r10-8.6s` (closing): the level menu's stops (`S:level-popover-content` at opacity 0.34)
-    //    floating with NO glass behind them (`S:level-popover-glass` vanished early at progress <= 0.22)!
-    let r10OpenFrame = MotionXRay.FrameLine(
-      index: 0, wallMs: 4800, virtualMs: 4800, dtMs: 16.67, timeScale: 1.0,
-      syncFlash: false, heartbeat: 0, captureCostMs: 0.1, visitedLayerCount: 4, emittedLayerCount: 4,
-      activeAction: "round4-defect-open", events: [],
-      morphState: .init(morphs: [:], composerHandoff: nil, flights: []),
-      layers: [
-        MotionXRay.LayerRecord(
-          id: "S:level-popover-glass", label: "Level Menu · Glass", group: "Level Scrubber",
-          viewClass: "OnePickerLevelPopoverView", layerClass: "GlassEffectLayer", swiftUIName: "Glass",
-          accessibilityID: "level-popover-glass", textSnippet: nil, parentID: nil,
-          lineage: ["UIWindow(0)", "LevelPopover"], depth: 4, zOrder: 100, frame: [280, 440, 88, 120],
-          opacity: 1.0, effectiveOpacity: 1.0, cornerRadius: 16, isGlass: true, glassMaterial: "Liquid Glass",
-          tunableAttribution: ["modelPicker.one.levelIn.duration"],
-          sourceLocation: "OpenCode/Composer/ModelPicker/OnePickerSurface.swift:575", isSyntheticSurface: true
-        ),
-        MotionXRay.LayerRecord(
-          id: "S:level-popover-content", label: "Level Menu · Stops", group: "Level Scrubber",
-          viewClass: "OnePickerLevelPopoverView", layerClass: "CALayer", swiftUIName: "Stops",
-          accessibilityID: "level-panel", textSnippet: "Max · High · Medium", parentID: "S:level-popover-glass",
-          lineage: ["UIWindow(0)", "LevelPopover", "Stops"], depth: 5, zOrder: 102, frame: [280, 440, 88, 120],
-          opacity: 0.03, effectiveOpacity: 0.03, tunableAttribution: ["modelPicker.one.levelIn.duration"],
-          sourceLocation: "OpenCode/Composer/ModelPicker/OnePickerSurface.swift:610", isSyntheticSurface: true
-        ),
-        MotionXRay.LayerRecord(
-          id: "L:row-level-old", label: "Cirrus 4 Level Old", group: "Model Picker",
-          viewClass: "_UIReplicantView", layerClass: "_UIReplicantLayer", swiftUIName: nil,
-          accessibilityID: nil, textSnippet: "High", parentID: "Cell:cirrus-4",
-          lineage: ["UIWindow(0)", "OnePickerRowCell", "_UIReplicantView"], depth: 6, zOrder: 96, frame: [318, 560, 56, 20],
-          opacity: 0.52, effectiveOpacity: 0.52, tunableAttribution: [],
-          sourceLocation: "OpenCode/Composer/ModelPicker/OnePickerListView.swift:731"
-        ),
-        MotionXRay.LayerRecord(
-          id: "L:row-level-new", label: "Cirrus 4 Level New", group: "Model Picker",
-          viewClass: "UILabel", layerClass: "UILabelLayer", swiftUIName: nil,
-          accessibilityID: nil, textSnippet: "Medium", parentID: "Cell:cirrus-4",
-          lineage: ["UIWindow(0)", "OnePickerRowCell", "UILabel"], depth: 6, zOrder: 97, frame: [312, 560, 62, 20],
-          opacity: 0.48, effectiveOpacity: 0.48, tunableAttribution: [],
-          sourceLocation: "OpenCode/Composer/ModelPicker/OnePickerListView.swift:736"
-        ),
-      ]
-    )
-
-    let r10CloseFrame = MotionXRay.FrameLine(
-      index: 1, wallMs: 8600, virtualMs: 8600, dtMs: 16.67, timeScale: 1.0,
-      syncFlash: false, heartbeat: 1, captureCostMs: 0.1, visitedLayerCount: 1, emittedLayerCount: 1,
-      activeAction: "round4-defect-close", events: [],
-      morphState: .init(morphs: [:], composerHandoff: nil, flights: []),
-      layers: [
-        MotionXRay.LayerRecord(
-          id: "S:level-popover-content", label: "Level Menu · Stops", group: "Level Scrubber",
-          viewClass: "OnePickerLevelPopoverView", layerClass: "CALayer", swiftUIName: "Stops",
-          accessibilityID: "level-panel", textSnippet: "Extra High · High · Medium", parentID: "S:level-popover-glass",
-          lineage: ["UIWindow(0)", "LevelPopover", "Stops"], depth: 5, zOrder: 102, frame: [275, 620, 96, 160],
-          opacity: 0.34, effectiveOpacity: 0.34, tunableAttribution: ["modelPicker.one.levelOut.duration"],
-          sourceLocation: "OpenCode/Composer/ModelPicker/OnePickerSurface.swift:610", isSyntheticSurface: true
-        ),
-      ]
-    )
-
-    let round4Findings = xray.analyzeFindings(frames: [r10OpenFrame, r10CloseFrame])
-    let round4Kinds = Set(round4Findings.map(\.kind))
-    #expect(round4Kinds.contains("emptyGlassSurface"), "Catches t785-r10-4.8s empty glass box")
-    #expect(round4Kinds.contains("overlappingLabelCrossfade"), "Catches t785-r10-4.8s 'Mightium' label crossfade")
-    #expect(round4Kinds.contains("contentOutsideOrWithoutGlass"), "Catches t785-r10-8.6s text floating without glass")
-
-    // Part B: Verify the new single-glass OnePickerController open + close trajectory produces ZERO findings.
-    xray.start(title: "One Picker Single Glass", action: "onePicker", playground: "composer", showsSyncFlash: false)
-    defer { _ = xray.stop(emitToServer: false) }
-
-    let controller = OnePickerController()
-    let viewport = CGRect(x: 0, y: 0, width: 402, height: 874)
-    let composerRect = CGRect(x: 20, y: 472, width: 362, height: 58)
-    let dt: CGFloat = 1.0 / 120.0
-    var syntheticFrames: [MotionXRay.FrameLine] = []
-    var frameIdx = 0
-
-    func captureSyntheticFrame() {
-      var layers: [MotionXRay.LayerRecord] = []
-      var z = 0
-      xray.appendSyntheticMorphSurfaces(into: &layers, zCounter: &z)
-      let ms = Double(frameIdx) * (1000.0 / 120.0)
-      syntheticFrames.append(MotionXRay.FrameLine(
-        index: frameIdx,
-        wallMs: ms,
-        virtualMs: ms,
-        dtMs: 1000.0 / 120.0,
-        timeScale: 1.0,
-        syncFlash: false,
-        heartbeat: frameIdx,
-        captureCostMs: 0.1,
-        visitedLayerCount: layers.count,
-        emittedLayerCount: layers.count,
-        activeAction: "onePicker",
-        events: [],
-        morphState: .init(
-          morphs: xray.morphTelemetry,
-          composerHandoff: nil,
-          flights: []
-        ),
-        layers: layers
-      ))
-      frameIdx += 1
-    }
-
-    var launched = false
-    controller.open(
-      sourceRect: composerRect,
-      viewport: viewport,
-      ceiling: 104,
-      recentModelIDs: [opusZen.id],
-      hadKeyboard: true,
-      initialDetent: .medium,
-      reduceMotion: false,
-      onLaunch: { launched = true },
-      onOpened: {}
-    )
-    for _ in 0..<20 where !launched {
-      await Task.yield()
-    }
-    for _ in 0..<90 {
-      let action = controller.stepFrame(dt: dt)
-      captureSyntheticFrame()
-      if action == .stop { break }
-    }
-
-    controller.close(to: composerRect, freezeSections: { [] })
-    for _ in 0..<90 {
-      let action = controller.stepFrame(dt: dt)
-      captureSyntheticFrame()
-      if action == .stop { break }
-    }
-
-    let allIDs = Set(syntheticFrames.flatMap { $0.layers.map(\.id) })
-    #expect(allIDs.contains("S:model-sheet-glass"))
-    #expect(allIDs.contains("S:model-sheet-composer-controls"))
-    #expect(allIDs.contains("S:model-sheet-content"))
-
-    let cleanFindings = xray.analyzeFindings(frames: syntheticFrames)
-    #expect(cleanFindings.isEmpty)
-    controller.reset()
-  }
-
-  @MainActor
   @Test func overlapDetectorsCatchRound5RecentOverMessageCloseFrameAndPassRound6() async {
-    let xray = MotionXRay.shared
-
     // 1. Reproduce Round 5's exact close defect frame (`glass-level-2-strip.png` tile 12):
     //    sheet glass shrunk to 124 pt (`y = 466..590`), 94 pt expanded composer (`y = 496..590`,
     //    `composerOpacity = 0.65`), and unclipped picker content (`contentReveal = 0.28`,
@@ -659,53 +496,12 @@ struct OnePickerTests {
     #expect(round5TextOverlap?.contains("Recent") == true)
     #expect(round5TextOverlap?.contains("Message") == true)
 
-    let round5CloseFrame = MotionXRay.FrameLine(
-      index: 0, wallMs: 24400, virtualMs: 24400, dtMs: 16.67, timeScale: 1.0,
-      syncFlash: false, heartbeat: 0, captureCostMs: 0.1, visitedLayerCount: 3, emittedLayerCount: 3,
-      activeAction: "round5-defect-close", events: [],
-      morphState: .init(morphs: [:], composerHandoff: nil, flights: []),
-      layers: [
-        MotionXRay.LayerRecord(
-          id: "S:model-sheet-glass", label: "Model Picker Sheet · Morph Glass", group: "Model Picker",
-          viewClass: "OnePickerGlassBackdrop", layerClass: "GlassEffectLayer", swiftUIName: "Glass",
-          accessibilityID: "model-sheet-glass", textSnippet: nil, parentID: nil,
-          lineage: ["UIWindow(0)", "OnePickerGlassBackdrop"], depth: 3, zOrder: 92, frame: [8, 466, 386, 124],
-          opacity: 1.0, effectiveOpacity: 1.0, cornerRadius: 30, isGlass: true, glassMaterial: "Liquid Glass",
-          tunableAttribution: [], sourceLocation: "OpenCode/Composer/ModelPicker/OnePickerSurface.swift:91",
-          isSyntheticSurface: true
-        ),
-        MotionXRay.LayerRecord(
-          id: "L:picker-recent-header", label: "OnePicker · Recent Header", group: "Model Picker",
-          viewClass: "OnePickerSectionHeaderView", layerClass: "UILabelLayer", swiftUIName: nil,
-          accessibilityID: "model-section-recent", textSnippet: "Recent", parentID: "S:model-sheet-glass",
-          lineage: ["UIWindow(0)", "OnePickerCollectionView", "OnePickerSectionHeaderView"], depth: 5, zOrder: 96,
-          frame: [30, 492, 62, 18], opacity: 0.28, effectiveOpacity: 0.28, maskFrame: [8, 466, 386, 124],
-          tunableAttribution: [], sourceLocation: "OpenCode/Composer/ModelPicker/OnePickerListView.swift:432"
-        ),
-        MotionXRay.LayerRecord(
-          id: "L:composer-message-placeholder", label: "Composer · Message Placeholder", group: "Composer",
-          viewClass: "UITextView", layerClass: "CALayer", swiftUIName: nil,
-          accessibilityID: "composer-input", textSnippet: "Message", parentID: "S:model-sheet-glass",
-          lineage: ["UIWindow(0)", "ComposerTextInput"], depth: 5, zOrder: 94,
-          frame: [24, 500, 88, 22], opacity: 0.65, effectiveOpacity: 0.65, maskFrame: [12, 496, 378, 94],
-          tunableAttribution: [], sourceLocation: "OpenCode/Composer/ComposerTextInput.swift:1"
-        ),
-      ]
-    )
-    let round5Findings = xray.analyzeFindings(frames: [round5CloseFrame])
-    #expect(round5Findings.contains { $0.kind == "overlappingLabelCrossfade" }, "MotionXRay catches Round 5 'Recent' over 'Message' close frame")
-
     // 2. Prove Round 6's spatially clipped 94 pt expanded-composer open + close trajectory
-    //    produces ZERO cross-surface overlaps in both MotionXRay and OnePickerIntegrityMonitor!
-    xray.start(title: "One Picker Round 6 Disjoint Close", action: "onePicker", playground: "composer", showsSyncFlash: false)
-    defer { _ = xray.stop(emitToServer: false) }
-
+    //    produces ZERO cross-surface overlaps in OnePickerIntegrityMonitor!
     let controller = OnePickerController()
     let viewport = CGRect(x: 0, y: 0, width: 402, height: 874)
     let expandedComposer = CGRect(x: 12, y: 496, width: 378, height: 94)
     let dt: CGFloat = 1.0 / 120.0
-    var frames: [MotionXRay.FrameLine] = []
-    var idx = 0
 
     func stepAndVerify() -> MotionDisplayLink.Action {
       let action = controller.stepFrame(dt: dt)
@@ -728,39 +524,6 @@ struct OnePickerTests {
 
         let overlap = OnePickerIntegrityMonitor.findOverlappingTextPair(samples)
         #expect(overlap == nil, "No cross-surface text overlap at rect=\(p.rect) clipH=\(p.contentClipHeight): \(overlap ?? "")")
-
-        var layers: [MotionXRay.LayerRecord] = []
-        var z = 0
-        xray.appendSyntheticMorphSurfaces(into: &layers, zCounter: &z)
-        layers.append(MotionXRay.LayerRecord(
-          id: "L:picker-recent-header", label: "OnePicker · Recent Header", group: "Model Picker",
-          viewClass: "OnePickerSectionHeaderView", layerClass: "UILabelLayer", swiftUIName: nil,
-          accessibilityID: "model-section-recent", textSnippet: "Recent", parentID: "S:model-sheet-glass",
-          lineage: ["UIWindow(0)", "OnePickerCollectionView", "OnePickerSectionHeaderView"], depth: 5, zOrder: 97,
-          frame: [Double(p.rect.minX + 22), Double(p.rect.minY + 26), 62, 18],
-          opacity: Double(p.contentReveal), effectiveOpacity: Double(p.contentReveal),
-          maskFrame: [Double(p.rect.minX), Double(p.rect.minY), Double(p.rect.width), Double(p.contentClipHeight)],
-          tunableAttribution: [], sourceLocation: "OpenCode/Composer/ModelPicker/OnePickerListView.swift:432"
-        ))
-        layers.append(MotionXRay.LayerRecord(
-          id: "L:composer-message-placeholder", label: "Composer · Message Placeholder", group: "Composer",
-          viewClass: "UITextView", layerClass: "CALayer", swiftUIName: nil,
-          accessibilityID: "composer-input", textSnippet: "Message", parentID: "S:model-sheet-glass",
-          lineage: ["UIWindow(0)", "ComposerTextInput"], depth: 5, zOrder: 94,
-          frame: [Double(msgRect.minX), Double(msgRect.minY), Double(msgRect.width), Double(msgRect.height)],
-          opacity: p.composerOpacity, effectiveOpacity: p.composerOpacity,
-          maskFrame: [Double(p.rect.minX), Double(p.rect.minY), Double(p.rect.width), Double(p.rect.height)],
-          tunableAttribution: [], sourceLocation: "OpenCode/Composer/ComposerTextInput.swift:1"
-        ))
-        let ms = Double(idx) * (1000.0 / 120.0)
-        frames.append(MotionXRay.FrameLine(
-          index: idx, wallMs: ms, virtualMs: ms, dtMs: 1000.0 / 120.0, timeScale: 1.0,
-          syncFlash: false, heartbeat: idx, captureCostMs: 0.1, visitedLayerCount: layers.count,
-          emittedLayerCount: layers.count, activeAction: "onePicker", events: [],
-          morphState: .init(morphs: xray.morphTelemetry, composerHandoff: nil, flights: []),
-          layers: layers
-        ))
-        idx += 1
       }
       return action
     }
@@ -788,8 +551,6 @@ struct OnePickerTests {
       if stepAndVerify() == .stop { break }
     }
 
-    let findings = xray.analyzeFindings(frames: frames)
-    #expect(findings.isEmpty, "Zero MotionXRay findings across full 94 pt composer open & close: \(findings)")
     controller.reset()
   }
   #endif
@@ -940,85 +701,6 @@ struct OnePickerTests {
     NotificationCenter.default.post(name: UIScene.didEnterBackgroundNotification, object: scene)
     #expect(transcript.heldBottomObstruction == nil, "Backgrounding releases held inset immediately")
   }
-
-  // MARK: - Invalidation Budget
-
-  /// The 120 Hz morph redraws only its leaves (glass, panel frame, the panel's
-  /// morph reader, composer fade): `SessionView`, the composer, the panel
-  /// content's body, the catalog and the list's `updateUIView` evaluate a
-  /// handful of times per open or close, not per frame.
-#if !APP_STORE
-  @MainActor
-  @Test func openAndCloseRedrawOnlyLeavesNotSessionComposerOrCatalogPerFrame() async throws {
-    defer {
-      OnePickerPerfProbe.isEnabled = false
-      OnePickerPerfProbe.reset()
-      OnePickerTunables.unregister()
-    }
-
-    let store = Store(initialState: makeState(model: nil)) {
-      Reduce<SessionFeature.State, SessionFeature.Action> { _, _ in .none }
-    }
-    let bridge = ComposerPlaygroundBridge()
-    let hosted = try TestWindowHost(SessionView(store: store).environment(\.composerPlaygroundBridge, bridge))
-    defer { hosted.close() }
-
-    func run(_ seconds: TimeInterval) {
-      let end = Date().addingTimeInterval(seconds)
-      while Date() < end {
-        CATransaction.flush()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.004))
-        hosted.host.view.layoutIfNeeded()
-      }
-    }
-
-    // Each frame steps the morph at 120 Hz and lets SwiftUI render it.
-    func driveMorph() {
-      guard let controller = OnePickerPerfProbe.controller else { return }
-      for _ in 0..<240 {
-        let action = controller.stepFrame(dt: 1.0 / 120.0)
-        CATransaction.flush()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.002))
-        hosted.host.view.layoutIfNeeded()
-        if action == .stop { break }
-      }
-    }
-
-    typealias Counts = (frames: Int, session: Int, composer: Int, panel: Int, catalog: Int, list: Int)
-    func measure(_ step: () -> Void) -> Counts {
-      OnePickerPerfProbe.reset()
-      step()
-      run(0.05)
-      driveMorph()
-      run(0.3)
-      return (
-        OnePickerPerfProbe.frames,
-        OnePickerPerfProbe.sessionBodyEvaluations,
-        OnePickerPerfProbe.composerEvaluations,
-        OnePickerPerfProbe.panelEvaluations,
-        OnePickerPerfProbe.catalogBuilds,
-        OnePickerPerfProbe.listUpdates
-      )
-    }
-
-    // Long enough for the catalog's prewarm (`OnePickerCatalogPrewarm`).
-    run(1.0)
-    OnePickerPerfProbe.isEnabled = true
-    let open = measure { bridge.send(.setModelList(true)) }
-    let close = measure { bridge.send(.setModelList(false)) }
-    print("ONE_PICKER_PERF open=\(open) close=\(close) lastMiss=\(OnePickerPerfProbe.lastCatalogMiss)")
-
-    for (name, counts) in [("open", open), ("close", close)] {
-      #expect(counts.frames >= 12, "The \(name) morph ran on the display link: \(counts)")
-      #expect(counts.session <= 6, "SessionView body per \(name): \(counts)")
-      #expect(counts.composer <= 6, "Composer evaluations per \(name): \(counts)")
-      #expect(counts.panel <= 3, "Panel content body per \(name), not per frame: \(counts)")
-      // Prewarmed while shut, and the close freezes the rows already built.
-      #expect(counts.catalog == 0, "Catalog builds per \(name): \(counts), last because of: \(OnePickerPerfProbe.lastCatalogMiss)")
-      #expect(counts.list <= 4, "List updateUIView calls per \(name): \(counts)")
-    }
-  }
-#endif
 
   @Test func rowGlyphsRenderOncePerParameterSet() {
     let scale = ModelLevelScale(variants: ["low", "medium", "high"])

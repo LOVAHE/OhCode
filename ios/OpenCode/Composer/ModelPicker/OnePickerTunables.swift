@@ -29,23 +29,13 @@ nonisolated enum OnePickerTunables {
   static let chipShowsLevelWord = Tunable<Bool>("modelPicker.one.chipShowsLevelWord", "Level word on chip", default: true)
   static let chipShowsChevron = Tunable<Bool>("modelPicker.one.chipShowsChevron", "Chevron on chip", default: false)
 
-  static let presets = TuningPresets("modelPicker.one.presets", "One Picker", [
-    TuningPreset("Native"),
-    TuningPreset("Curated", showsAllModels.preset(false)),
-  ])
-
   static func register(in store: TuningStore = .shared) {
-    store.register(presets)
     store.register(
       compactHeight, sideInset, bottomInset, keyboardGap, topRadius, bottomRadius,
       rowHeight, recents, levelAlpha, edgeFade,
       backdropDim, backdropBlur, dragCloses, throwCloses
     )
     store.register(showsAllModels, chipShowsLogo, chipShowsArc, rowShowsArc, chipShowsLevelWord, chipShowsChevron)
-  }
-
-  static func unregister(in store: TuningStore = .shared) {
-    store.unregister(prefix: "modelPicker.one.")
   }
 }
 

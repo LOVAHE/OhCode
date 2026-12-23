@@ -343,31 +343,17 @@ struct RollingNumberTests {
     }
   }
 
-  @Test func tunablesDefaultToOption3AndRespondToLiveOverrides() {
-    let off = TuningStore(defaults: nil)
+  @Test func tunablesDefaultToOption3() {
     #expect(RollingNumberTunables.blurAmount.defaultValue == 1.0)
     #expect(RollingNumberTunables.edgeFade.defaultValue == 0.18)
 
     // The roll runs on `Motion.layout`, its places `Motion.staggerStep` apart.
-    let defaultStyle = RollingNumberTunables.style(in: off)
+    let defaultStyle = RollingNumberTunables.style()
     #expect(defaultStyle.duration == Motion.layoutSpring.duration.defaultValue)
     #expect(defaultStyle.bounce == Motion.layoutSpring.bounce.defaultValue)
     #expect(defaultStyle.stagger == Motion.staggerStep.defaultValue)
     #expect(defaultStyle.motionBlur)
     #expect(defaultStyle.blurAmount == 1.0)
     #expect(defaultStyle.edgeFade == 0.18)
-
-    let live = TuningStore(defaults: nil)
-    live.setEnabled(true)
-    RollingNumberTunables.register(in: live)
-    #expect(live.descriptors.map(\.group).allSatisfy { $0 == "numbers" })
-    #expect(TuningContext.session.groups.contains("numbers"))
-
-    Motion.register(in: live)
-    live.set("motion.springs.layout.duration", to: .number(0.42))
-    live.set("numbers.blur", to: .number(0))
-    let tuned = RollingNumberTunables.style(in: live)
-    #expect(tuned.duration == 0.42)
-    #expect(!tuned.motionBlur)
   }
 }

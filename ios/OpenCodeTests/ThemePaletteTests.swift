@@ -191,13 +191,12 @@ struct ThemePaletteTests {
     await store.send(.settings(.returnKeySendsChanged(true)))
     #expect(returnKeySends)
 
-    let tuningStore = TuningStore(defaults: nil)
-    let snapshot = TranscriptTunables.layoutSnapshot(in: tuningStore)
+    let snapshot = TranscriptTunables.layoutSnapshot()
     #expect(snapshot.flowHalf == 8)
     #expect(snapshot.turnHalf == 12)
     #expect(snapshot.contentGutter == 16)
     #expect(snapshot.bubbleCornerRadius == 18)
-    #expect(MarkdownStyle(store: tuningStore).paragraphGap == 16)
+    #expect(MarkdownStyle().paragraphGap == 16)
 
     $appTheme.withLock { $0 = .system }
     $colorScheme.withLock { $0 = .system }
@@ -232,17 +231,8 @@ struct ThemePaletteTests {
     #expect(tokyoLight.groupedCard == ThemePalette.tokyonight.light.canvas.color)
   }
 
-  @Test func appearanceTunablesRegisterSoftEdgeControls() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    AppearanceTunables.register(in: store)
-
-    #expect(store.value(of: AppearanceTunables.softEdgeHeight) == 22)
-    #expect(store.value(of: AppearanceTunables.softEdgeBlur) == 12)
-
-    _ = store.set(AppearanceTunables.softEdgeHeight.key, to: .number(30))
-    _ = store.set(AppearanceTunables.softEdgeBlur.key, to: .number(8.5))
-    #expect(store.value(of: AppearanceTunables.softEdgeHeight) == 30)
-    #expect(store.value(of: AppearanceTunables.softEdgeBlur) == 8.5)
+  @Test func appearanceTunablesKeepSoftEdgeDefaults() {
+    #expect(AppearanceTunables.softEdgeHeight.value == 22)
+    #expect(AppearanceTunables.softEdgeBlur.value == 12)
   }
 }

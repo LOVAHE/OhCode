@@ -339,10 +339,6 @@ struct AgentImageBentoLayout: Layout {
 
 /// What Kit judges on a phone about Image Previews' bentos and their grow.
 nonisolated enum AgentImageTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  /// TuningTests checks a group shows exactly its enums' sections.
-  static let sectionTitles = ["Images"]
-
   static let gutter = Tunable<CGFloat>("transcript.images.gutter", "Bento gutter (pt)", default: 4, in: 0...12, step: 0.5)
   static let linkMaxHeight = Tunable<CGFloat>("transcript.images.linkMaxHeight", "Image link height (pt)", default: 220, in: 160...300, step: 10)
   /// Corners inside the bento; its outer ones are the card corner radius.

@@ -106,21 +106,7 @@ final class SettingsLifecycleTests: SessionLabUITestCase {
       for _ in 0..<3 where !demo.isHittable { app.swipeUp() }
       XCTAssertTrue(demo.exists)
       XCTAssertEqual(demo.value as? String, "0")
-      XCTAssertTrue(app.descendants(matching: .any)["tuning-mac-status"].waitForExistence(timeout: 3))
-      let pair = app.buttons["tuning-pair"]
-      for _ in 0..<3 where !pair.exists { app.swipeUp() }
-      XCTAssertTrue(pair.exists)
-      let playgrounds = app.buttons["experimental-playgrounds"]
-      for _ in 0..<3 where !playgrounds.isHittable { app.swipeUp() }
-      XCTAssertTrue(playgrounds.exists)
       capture("settings-developer-\(appearance)")
-
-      tap(playgrounds)
-      XCTAssertTrue(app.buttons["tuning-open-transcript-playground"].waitForExistence(timeout: 3))
-      XCTAssertTrue(app.buttons["tuning-open-sessionList-playground"].exists)
-      XCTAssertTrue(app.buttons["tuning-open-composer-playground"].exists)
-      XCTAssertTrue(app.buttons["experimental-open-onboarding-playground"].exists)
-      tap(app.navigationBars["Playgrounds"].buttons.firstMatch)
     }
   }
 
@@ -134,8 +120,6 @@ final class SettingsLifecycleTests: SessionLabUITestCase {
     XCTAssertTrue(app.navigationBars["Developer"].waitForExistence(timeout: 5))
     let recording = app.switches["Record diagnostics"]
     XCTAssertTrue(recording.waitForExistence(timeout: 5) && recording.isEnabled)
-    XCTAssertFalse(app.buttons["tuning-pair"].exists)
-    XCTAssertFalse(app.buttons["experimental-playgrounds"].exists)
     XCTAssertFalse(app.switches["diagnostics-motion-watch"].exists)
     XCTAssertFalse(app.switches["diagnostics-demo"].exists)
 
@@ -144,15 +128,12 @@ final class SettingsLifecycleTests: SessionLabUITestCase {
     // XCTest's Switch is the full Form row; hit the actual trailing switch.
     developer.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
     try await waitUntil { developer.value as? String == "1" && !recording.isEnabled }
-    let playgrounds = app.buttons["experimental-playgrounds"]
-    for _ in 0..<3 where !playgrounds.isHittable { app.swipeUp() }
-    XCTAssertTrue(playgrounds.exists, "Developer Mode unlocks tuning, playgrounds, and recording tools")
     let demo = app.switches["diagnostics-demo"]
     for _ in 0..<3 where !demo.isHittable { app.swipeUp() }
     XCTAssertTrue(demo.exists)
   }
 
-  func testExperimentalHasOnlyTuningForHeaderStyles() async throws {
+  func testSettingsOfferNoHeaderStyles() async throws {
     try await startLab(interfaceStyleArguments("dark") + [
       "-voice-call-uploads", "<true/>", "-tuning-enabled", "NO",
       "-session-header-preset", "G",
@@ -171,7 +152,6 @@ final class SettingsLifecycleTests: SessionLabUITestCase {
     tap(developer)
     XCTAssertTrue(app.navigationBars["Developer"].waitForExistence(timeout: 5))
     XCTAssertFalse(app.switches["Force App Blur"].exists)
-    XCTAssertTrue(app.descendants(matching: .any)["tuning-mac-status"].waitForExistence(timeout: 3))
     capture("experimental-without-header-style")
   }
 
@@ -282,239 +262,5 @@ final class SettingsLifecycleTests: SessionLabUITestCase {
     XCTAssertTrue(settingsBar.exists, "Settings is still open on the new server")
     try await Task.sleep(for: .seconds(1))
     capture("connection-card-switched-dark")
-  }
-}
-
-@MainActor
-final class ReportProblemLabTests: SessionLabUITestCase {
-  private var title: XCUIElement { app.buttons["session-title"] }
-  private var menu: XCUIElement { app.buttons["session-menu"] }
-
-  private func startSession(developerMode: Bool, tuning: Bool = false) async throws {
-    continueAfterFailure = false
-    app.terminate()
-    try await reset(mode: "complete")
-    launch(
-      arguments: interfaceStyleArguments("dark") + ["-voice-call-uploads", developerMode ? "<true/>" : "<false/>"]
-        + (tuning ? [] : ["-tuning-enabled", "NO"])
-    )
-    XCTAssertTrue(button("Open sessions").waitForExistence(timeout: 20))
-    if !(title.waitForExistence(timeout: 3) && title.label.hasPrefix("Session rendering lab")) {
-      try await openDrawer()
-      tap(drawerRow("ses_approval_root"))
-    }
-    try await waitUntil(timeout: 10) { self.title.label.hasPrefix("Session rendering lab") }
-    XCTAssertTrue(menu.waitForExistence(timeout: 10))
-  }
-
-  func testReportProblemMenuItemRequiresDeveloperMode() async throws {
-    try await startSession(developerMode: false)
-    tap(menu)
-    XCTAssertTrue(app.buttons["Session Info"].waitForExistence(timeout: 5))
-    XCTAssertFalse(app.buttons["Report a Problem"].exists, "Report a Problem is hidden when Developer Mode is off")
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap()
-
-    try await startSession(developerMode: true)
-    tap(menu)
-    let reportItem = app.buttons["Report a Problem"]
-    XCTAssertTrue(reportItem.waitForExistence(timeout: 5), "Report a Problem is visible when Developer Mode is on")
-    tap(reportItem)
-
-    let sheet = app.descendants(matching: .any)["problem-report-sheet"]
-    XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-    XCTAssertTrue(app.textViews["problem-report-note"].exists || app.textFields["problem-report-note"].exists)
-    let screenshotToggle = app.switches["problem-report-include-screenshot"]
-    XCTAssertTrue(screenshotToggle.exists)
-    XCTAssertEqual(screenshotToggle.value as? String, "0")
-    let summary = app.staticTexts["problem-report-summary"]
-    XCTAssertTrue(summary.exists)
-    XCTAssertEqual(summary.label, "App logs from the last 10 minutes, this session’s ID, app version and device model")
-    XCTAssertTrue(app.buttons["problem-report-send"].exists)
-    capture("report-problem-sheet-dark")
-    tap(app.buttons["problem-report-cancel"])
-    try await waitUntil { !sheet.exists }
-  }
-
-  /// The report also goes into the session as a queued message. Uploads to the
-  /// real log server under the simulator's own owner key. Runs on a build
-  /// without it too, for `scripts/lab-compare.sh`.
-  func testASentReportReachesTheSession() async throws {
-    try await startSession(developerMode: true, tuning: true)
-    let reportItem = app.buttons["Report a Problem"]
-    try await waitUntilStill([menu], timeout: 2)
-    tap(menu)
-    if !reportItem.waitForExistence(timeout: 3) {
-      // On some simulators the menu's first tap after launch opens nothing;
-      // it opens once the session sheet has been up.
-      tap(title)
-      let sessionSheet = app.descendants(matching: .any)["session-sheet"]
-      XCTAssertTrue(sessionSheet.waitForExistence(timeout: 5))
-      sessionSheet.swipeDown(velocity: .fast)
-      app.swipeDown(velocity: .fast)
-      try await waitUntil { !sessionSheet.exists }
-      tap(menu)
-    }
-    XCTAssertTrue(reportItem.waitForExistence(timeout: 5))
-    tap(reportItem)
-    let sheet = app.descendants(matching: .any)["problem-report-sheet"]
-    XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-    let note = app.textViews["problem-report-note"].exists ? app.textViews["problem-report-note"] : app.textFields["problem-report-note"]
-    tap(note)
-    note.typeText("Composer jumped after sending")
-    // No streamed reply, so the report's row stays the newest.
-    _ = try await fixture(path: "/lab/reply-delay", body: ["ms": 60_000])
-    try await markSyncPoint()
-    tap(app.buttons["problem-report-send"])
-
-    let settled = app.descendants(matching: .any)["problem-report-sent"]
-    let failed = app.descendants(matching: .any)["problem-report-error"]
-    try await waitUntil(timeout: 45) { settled.exists || failed.exists }
-    var report: String?
-    var labState: [String: Any] = [:]
-    if !LabCompare.isRecording {
-      let deadline = Date().addingTimeInterval(30)
-      while report == nil, Date() < deadline {
-        let state = try JSONSerialization.jsonObject(with: await fixture(path: "/lab/state")) as? [String: Any]
-        labState = state ?? [:]
-        let texts = (state?["promptPosts"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
-        report = texts.last { $0.hasPrefix("[problem report ") }
-        if report == nil { try await Task.sleep(for: .milliseconds(250)) }
-      }
-      try await Task.sleep(for: .milliseconds(800))
-    } else {
-      try await Task.sleep(for: .seconds(1))
-    }
-    capture("report-problem-sent-to-session-dark")
-    try await markSyncPoint()
-    tap(app.buttons["problem-report-cancel"])
-    try await waitUntil { !sheet.exists }
-    // Down to the report's row at the end of the session.
-    let latest = app.buttons["scroll-to-latest"]
-    if latest.waitForExistence(timeout: 2), latest.isHittable { latest.tap() }
-    // The queued message carries the report as a file chip.
-    let chip = app.descendants(matching: .any)
-      .matching(NSPredicate(format: "label BEGINSWITH %@ OR label BEGINSWITH %@", "report-", "Open report-")).firstMatch
-    let chipShown = chip.waitForExistence(timeout: 10)
-    try await Task.sleep(for: .seconds(3))
-    try await markSyncEnd()
-    capture("report-problem-in-session-dark")
-    guard !LabCompare.isRecording else { return }
-
-    let sent = try XCTUnwrap(report, "The report reached the session")
-    XCTAssertTrue(sent.contains("> Composer jumped after sending"))
-    XCTAssertTrue(sent.contains("Trace (") || sent.contains("The trace upload failed"))
-    // Short text; the full report is a file on the server's disk the agent reads with its tools.
-    XCTAssertFalse(sent.contains("Recent timeline:"))
-    XCTAssertTrue(sent.contains("read it with your file tools"))
-    let reference = try XCTUnwrap(sent.split(separator: "\n").last.map(String.init))
-    XCTAssertTrue(reference.hasPrefix("Attached file: `") && reference.hasSuffix(".md`"), reference)
-    let uploads = labState["uploads"] as? [[String: Any]] ?? []
-    XCTAssertTrue(uploads.contains { ($0["path"] as? String)?.contains("/uploads/") == true && ($0["path"] as? String)?.hasSuffix(".md") == true }, "\(uploads)")
-    XCTAssertTrue(chipShown, "The session shows the report's file chip")
-  }
-
-  func testTeamFeedbackInviteTutorialAndDeveloperSettings() async throws {
-    continueAfterFailure = false
-    let inviteURL = "ohcode://team/join?member=alex&name=Alex&t=pbcap_testtoken123456"
-
-    // 1. Not Now leaves Developer Mode and enrollment untouched.
-    app.terminate()
-    try await reset(mode: "complete")
-    launch(
-      arguments: interfaceStyleArguments("dark") + [
-        "-voice-call-uploads", "<false/>",
-        "-tuning-enabled", "NO",
-        "-lab-team-feedback-reset",
-        "-lab-team-invite", inviteURL,
-      ]
-    )
-    let sheet = app.descendants(matching: .any)["team-feedback-sheet"]
-    XCTAssertTrue(sheet.waitForExistence(timeout: 20))
-    XCTAssertTrue(app.descendants(matching: .any)["team-feedback-invite-member"].exists)
-    XCTAssertTrue(app.descendants(matching: .any)["team-feedback-invite-collected"].exists)
-    let inviteDestination = app.descendants(matching: .any)["team-feedback-invite-destination"]
-    XCTAssertTrue(inviteDestination.exists)
-    XCTAssertTrue(inviteDestination.label.contains("problems.kitlangton.com"), inviteDestination.label)
-    tap(app.buttons["team-feedback-not-now"])
-    try await waitUntil { !sheet.exists }
-
-    // 2. Accept enrolls, turns on Developer Mode, walks the 3-step tutorial on the test lane,
-    // and exposes status, Replay Tutorial, and Leave Team Feedback in Settings › Advanced › Developer.
-    for appearance in ["dark", "light"] {
-      app.terminate()
-      try await reset(mode: "complete")
-      launch(
-        arguments: interfaceStyleArguments(appearance) + [
-          "-voice-call-uploads", "<false/>",
-          "-tuning-enabled", "NO",
-          "-lab-team-feedback-reset",
-          "-lab-team-invite", inviteURL,
-        ]
-      )
-      XCTAssertTrue(sheet.waitForExistence(timeout: 20))
-      XCTAssertTrue(app.buttons["team-feedback-accept"].waitForExistence(timeout: 5))
-      capture("team-feedback-invite-\(appearance)")
-
-      tap(app.buttons["team-feedback-accept"])
-      let startPractice = app.buttons["team-feedback-practice-start"]
-      XCTAssertTrue(startPractice.waitForExistence(timeout: 5))
-      XCTAssertTrue(app.descendants(matching: .any)["team-feedback-step-1"].exists)
-      XCTAssertTrue(app.descendants(matching: .any)["team-feedback-step-2"].exists)
-      XCTAssertTrue(app.descendants(matching: .any)["team-feedback-step-3"].exists)
-      capture("team-feedback-tutorial-step1-\(appearance)")
-
-      tap(startPractice)
-      let tapTarget = app.buttons["team-feedback-practice-tap-target"]
-      XCTAssertTrue(tapTarget.waitForExistence(timeout: 5))
-      tap(tapTarget)
-      capture("team-feedback-tutorial-step2-\(appearance)")
-
-      tap(app.buttons["team-feedback-step-next"])
-      let sendPractice = app.buttons["team-feedback-practice-send"]
-      XCTAssertTrue(sendPractice.waitForExistence(timeout: 5))
-      tap(sendPractice)
-
-      let practiceSent = app.descendants(matching: .any)["team-feedback-practice-sent"]
-      XCTAssertTrue(practiceSent.waitForExistence(timeout: 5))
-      try await Task.sleep(for: .milliseconds(350))
-      capture("team-feedback-tutorial-sent-\(appearance)")
-
-      tap(app.buttons["team-feedback-got-it"])
-      try await waitUntil { !sheet.exists }
-
-      try await openDrawer()
-      tap(button("Settings"))
-      XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-      let developer = app.buttons["settings-developer"]
-      for _ in 0..<3 where !developer.isHittable { app.swipeUp() }
-      tap(developer)
-      XCTAssertTrue(app.navigationBars["Developer"].waitForExistence(timeout: 5))
-
-      let status = app.descendants(matching: .any)["team-feedback-status"]
-      for _ in 0..<3 where !status.exists { app.swipeUp() }
-      XCTAssertTrue(status.waitForExistence(timeout: 5))
-      XCTAssertTrue(status.label.contains("Enrolled as Alex") || (status.value as? String)?.contains("Enrolled as Alex") == true)
-      let destination = app.descendants(matching: .any)["team-feedback-destination"]
-      XCTAssertTrue(destination.exists)
-      XCTAssertTrue(
-        destination.label.contains("problems.kitlangton.com")
-          || (destination.value as? String)?.contains("problems.kitlangton.com") == true
-      )
-      let replay = app.buttons["team-feedback-replay-tutorial"]
-      let leave = app.buttons["team-feedback-leave"]
-      for _ in 0..<3 where !leave.isHittable { app.swipeUp() }
-      XCTAssertTrue(replay.exists)
-      XCTAssertTrue(leave.exists)
-      capture("team-feedback-settings-enrolled-\(appearance)")
-
-      tap(replay)
-      XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-      tap(app.buttons["team-feedback-got-it"])
-      try await waitUntil { !sheet.exists }
-
-      tap(leave)
-      try await waitUntil { !leave.exists }
-      capture("team-feedback-settings-left-\(appearance)")
-    }
   }
 }

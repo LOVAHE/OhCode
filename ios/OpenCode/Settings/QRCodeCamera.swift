@@ -2,8 +2,6 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// Shared QR-code `AVCaptureSession` preview used by `PairingScannerView`,
-/// `ResonanceCamera`, and `OnboardingPlaygroundView`.
 struct QRCodeCamera: UIViewRepresentable {
   var isRunning = true
   var scansOnce = false

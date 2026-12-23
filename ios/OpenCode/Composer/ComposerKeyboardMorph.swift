@@ -328,15 +328,6 @@ final class ComposerKeyboardProgress {
     if height <= 0.5, restsWithoutKeyboard { return .stop }
     if travel <= 1 { travel = height }
     let next = travel > 1 && !excluded ? min(1, max(0, height / travel)) : 0
-    #if DEBUG
-    if ComposerKeyboardTrace.enabled {
-      var geometry = ComposerExpandTrace.shared.keyboardGeometry(in: window)
-      geometry["keyboard"] = [y, next]
-      if let data = try? JSONEncoder().encode(geometry), let detail = String(data: data, encoding: .utf8) {
-        MotionXRay.shared.noteEvent(kind: "keyboard", name: "presentation", detail: detail)
-      }
-    }
-    #endif
     if isActive, CACurrentMediaTime() >= animatedUntil, abs(next - progress) > 0.0001 {
       withTransaction(Transaction(animation: nil)) { progress = next }
     }

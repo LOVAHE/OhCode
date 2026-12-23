@@ -69,8 +69,6 @@ struct ServerDetailsView: View {
     } message: {
       Text(store.signIn?.attempt.instructions ?? "")
     }
-    // The pasted authorization code shows in a plain field.
-    .hidesFromScreenshots(while: store.awaitingCode)
   }
 
   @ViewBuilder

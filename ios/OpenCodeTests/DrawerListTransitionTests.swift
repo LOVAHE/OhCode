@@ -384,6 +384,7 @@ struct DrawerListTransitionTests {
       )
     }
 
+    var replacement: HomeFeature.State?
     let store = withDependencies {
       $0.defaultInMemoryStorage = InMemoryStorage()
       $0.defaultFileStorage = .inMemory
@@ -391,7 +392,12 @@ struct DrawerListTransitionTests {
       $0.openCodeClient.homeAttention = { _, _, _ in [] }
       $0.openCodeClient.transcript = { _, _, _ in [] }
     } operation: {
-      Store(initialState: initialState) { HomeFeature() }
+      Store(initialState: initialState) {
+        Reduce<HomeFeature.State, HomeFeature.Action> { state, _ in
+          if let next = replacement { state = next }
+          return .none
+        }
+      }
     }
 
     let inputs = DrawerListInputs(
@@ -438,7 +444,8 @@ struct DrawerListTransitionTests {
       session("s1", updated: 300),
       session("s2", updated: 200),
     ]
-    store.send(.playgroundReplaceState(reordered))
+    replacement = reordered
+    store.send(.sessionTapped("s1"))
     controller.view.layoutIfNeeded()
     #expect(controller.items.filter(\.isSession) == [.session("s3"), .session("s1"), .session("s2")])
 
@@ -449,7 +456,8 @@ struct DrawerListTransitionTests {
       session("s3", title: "s3 updated", updated: 400),
       session("s1", updated: 300),
     ]
-    store.send(.playgroundReplaceState(insertedAndDeleted))
+    replacement = insertedAndDeleted
+    store.send(.sessionTapped("s1"))
     controller.view.layoutIfNeeded()
     #expect(controller.items.filter(\.isSession) == [.session("s4"), .session("s3"), .session("s1")])
   }

@@ -11,20 +11,9 @@ struct ComposerBottomSpacingTests {
   /// Snug ships (p551): the composer 20 pt off a home-indicator phone's edge
   /// and its pills 6 pt above, never past the edge without a home indicator.
   @Test func bottomSpacingShipsSnugAndStopsAtTheScreenEdge() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    ComposerTunables.register(in: store)
-    #expect(ComposerTunables.bottomGap.read(store) == -14)
-    #expect(ComposerTunables.pillGap.read(store) == 6)
-    #expect(ComposerTunables.keyboardGap.read(store) == 8)
-    #expect(ComposerTunables.bottomSpacing.matching(store.overrides) == 0)
-
-    store.applyPreset("composer.bottomSpacing", at: 1)
-    #expect(ComposerTunables.bottomGap.read(store) == 0 && ComposerTunables.pillGap.read(store) == 10)
-    store.applyPreset("composer.bottomSpacing", at: 2)
-    #expect(ComposerTunables.bottomGap.read(store) == -18 && ComposerTunables.pillGap.read(store) == 4)
-    store.applyPreset("composer.bottomSpacing", at: 0)
-    #expect(store.overrides.isEmpty)
+    #expect(ComposerTunables.bottomGap.value == -14)
+    #expect(ComposerTunables.pillGap.value == 6)
+    #expect(ComposerTunables.keyboardGap.value == 8)
 
     // 34 pt safe area: 20 pt off the edge. None: on the edge, not past it.
     #expect(ComposerTunables.restingBottomGap(-14, windowBottom: 34) == -14)

@@ -32,9 +32,6 @@
       "PerformanceVoiceLabTests",
       "PerformanceBaselineTests",
       "PerformanceSmoothnessTests",
-      "TuningPanelLabTests",
-      "TuningMacLabTests",
-      "TuningDrawerEdgesLabTests",
       "SessionLabTests/testRecordBackgroundWorkOpenAndClose",
       "SessionLabTests/testSessionCheckpointsRenderAndRewind",
       "SessionLabTests/testAttachmentMenuTour",
@@ -43,12 +40,10 @@
       "GauntletTests/testCompareDrawerTitleOffline",
       "GauntletTests/testCaptureDrawerShowcase",
       "DrawerTypographyCompareTests",
-      "DrawerStyleStillsTests",
       "LinkIconsLabTests/testStills",
       "LinkIconsLabTests/testCompareLinkIcons",
       "DrawerStyleCompareTests",
       "QueuedMessagesCompareTests",
-      "OnboardingPlaygroundLabTests/testRecordVariants",
       "OpticalInsetLabTests/testSurveyAppGlyphInsets",
       "OpticalInsetLabTests/testSurveyComposerGlyphInsets"
     ]

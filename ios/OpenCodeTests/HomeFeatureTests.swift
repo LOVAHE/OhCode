@@ -1285,8 +1285,6 @@ struct HomeFeatureTests {
     diagnosticsClient.isEnabled = { enabledChanges.value.last ?? false }
     diagnosticsClient.setEnabled = { enabled in enabledChanges.withValue { $0.append(enabled) } }
     diagnosticsClient.developerModeChanged = { on in developerChanges.withValue { $0.append(on) } }
-    let touchProbeChanges = LockIsolated<[Bool]>([])
-    diagnosticsClient.setTouchProbeEnabled = { on in touchProbeChanges.withValue { $0.append(on) } }
 
     let store = TestStore(initialState: state) {
       HomeFeature()
@@ -1301,12 +1299,10 @@ struct HomeFeatureTests {
     @Shared(.sidebarShown) var sidebarShown = true
     @Shared(.inAppNoticeMode) var noticeMode: InAppNoticeMode
     @Shared(.developerMode) var developerMode = false
-    @Shared(.touchProbe) var touchProbe = false
     defer {
       $sidebarShown.withLock { $0 = true }
       $noticeMode.withLock { $0 = .off }
       $developerMode.withLock { $0 = false }
-      $touchProbe.withLock { $0 = false }
     }
 
     await store.send(.settings(.sidebarToggled)) { $0.$isSidebarShown.withLock { $0 = false } }
@@ -1317,11 +1313,6 @@ struct HomeFeatureTests {
     #expect(developerMode)
     #expect(developerChanges.value == [true])
     #expect(enabledChanges.value == [true])
-    await store.send(.settings(.touchProbeChanged(true)))
-    #expect(touchProbe)
-    await store.send(.settings(.touchProbeChanged(false)))
-    #expect(!touchProbe)
-    #expect(touchProbeChanges.value == [true, false])
   }
 }
 

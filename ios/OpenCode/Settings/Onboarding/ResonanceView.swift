@@ -134,7 +134,6 @@ struct ResonanceView: View {
           fieldInput.touchEnded()
         }
       }
-      .tuningContext(.resonance)
       .screenName("Onboarding")
     }
   }

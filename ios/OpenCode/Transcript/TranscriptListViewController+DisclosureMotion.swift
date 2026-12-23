@@ -3,43 +3,6 @@ import SwiftUI
 import UIKit
 
 extension TranscriptListViewController {
-  /// Playground action: toggles a representative disclosure on screen so the
-  /// disclosure spring and band motion can be tuned live.
-  func toggleSampleDisclosure() {
-    let visibleItems = collectionView.indexPathsForVisibleItems.sorted().compactMap { dataSource.itemIdentifier(for: $0) }
-    let candidates = visibleItems + dataSource.snapshot().itemIdentifiers
-    for item in candidates {
-      guard case let .message(stableID) = item, case let .entry(entry, _, _)? = visit.messageRowsByStableID[stableID] else { continue }
-      switch entry {
-      case .toolGroup:
-        disclosure.toggle(\.toolGroups, stableID, in: entry.id, playHaptic: false)
-        return
-      case let .single(.compaction(id, info?)) where info.status == .completed && !info.summary.isEmpty:
-        disclosure.toggle(\.compactions, id, in: entry.id, playHaptic: false)
-        return
-      case let .replyEnd(_, blocks) where linkPreviews.targets(in: blocks, entryID: entry.id).count > LinkPreviewEntries.shown:
-        disclosure.toggle(\.linkLists, stableID, in: entry.id, crossFades: true, playHaptic: false)
-        return
-      default:
-        continue
-      }
-    }
-  }
-
-  /// Playground action: scrolls up into history so the reader enters `.browsing`
-  /// mode with Jump to latest visible, then triggers a jump glide.
-  func scrollUpForJump() {
-    guard hasLaidOutContent else { return }
-    stopBottomSpring()
-    stopReveal()
-    let travel = max(collectionView.bounds.height * 1.8, 420)
-    let target = max(contentOffsetBounds.lowerBound, contentOffsetBounds.upperBound - travel)
-    setContentOffsetY(target, animated: false)
-    collectionView.layoutIfNeeded()
-    handleBehavior(.userLeftBottom)
-  }
-
-
   /// The end now lies above a following reader (rows or the composer
   /// shrank): they settle onto it, once rows growing in have filled what
   /// they can. Keyboard motion moves the end itself and is the follower's to

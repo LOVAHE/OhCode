@@ -293,23 +293,7 @@ nonisolated extension DrawerTunables {
   static let bottomWashOpacity = Tunable<Double>("drawer.edge.bottom.washOpacity", "Wash at the buttons", default: 0.75, in: 0...1, step: 0.01)
   static let bottomWashStop = Tunable<CGFloat>("drawer.edge.bottom.washStop", "Bottom wash stop (× bar)", default: 0.65, in: 0...1.5, step: 0.01)
 
-  static let edgeCardPresets: [TuningPresets] = [
-    TuningPresets("drawer.edge.top.presets", "Top Edge", resetting: [fade.descriptor, blurRadius.descriptor, blurCurve.descriptor, washOpacity.descriptor, washStop.descriptor, topGap.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Clear", fade.preset(12), blurRadius.preset(1.5), washOpacity.preset(0.45), washStop.preset(0.75)),
-      TuningPreset("Soft", fade.preset(28), blurRadius.preset(4), washOpacity.preset(0.75), washStop.preset(0.9), topGap.preset(6)),
-    ]),
-    TuningPresets("drawer.edge.bottom.presets", "Bottom Edge", resetting: [bottomGap.descriptor, bottomEdge.descriptor, controlsReach.descriptor, bottomMode.descriptor, bottomFade.descriptor, bottomBlurRadius.descriptor, bottomBlurCurve.descriptor, bottomWashOpacity.descriptor, bottomWashStop.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Clear", bottomMode.preset(.custom), bottomGap.preset(8), controlsReach.preset(0.4), bottomFade.preset(12), bottomBlurRadius.preset(1.5), bottomWashOpacity.preset(0.55)),
-      TuningPreset("Soft", bottomMode.preset(.custom), bottomGap.preset(14), bottomFade.preset(24), bottomBlurRadius.preset(4), bottomWashOpacity.preset(0.8), bottomWashStop.preset(0.8)),
-    ]),
-  ]
-
   static func register(in store: TuningStore = .shared) {
-    // The spacing presets list every spacing knob, ahead of the rest.
-    store.register(spacing)
-    // Read only mid-settle: listed in the tuning panel before the drawer moves.
     store.register(cardOpenScale, cardOmega, listParallax, dimDark, dimLight, dimPower)
     store.register(shortcutBlur, shortcutScale)
     store.register(pinLiftScale, pinEdgeBand, pinEdgeSpeed)
@@ -318,7 +302,6 @@ nonisolated extension DrawerTunables {
     store.register(projectIconSize, projectIconCornerRadius, projectIconGap)
     store.register(projectIconHighlight, projectIconImageHighlight, projectIconEdgeOpacity, projectIconShadow)
     store.register(titleFade, revealFadeRamp)
-    if store.isEnabled { for presets in layoutCardPresets + edgeCardPresets { store.register(presets) } }
     registerEdges(in: store)
   }
 

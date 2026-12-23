@@ -238,8 +238,6 @@ final class LiveHaptics {
   private func trace(_ kind: String) {
 #if DEBUG
     HapticLabCaption.show(kind)
-    // One event per haptic in a Motion X-ray, to count them per interaction.
-    if MotionXRay.shared.isRecording { MotionXRay.shared.noteEvent(kind: "haptic", name: kind) }
 #endif
     guard DiagnosticsRecorder.shared.isEnabled || LabMarks.isEnabled else { return }
     let active = isActive()

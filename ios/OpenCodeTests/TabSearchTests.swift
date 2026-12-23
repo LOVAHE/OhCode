@@ -44,7 +44,6 @@ struct SettingsSearchTests {
     #expect(index.matches("developer mode").isEmpty)
     #expect(index.matches("support").map(\.page) == [.diagnostics])
 #else
-    #expect(index.matches("playgrounds").isEmpty)
     let developer = SettingsSearchIndex(developerMode: true, internalBuild: true)
     #expect(developer.matches("motion watch").map(\.title) == ["Motion Watch"])
     for group in ExperimentalGroup.allCases {

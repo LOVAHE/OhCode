@@ -31,13 +31,6 @@ nonisolated final class AudioSessionOwner: @unchecked Sendable {
 
   var activeCount: Int { lock.withLock { active.count } }
 
-  /// Runs `body` under the lock with whether no holder has the session (no
-  /// call, dictation or media), so none activates midway. For sounds that
-  /// borrow the idle session (Sound Effects).
-  func withIdleState<T>(_ body: (_ isIdle: Bool) -> T) -> T {
-    lock.withLock { body(active.isEmpty) }
-  }
-
   /// Per-holder callbacks fired outside the lock when a different holder activates.
   private var peerActivations: [Int: @Sendable () -> Void] = [:]
 

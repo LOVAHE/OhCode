@@ -16,7 +16,6 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
 #else
   case experimental = "Experimental"
   case diagnostics = "Developer"
-  case playgrounds = "Playgrounds"
 #endif
   case serverDetails = "Server Details"
   case troubleshooting = "Troubleshooting"
@@ -26,7 +25,7 @@ nonisolated enum SettingsPage: String, CaseIterable, Sendable {
     case .themes: .appearance
     case .troubleshooting: .diagnostics
 #if !APP_STORE
-    case .serverDetails, .playgrounds: .diagnostics
+    case .serverDetails: .diagnostics
 #endif
     default: nil
     }
@@ -62,15 +61,9 @@ nonisolated enum SettingsField: String, CaseIterable, Sendable {
   case developerMode = "Developer Mode"
   case recordDiagnostics = "Record Diagnostics"
   case includeTranscripts = "Include Transcripts"
-  case touchProbe = "Touch Probe"
   case motionWatch = "Motion Watch"
-  case teamFeedback = "Team Feedback"
-  case tuning = "Tuning"
   case appGroup = "App Group"
   case support = "Support"
-#if !APP_STORE
-  case onboarding = "Onboarding"
-#endif
 
   var page: SettingsPage {
     switch self {
@@ -83,7 +76,6 @@ nonisolated enum SettingsField: String, CaseIterable, Sendable {
     case .controlCenter, .lockScreen, .actionButton, .liveActivities, .share: .controls
 #if !APP_STORE
     case .allExperiments: .experimental
-    case .onboarding: .playgrounds
 #endif
     default: .diagnostics
     }
@@ -102,7 +94,7 @@ nonisolated enum SettingsField: String, CaseIterable, Sendable {
 #if APP_STORE
     case .recordDiagnostics: "Diagnostics"
 #else
-    case .developerMode, .recordDiagnostics, .includeTranscripts, .touchProbe, .motionWatch: "Recording and Diagnostics"
+    case .developerMode, .recordDiagnostics, .includeTranscripts, .motionWatch: "Recording and Diagnostics"
 #endif
     default: nil
     }
@@ -148,9 +140,6 @@ nonisolated struct SettingsSearchIndex {
   private func isVisible(_ page: SettingsPage) -> Bool {
     switch page {
     case .models: showsModels
-#if !APP_STORE
-    case .playgrounds: developerMode
-#endif
     default: true
     }
   }
@@ -160,12 +149,11 @@ nonisolated struct SettingsSearchIndex {
     case .startRecording, .frameProbe: !isRecording
     case .stopRecording: isRecording
 #if APP_STORE
-    case .allExperiments, .developerMode, .includeTranscripts, .touchProbe, .motionWatch, .teamFeedback, .tuning, .appGroup: false
+    case .allExperiments, .developerMode, .includeTranscripts, .motionWatch, .appGroup: false
 #else
     case .support: false
-    case .includeTranscripts, .touchProbe: false
+    case .includeTranscripts: false
     case .motionWatch: internalBuild && developerMode
-    case .teamFeedback, .tuning: developerMode
 #endif
     default: true
     }
@@ -186,8 +174,6 @@ nonisolated struct SettingsSearchIndex {
       ExperimentalGroup.allCases.flatMap { group in
         group.features.map { SettingsSearchResult(page: page, row: $0.title, section: group.title, anchor: $0.id) }
       }
-    case .playgrounds:
-      TuningPlayground.allCases.map { .init(page: page, row: $0.title, anchor: $0.id) }
 #endif
     default: []
     }

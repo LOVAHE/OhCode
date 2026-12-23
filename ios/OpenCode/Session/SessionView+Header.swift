@@ -24,111 +24,6 @@ extension SessionView {
     HeaderBlurTunables.resolved(for: headerEnvironment)
   }
 
-#if !APP_STORE
-  func handlePlaygroundCommand(_ command: ComposerPlaygroundBridge.Command) {
-    #if DEBUG
-    if MotionXRay.shared.isRecording {
-      MotionXRay.shared.noteCommand(command)
-    }
-    #endif
-    switch command {
-    case let .setFocus(focused):
-      if focused {
-        focusComposer()
-      } else {
-        dismissComposerKeyboard()
-      }
-    case let .setAttachmentMenu(phase):
-      switch phase {
-      case .closed:
-        closeAttachmentMenu()
-      case .menu:
-        if photoSheet.isOpening {
-          backFromPhotoSheet()
-        } else if attachmentMenu != .menu {
-          keepingLocationRowWhileMenuCloses = false
-          modelListFocusRestore.cancel()
-          attachmentMenuRestoresFocus = messageFieldFocused
-          withAnimation(AttachmentMenuMotion.open(reduceMotion: reducedMotion)) {
-            attachmentMenu = .menu
-          }
-          attachmentMenuOpened()
-        }
-      case .photos:
-        if attachmentMenu != .menu {
-          keepingLocationRowWhileMenuCloses = false
-          modelListFocusRestore.cancel()
-          attachmentMenuRestoresFocus = messageFieldFocused
-          withAnimation(AttachmentMenuMotion.open(reduceMotion: reducedMotion)) {
-            attachmentMenu = .menu
-          }
-          attachmentMenuOpened()
-          Task { @MainActor in
-            // motion-allow: sleep-visual-timer -- lab command: the menu's first frame commits before its Photos row opens the sheet
-            try? await Task.sleep(for: .milliseconds(120))
-            guard attachmentMenu == .menu else { return }
-            openPhotoSheet()
-          }
-        } else {
-          openPhotoSheet()
-        }
-      }
-    case let .setDrawer(open):
-      composerPlaygroundBridge?.setDrawer(open)
-    case let .setModelList(open), let .setLevelPanel(open):
-      if open { openOnePicker() } else { closeOnePicker() }
-    case let .setModelListDetent(detent):
-      if onePicker.isOpen {
-        onePicker.chooseDetent(detent)
-      }
-    case let .stepLevel(steps):
-      guard let scale = store.currentLevelScale else { return }
-      let nextLevel = scale.stepped(from: store.currentLevel, by: steps)
-      if let model = store.currentModelInfo {
-        store.send(.modelRowLevelChanged(model, nextLevel))
-      } else {
-        store.send(.variantPicked(nextLevel))
-      }
-    case let .setHoldGuides(shown):
-      dictationHoldVisuals.showsGuides = shown
-    case let .setBackgroundWorkPanel(shown):
-      if shown { backgroundWorkSection = .work }
-      withAnimation(BackgroundWorkMotion.morph(opening: shown, reduceMotion: reducedMotion)) {
-        showsBackgroundWork = shown
-      }
-    case let .sendSample(text):
-      if store.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        store.draft = text
-      }
-      sendMessage()
-    case .toggleDisclosures:
-      scrollEdgeBridge.onToggleSampleDisclosure?()
-    case .jumpToLatest:
-      scrollEdgeBridge.onScrollUpForJump?()
-      Task { @MainActor in
-        try? await Task.sleep(for: .milliseconds(80))
-        scrollEdgeBridge.jumpRequest += 1
-      }
-    case let .pickPhoto(index):
-      Task { @MainActor in
-        guard let data = LabPhotoFixture.photo(index),
-              let attachment = await ImageAttachmentImporter.process(data) else { return }
-        _ = store.send(.attachmentAdded(attachment))
-      }
-    case .commitPickedPhotos:
-      addPickedPhotos()
-    case let .sheetStepLevel(steps):
-      guard store.activePicker == .model, let model = store.currentModelInfo else { return }
-      let scale = ModelLevelScale(variants: model.variants)
-      guard scale.isAdjustable else { return }
-      store.send(.modelLevelPicked(model, scale.stepped(from: store.rememberedLevel(for: model), by: steps)))
-    case .sheetPickCurrent:
-      guard store.activePicker == .model, let model = store.currentModelInfo else { return }
-      store.send(.modelPickedWithLevel(model, store.rememberedLevel(for: model)))
-    }
-  }
-#endif
-
   func headerControls(hostsSessionMenu: Bool) -> some View {
     HStack(spacing: 10) {
       if let onBack {
@@ -399,14 +294,6 @@ extension SessionView {
       Button("Media", systemImage: "photo.on.rectangle") { store.send(.sessionMediaTapped) }
         .accessibilityIdentifier("session-menu-media")
       Button("Session Info", systemImage: "info.circle") { showSessionInfo() }
-#if !APP_STORE
-      if developerMode {
-        Button("Report a Problem", systemImage: "exclamationmark.bubble") {
-          store.send(.reportProblemTapped)
-        }
-        .accessibilityIdentifier("session-menu-report-problem")
-      }
-#endif
     }
     if listContext.isPinned != nil {
       Section {

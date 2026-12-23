@@ -1,3 +1,2 @@
-motion-violation OpenCode/Settings/ 3
 view-dependency OpenCode/Settings/PairingScanner.swift 1
 view-singleton OpenCode/Settings/PairingScanner.swift 1

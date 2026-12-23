@@ -2,7 +2,6 @@
 import SwiftUI
 import UIKit
 
-/// Explicit lab-only capture boundaries keep AX queries out of moving frames.
 @MainActor
 enum ComposerKeyboardTrace {
   static let enabled = ProcessInfo.processInfo.arguments.contains("-lab-keyboard-morph")
@@ -16,12 +15,8 @@ enum ComposerKeyboardTrace {
   }
 
   private static let observers: Void = {
-    LabDarwinNotifications.observe(["start", "stop", "reverse"].map { "ai.opencode.lab.keyboard-morph." + $0 }) { raw in
+    LabDarwinNotifications.observe(["ai.opencode.lab.keyboard-morph.reverse"]) { raw in
       switch raw.components(separatedBy: ".").last {
-      case "start":
-        MotionXRay.shared.start(title: "Composer Keyboard", action: "keyboard", showsSyncFlash: false)
-      case "stop":
-        MotionXRay.shared.stop(emitToServer: false)
       case "reverse":
         Task { @MainActor in
           guard let input = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })

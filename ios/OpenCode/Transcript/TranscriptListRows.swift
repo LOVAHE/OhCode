@@ -52,10 +52,6 @@ struct DelayedProgressView: View {
 
 /// Tunables for the empty and loading session state (`OC-430`).
 nonisolated enum EmptyStateTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  /// TuningTests checks a group shows exactly its enums' sections.
-  static let sectionTitles = ["Empty"]
-
   static let breathMinOpacity = Tunable<Double>("transcript.empty.breathMinOpacity", "Empty breath min opacity", default: 0.45, in: 0.1...0.95, step: 0.01)
   static let breathMinScale = Tunable<CGFloat>("transcript.empty.breathMinScale", "Empty breath min scale", default: 0.94, in: 0.8...1.0, step: 0.01)
   static let reducedLoadingOpacity = Tunable<Double>("transcript.empty.reducedLoadingOpacity", "Empty Reduce Motion dim", default: 0.5, in: 0.2...0.9, step: 0.05)

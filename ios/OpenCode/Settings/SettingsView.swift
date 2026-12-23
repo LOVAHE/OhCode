@@ -69,7 +69,6 @@ struct SessionSettingsView: View {
     // One level at a time: a pushed page goes back to the one before it, and
     // only the root page closes Settings.
     .accessibilityAction(.escape) { navigator.escape() }
-    .hidesFromProblemReports()
     .renameServerAlert($renamingServer) { _, name in onRenameServer(name) }
   }
 
@@ -167,8 +166,6 @@ struct SessionSettingsView: View {
 #else
     case .experimental:
       ExperimentalSettingsView { home.send(.settings($0)) }
-    case .playgrounds:
-      PlaygroundsSettingsView { home.send(.settings($0)) }
 #endif
     case .diagnostics, .troubleshooting:
       DiagnosticsView(server: server) { home.send(.settings($0)) }

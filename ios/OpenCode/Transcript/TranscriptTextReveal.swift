@@ -35,25 +35,13 @@ nonisolated enum StreamTextRevealStyle: String, TunableChoice {
 /// D-53 (Developer Mode → Tuning → Transcript → Text Reveal). Each chunk reads
 /// them as it arrives, so a change shows on the next chunk without a relaunch.
 nonisolated enum TextRevealTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  /// TuningTests checks a group shows exactly its enums' sections.
-  static let sectionTitles = ["Text Reveal"]
-
   static let style = Tunable<StreamTextRevealStyle>("transcript.textReveal.style", "Stream reveal style", default: .chunk)
   static let feather = Tunable<Double>("transcript.textReveal.feather", "Frontier feather (×)", default: 1, in: 0.25...3, step: 0.05)
   static let blurRadius = Tunable<Double>("transcript.textReveal.blurRadius", "Focus blur radius (pt)", default: 2.5, in: 0...8, step: 0.25)
   static let phosphorLift = Tunable<Double>("transcript.textReveal.phosphorLift", "Phosphor lift", default: 0.09, in: 0...0.4, step: 0.01)
   static let stagger = Tunable<Double>("transcript.textReveal.stagger", "Per-chunk stagger (s)", default: 0, in: 0...0.2, step: 0.005)
 
-  /// 1 Today · 2 Soft Frontier Sweep · 3 Focus Frontier, as recorded for D-53.
-  static let options = TuningPresets("transcript.textReveal", "Text Reveal", [
-    TuningPreset("Today"),
-    TuningPreset("Soft Frontier Sweep", style.preset(.frontier), TranscriptTunables.textFadeDuration.preset(0.22)),
-    TuningPreset("Focus Frontier", style.preset(.focus), TranscriptTunables.textFadeDuration.preset(0.24)),
-  ])
-
   static func register(in store: TuningStore = .shared) {
-    store.register(options)
     store.register(style)
     store.register(TranscriptTunables.textFadeDuration, feather, blurRadius, phosphorLift, stagger)
   }

@@ -13,10 +13,6 @@ import UIKit
 /// owns the moment (`justFinished`, the `.success` haptic, the rest);
 /// `DrawerShortcutMotion` clocks it and `DrawerCatchUpFinishedLabel` draws it.
 nonisolated enum CatchUpFinishTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  /// TuningTests checks a group shows exactly its enums' sections.
-  static let sectionTitles = ["Finish"]
-
   /// The session coming back from faint, slightly small and low as Catch Up
   /// closes itself (`SessionDrawerContainer+CatchUp`).
   static let sessionReturn = TunableSpring("catchUp.finish.sessionReturn", "Session returns", duration: 0.48, bounce: 0.08)

@@ -7,23 +7,7 @@ import UIKit
 
 struct MotionSystemTests {
   @Test @MainActor
-  func motionRolesRegisterInFourSectionsWithTheApprovedStartingValues() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    Motion.register(in: store)
-
-    let rows = store.descriptors.filter { $0.group == "motion" }
-#if !APP_STORE
-    #expect(TuningPanel.sections(rows).map(\.title) == Motion.sectionTitles)
-#endif
-    #expect(rows.allSatisfy { $0.key.split(separator: ".").count >= 3 }, "every key is motion.<section>.<name>")
-    #expect(Set(rows.map(\.key)).isSuperset(of: [
-      "motion.springs.microIn.duration", "motion.springs.panelOpen.bounce", "motion.springs.releaseOmega",
-      "motion.springs.keyboard", "motion.fades.press", "motion.fades.reduced", "motion.fades.staggerCap",
-      "motion.geometry.pressScale", "motion.geometry.widthLead", "motion.geometry.flickVelocity",
-      "motion.ambient.breathPeriod", "motion.ambient.sweepPeriod",
-    ]))
-
+  func motionRolesKeepTheApprovedStartingValues() {
     #expect(Motion.press.curve() == .easeOut(duration: 0.10))
     #expect(Motion.press.curve(.exit) == .spring(duration: 0.26, bounce: 0.15), "press lets go on microIn")
     #expect(Motion.microIn.curve() == .spring(duration: 0.26, bounce: 0.15))
@@ -72,20 +56,6 @@ struct MotionSystemTests {
     #expect(Motion.staggerStep.value == 0.02)
     #expect(Motion.blurPanel.value == 8)
     #expect(Motion.entranceRise.value == 6)
-    #expect(TuningContext.session.groups.contains("motion"))
-
-    // Overrides left on the retired component-named keys are dropped.
-    #expect(Motion.isRetiredKey("motion.morphOpen.duration"))
-    #expect(Motion.isRetiredKey("motion.reducedFade"))
-    #expect(!Motion.isRetiredKey("motion.springs.panelOpen.duration"))
-    #expect(!Motion.isRetiredKey("motion.screenshotFlash.duration"))
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    store.set("motion.panelOpen.duration", to: .number(0.5))
-    store.set("motion.screenshotFlash.duration", to: .number(0.5))
-    Motion.register(in: store)
-    #expect(store.overrides["motion.panelOpen.duration"] == nil)
-    #expect(store.overrides["motion.screenshotFlash.duration"] == .number(0.5))
   }
 
   @Test @MainActor
@@ -453,16 +423,6 @@ struct MotionSystemTests {
 
   @Test
   func emptyStateMotionBreathesContinuouslyAndRevealsWithoutJumping() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    EmptyStateTunables.register(in: store)
-    let keys = Set(store.descriptors.map(\.key))
-    #expect(keys.contains("transcript.empty.breathMinOpacity"))
-    #expect(keys.contains("transcript.empty.breathMinScale"))
-    // Its timing is the roles': the breath on `Motion.breathPeriod`, the reveal on `Motion.layout`.
-    #expect(!keys.contains("transcript.empty.breathPeriod"))
-    #expect(!keys.contains("transcript.empty.reveal.duration"))
-
     var motion = EmptyStateMotion(isLoading: true, showsEmptyState: false, reduceMotion: false, now: 100)
     #expect(!motion.isSettled(at: 100))
     let startSample = motion.sample(at: 100)

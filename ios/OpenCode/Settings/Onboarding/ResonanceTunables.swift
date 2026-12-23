@@ -55,10 +55,6 @@ nonisolated extension ResonanceTunables {
   }
 }
 
-extension TuningContext {
-  static let resonance = TuningContext("resonance", label: "Onboarding")
-}
-
 /// The design's colours (`--canvas`, `--fg` …), one set per appearance, in sRGB.
 nonisolated struct ResonancePalette: Equatable, Sendable {
   var canvas: Color

@@ -416,9 +416,6 @@ extension SessionFeature {
       state.activePicker = .session
       return .none
 
-    case .reportProblemTapped:
-      return .send(.delegate(.reportProblem))
-
     case let .sessionMenu(action):
       guard state.ensureSessionSheet() else { return .none }
       return .send(.sessionSheet(action))

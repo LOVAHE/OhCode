@@ -265,47 +265,9 @@ nonisolated enum HeaderBlurTunables {
   static let titleFont = Tunable<HeaderTextStyle>("session.header.titleFont", "Title text", default: .subheadline)
   static let projectFont = Tunable<HeaderTextStyle>("session.header.projectFont", "Project text", default: .footnote)
 
-  /// Presets A, C, D, F, and G from `prototypes/header-blur`, pickable
-  /// alongside the individual knobs.
-  static let styles = TuningPresets("session.headerStyle", "Header Style", resetting: [radius.descriptor], [
-    TuningPreset("A · Current"),
-    TuningPreset(
-      "C · Fade Only",
-      mode.preset(.off), fadeStart.preset(32), fadeEnd.preset(90), washOpacity.preset(1)
-    ),
-    TuningPreset(
-      "D · Heavy",
-      fadeStart.preset(14), fadeEnd.preset(108), washOpacity.preset(0.9), pocketExtension.preset(62)
-    ),
-    TuningPreset(
-      "F · Recommended",
-      fadeStart.preset(31), fadeEnd.preset(88), washOpacity.preset(0.96), pocketExtension.preset(42)
-    ),
-    TuningPreset(
-      "G · Codex",
-      fadeStart.preset(34), fadeEnd.preset(88), washOpacity.preset(0.92), pocketExtension.preset(36)
-    ),
-  ])
-
-  static let cardPresets: [TuningPresets] = [
-    TuningPresets("session.header.blur.presets", "Header Blur", resetting: [mode.descriptor, radius.descriptor, fadeStart.descriptor, fadeEnd.descriptor, washOpacity.descriptor, pocketExtension.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Soft", mode.preset(.customBlur), radius.preset(6), fadeStart.preset(-8), fadeEnd.preset(80), washOpacity.preset(0.08), pocketExtension.preset(8)),
-      TuningPreset("Crisp", mode.preset(.customBlur), radius.preset(3), fadeStart.preset(-16), fadeEnd.preset(48), washOpacity.preset(0.12)),
-      TuningPreset("Sheltered", radius.preset(8), fadeStart.preset(0), fadeEnd.preset(88), washOpacity.preset(0.3), pocketExtension.preset(12)),
-    ]),
-    TuningPresets("session.header.layout.presets", "Header", resetting: [titleInset.descriptor, buttonSize.descriptor, titleFont.descriptor, projectFont.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Tight", titleInset.preset(14), titleFont.preset(.footnote), projectFont.preset(.caption)),
-      TuningPreset("Airy", titleInset.preset(22), buttonSize.preset(48), titleFont.preset(.body), projectFont.preset(.footnote)),
-    ]),
-  ]
-
   static func register(in store: TuningStore = .shared) {
     store.register(mode)
     store.register(radius, fadeStart, fadeEnd, washOpacity, pocketExtension)
-    store.register(styles)
-    if store.isEnabled { for presets in cardPresets { store.register(presets) } }
     store.register(titleInset, buttonSize)
     store.register(titleFont, projectFont)
   }
@@ -337,10 +299,8 @@ nonisolated enum HeaderBlurTunables {
     let start = fadeStart + extra
     let end = max(start, fadeEnd + extra)
 
-    let overrides = store.overrides
-    let radiusAdjusted = (store.isEnabled && overrides[Self.radius.key] != nil) || radius != Self.radius.defaultValue
-    let fadeAdjusted = (store.isEnabled && (overrides[Self.fadeStart.key] != nil || overrides[Self.fadeEnd.key] != nil))
-      || fadeStart != Self.fadeStart.defaultValue
+    let radiusAdjusted = radius != Self.radius.defaultValue
+    let fadeAdjusted = fadeStart != Self.fadeStart.defaultValue
       || fadeEnd != Self.fadeEnd.defaultValue
     let customKnobAdjusted = radiusAdjusted || (washOpacity == 0 && pocketExtension == 0 && fadeAdjusted)
 

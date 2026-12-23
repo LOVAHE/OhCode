@@ -11,8 +11,6 @@ import SwiftUI
 /// `Tunable` / `TunableSpring` declaration on one line so
 /// `bun scripts/tune.ts bake` can rewrite defaults in place.
 nonisolated enum Motion {
-  static let sectionTitles = ["Springs", "Fades", "Geometry", "Ambient"]
-
   // MARK: - Springs (duration s, bounce)
 
   static let microInSpring = TunableSpring("motion.springs.microIn", "Micro in", duration: 0.26, bounce: 0.15)
@@ -74,9 +72,6 @@ nonisolated enum Motion {
   static let dim = MotionRole.dim
   static let reduced = MotionRole.reduced
 
-  /// Lists every role's tunables in the panel before anything has animated,
-  /// in section order, and drops overrides left on keys this vocabulary
-  /// retired.
   static func register(in store: TuningStore = .shared) {
     store.register(microInSpring)
     store.register(microOutSpring)
@@ -91,25 +86,7 @@ nonisolated enum Motion {
     store.register(pressDuration, swapInDuration, swapOutDuration, dimDuration, reducedDuration, contentDelay, staggerStep, staggerCap)
     store.register(pressScale, microInScale, swapScale, rollDistance, blurSubtle, blurPanel, entranceRise, widthLead, flickVelocity)
     store.register(breathPeriod, sweepPeriod)
-    let stale = store.overrides.keys.filter(isRetiredKey)
-    if !stale.isEmpty {
-      store.set(Dictionary(uniqueKeysWithValues: stale.map { ($0, nil as TuneValue?) }))
-    }
   }
-
-  /// The component-named keys the roles replaced (`motion.morphOpen.duration`,
-  /// `motion.reducedFade`, …).
-  static func isRetiredKey(_ key: String) -> Bool {
-    let parts = key.split(separator: ".")
-    guard parts.count >= 2, parts[0] == "motion" else { return false }
-    return retiredNames.contains(String(parts[1]))
-  }
-
-  private static let retiredNames: Set<String> = [
-    "morphOpen", "morphClose", "panelOpen", "settle", "disclosureOpen", "microPop", "microExit", "drawerSlide",
-    "reducedFade", "fadeFast", "fadeStandard", "fadeSlow", "contentDelay", "handoffDelay", "staggerStep",
-    "foldHandoverRatio", "blurSubtle", "blurPanel", "blurSheet", "blurBackdrop", "entranceRise", "panelRise",
-  ]
 }
 
 extension TunableSpring {

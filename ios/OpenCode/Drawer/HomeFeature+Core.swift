@@ -119,8 +119,6 @@ extension HomeFeature {
          .deleteSessionResponse,
          .clearDeletionError,
          .viewAcknowledged,
-         .playgroundSetSessionDetail,
-         .playgroundReplaceState,
          .pairedComputerOpened,
          .firstComputerPaired,
          .drawerOpenRequestHandled:
@@ -161,13 +159,6 @@ extension HomeFeature {
       state.server.name = trimmed.isEmpty ? nil : trimmed
       return .none
 
-#if !APP_STORE
-    case .settings(.onboardingPlaygroundOpened):
-      // A sandbox: its own state and simulated server, never this one.
-      state.onboardingPlayground = OnboardingPlaygroundFeature.State()
-      return .none
-#endif
-
     case .settings:
       return .none
 
@@ -190,10 +181,6 @@ extension HomeFeature {
          .openIOSSettingsRequested,
          .archive:
       return .none
-#if !APP_STORE
-    case .onboardingPlayground, .traces:
-      return .none
-#endif
     }
   }
 }

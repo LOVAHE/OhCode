@@ -17,14 +17,9 @@ enum ComposerMorphTrace {
     var marks: [String] = []
   }
   private static var phases: [String: [Phase]] = [:]
-  private static var latestContentReveal: [String: Double] = [:]
 
   /// A new phase for `name` (`open` or `close`), from now.
   static func begin(_ name: String, phase: String) {
-    latestContentReveal[name] = phase == "open" ? 0 : 1
-    if MotionXRay.shared.isRecording {
-      MotionXRay.shared.recordMorphBegin(name, phase: phase)
-    }
     guard isEnabled else { return }
     if name == "photo-sheet", phase == "close" { PhotoReturnTrace.begin() }
     phases[name, default: []].append(Phase(name: phase, started: CACurrentMediaTime()))
@@ -35,9 +30,6 @@ enum ComposerMorphTrace {
 
   /// A moment in the current phase: `marks: prepared@12.0 spring@14.1`.
   static func mark(_ name: String, _ label: String) {
-    if MotionXRay.shared.isRecording {
-      MotionXRay.shared.recordMorphMark(name, label: label)
-    }
     guard isEnabled, var phase = phases[name]?.last else { return }
     phase.marks.append(label + String(format: "@%.1f", (CACurrentMediaTime() - phase.started) * 1000))
     phases[name]![phases[name]!.count - 1] = phase
@@ -55,14 +47,9 @@ enum ComposerMorphTrace {
 
   /// How much of the content showed, each time it was drawn.
   static func recordContent(_ name: String, _ shown: Double) {
-    latestContentReveal[name] = shown
     guard isEnabled, var phase = phases[name]?.last, phase.content.count < 240 else { return }
     phase.content.append(String(format: "%.2f", shown) + String(format: "@%.0f", (CACurrentMediaTime() - phase.started) * 1000))
     phases[name]![phases[name]!.count - 1] = phase
-  }
-
-  static func latestReveal(for name: String, fallback: CGFloat) -> CGFloat {
-    latestContentReveal[name].map { CGFloat($0) } ?? fallback
   }
 
   /// How much of what it grew out of showed, each time it was drawn.

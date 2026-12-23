@@ -35,15 +35,8 @@ struct SessionView: View {
   @Environment(\.colorScheme) var colorScheme
   @Environment(\.colorSchemeContrast) var colorSchemeContrast
   @Environment(\.dynamicTypeSize) var dynamicTypeSize
-  @Environment(\.isTuningPlayground) var isTuningPlayground
   /// The secondary mic, which moves between the composer's leading and trailing groups.
   @Namespace var composerMicNamespace
-#if !APP_STORE
-  @Environment(\.composerPlaygroundBridge) var composerPlaygroundBridge
-#endif
-#if DEBUG
-  @Environment(\.motionXRay) var motionXRay
-#endif
   @Dependency(\.diagnostics) private var diagnostics
   /// The header controls' laid-out height; the backdrop and pocket follow it.
   @State var headerHeight = SessionHeaderStyle.defaultHeaderHeight
@@ -124,7 +117,6 @@ struct SessionView: View {
       dictationRetention.leavingHold = newValue
     }
   }
-  @Shared(.developerMode) var developerMode = false
   @State var autocompleteController = AutocompleteMotionController()
   @State var autocompleteBridge = ComposerAutocompleteTextBridge()
   @State var showsAttachmentCamera = false

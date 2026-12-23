@@ -6,14 +6,12 @@ import UIKit
 
 /// Settings › Developer stays in the navigation stack under its sub-pages
 /// while the recorder changes up to four times a second. Only Troubleshooting
-/// reads the timeline, and the keychain's Team Feedback enrollment is read
-/// on appear and on Team Feedback's own changes.
+/// reads the timeline.
 @MainActor
 struct DiagnosticsViewTests {
-  @Test func developerPageReadsNeitherTheTimelineNorTheKeychainOnRecorderChanges() async throws {
+  @Test func developerPageDoesNotReadTheTimelineOnRecorderChanges() async throws {
     let timelines = LockIsolated(0)
     let toggles = LockIsolated(0)
-    let enrollments = LockIsolated(0)
     let page = withDependencies {
       $0.diagnostics.timeline = {
         timelines.withValue { $0 += 1 }
@@ -22,10 +20,6 @@ struct DiagnosticsViewTests {
       $0.diagnostics.isEnabled = {
         toggles.withValue { $0 += 1 }
         return true
-      }
-      $0.teamFeedback.loadEnrollment = {
-        enrollments.withValue { $0 += 1 }
-        return nil
       }
     } operation: {
       DiagnosticsView()
@@ -38,13 +32,12 @@ struct DiagnosticsViewTests {
       window.isHidden = true
       window.rootViewController = nil
     }
-    #expect(await eventually { toggles.value > 0 && enrollments.value > 0 })
-    let appeared = (toggles: toggles.value, enrollments: enrollments.value)
+    #expect(await eventually { toggles.value > 0 })
+    let appeared = toggles.value
 
     for _ in 0..<20 { NotificationCenter.default.post(name: DiagnosticsRecorder.didChange, object: nil) }
-    #expect(await eventually { toggles.value >= appeared.toggles + 20 })
+    #expect(await eventually { toggles.value >= appeared + 20 })
     #expect(timelines.value == 0)
-    #expect(enrollments.value == appeared.enrollments)
   }
 
   /// Troubleshooting's sections are the same, newest first; their rows

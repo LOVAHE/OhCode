@@ -142,9 +142,6 @@ final class OnePickerController {
     return self.stepFrame(dt: tick.dt)
   }
 
-  /// True whenever One Picker owns the single Liquid Glass surface on screen.
-  var handsComposerGlass: Bool { isShown }
-
   private func syncObservedPhase() {
     if isShown != simulation.isShown { isShown = simulation.isShown }
     if isOpen != simulation.isOpen { isOpen = simulation.isOpen }
@@ -342,7 +339,7 @@ final class OnePickerController {
     )
     syncPoseWithoutAnimation()
     #if DEBUG
-    recordXRayAndTrace()
+    recordTrace()
     #endif
     displayLink.start()
   }
@@ -384,7 +381,7 @@ final class OnePickerController {
     syncPoseWithoutAnimation()
     if matchingKeyboardSpring { flushPoseLayout() }
     #if DEBUG
-    recordXRayAndTrace()
+    recordTrace()
     #endif
     if simulation.phase == .closed {
       finishClosed()
@@ -434,17 +431,6 @@ final class OnePickerController {
     syncPoseWithoutAnimation()
     #if DEBUG
     integrityMonitor.stopWatching()
-    if MotionXRay.shared.isRecording {
-      MotionXRay.shared.recordComposerState(
-        handsGlassOverOpen: false,
-        closeDelay: 0,
-        composerRect: simulation.metrics.sourceRect,
-        reservedAttachmentCount: 0,
-        presentAttachmentCount: 0,
-        foldsToComposer: false
-      )
-      MotionXRay.shared.recordMorphClosed("model-sheet")
-    }
     #endif
   }
 
@@ -623,7 +609,7 @@ final class OnePickerController {
     }
     #if DEBUG
     integrityMonitor.recordExpectedPose(pose.rect)
-    recordXRayAndTrace()
+    recordTrace()
     if ComposerMorphTrace.isEnabled, simulation.isShown {
       integrityMonitor.sampleCurrentFrame(controller: self)
     }
@@ -635,60 +621,13 @@ final class OnePickerController {
   }
 
   #if DEBUG
-  private func recordXRayAndTrace() {
+  private func recordTrace() {
     if simulation.isShown {
       ComposerMorphTrace.record("model-sheet", rect: pose.rect)
       ComposerMorphTrace.recordContent("model-sheet", Double(pose.contentReveal))
       if let y = transcriptVisualOffset?() {
         ComposerMorphTrace.recordOutgoing("model-sheet", Double(y))
       }
-      if MotionXRay.shared.isRecording {
-        MotionXRay.shared.recordComposerState(
-          handsGlassOverOpen: handsComposerGlass,
-          closeDelay: 0,
-          composerRect: simulation.metrics.sourceRect,
-          reservedAttachmentCount: 0,
-          presentAttachmentCount: 0,
-          foldsToComposer: simulation.phase == .closing
-        )
-        let srcH = simulation.metrics.sourceRect.height
-        let targetDelta = max(pose.targetRect.height - srcH, 1)
-        let curDelta = max(pose.rect.height - srcH, 0)
-        let progress = min(max(curDelta / targetDelta, 0), 1.2)
-        MotionXRay.shared.recordMorphBody(
-          name: "model-sheet",
-          shown: true,
-          progress: progress,
-          bottomProgress: min(max(simulation.sideProgress.value, 0), 1.2),
-          drag: 0,
-          reveal: pose.contentReveal,
-          fade: pose.glassOpacity,
-          isOpening: simulation.phase == .open,
-          continuousGlass: true,
-          outgoingShown: pose.composerOpacity > 0.005,
-          outgoingAlignedToBottom: true,
-          outgoingFade: pose.composerOpacity,
-          outgoingGrowth: 1,
-          outgoingBlur: 0,
-          contentBlur: 0,
-          stretchedRect: pose.rect,
-          stretchedTarget: pose.targetRect,
-          sourceRect: simulation.metrics.sourceRect,
-          contentClipHeight: pose.contentClipHeight,
-          topRadius: pose.topRadius,
-          bottomRadius: pose.bottomRadius
-        )
-      }
-    } else if MotionXRay.shared.isRecording {
-      MotionXRay.shared.recordComposerState(
-        handsGlassOverOpen: false,
-        closeDelay: 0,
-        composerRect: simulation.metrics.sourceRect,
-        reservedAttachmentCount: 0,
-        presentAttachmentCount: 0,
-        foldsToComposer: false
-      )
-      MotionXRay.shared.recordMorphClosed("model-sheet")
     }
   }
   #endif
@@ -700,9 +639,6 @@ final class OnePickerController {
     frozenSections = nil
     #if DEBUG
     integrityMonitor.stopWatching()
-    if MotionXRay.shared.isRecording {
-      MotionXRay.shared.recordMorphClosed("model-sheet")
-    }
     #endif
     onDidSettleClosed?()
   }

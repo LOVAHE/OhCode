@@ -6,10 +6,6 @@ import SwiftUI
 /// `Row`, `Bubble`, `Card`, and `Typography`. Motion parameters are captured when each motion
 /// begins, so dragging a slider mid-animation never causes a jump.
 nonisolated enum TranscriptTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  /// TuningTests checks a group shows exactly its enums' sections.
-  static let sectionTitles = ["Arrivals", "Text Reveal", "Growth", "Disclosure", "Follow", "Promotion", "Send", "Jump", "Reveal", "Divider", "Typography", "Row", "Bubble", "Card"]
-
   // MARK: Arrivals
   static let textFadeDuration = Tunable<Double>("transcript.textReveal.duration", "Reveal duration (s)", default: 0.2, in: 0.05...0.8, step: 0.01)
   static let workingFinale = Tunable<Double>("transcript.arrivals.workingFinale", "Working finale flash", default: 0.55, in: 0.15...1.4, step: 0.05)
@@ -77,79 +73,6 @@ nonisolated enum TranscriptTunables {
   /// Backwards-compatible alias for `maxFrameStep * 60` (points per second).
   static var arrivalSpeedPointsPerSecond: Double { maxFrameStep.value * 60 }
 
-  /// Session view typography presets (D-52): 1 is what shipped (Refined
-  /// Standard with Used N and Working kept at 17 pt body size), 2 is the
-  /// pre-D-52 baseline.
-  static let typography = TuningPresets("transcript.typography", "Typography", [
-    TuningPreset("Today"),
-    TuningPreset(
-      "Before D-52",
-      bodyLeading.preset(4), bodyTone.preset(1),
-      h3Size.preset(17), h3Weight.preset(.semibold),
-      codeLeading.preset(0)
-    ),
-    TuningPreset(
-      "Crisp Technical",
-      bodySize.preset(16), bodyLeading.preset(3.5), bodyTone.preset(0.88),
-      h1Size.preset(20), h2Size.preset(17), h3Size.preset(13), h3Weight.preset(.semibold),
-      metaSize.preset(12), codeLeading.preset(4), paragraphGap.preset(14)
-    ),
-    TuningPreset(
-      "Editorial",
-      bodyLeading.preset(5), bodyTone.preset(0.9),
-      h1Size.preset(23), h3Size.preset(13), h3Weight.preset(.semibold),
-      metaSize.preset(13), paragraphGap.preset(18)
-    ),
-  ])
-
-  /// Card-sized choices: each variant resets only the family it names.
-  static let cardPresets: [TuningPresets] = [
-    TuningPresets("transcript.arrivals.presets", "Arrivals", resetting: [textFadeDuration.descriptor, workingFinale.descriptor, workingHandoff.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Snappy", textFadeDuration.preset(0.14), workingFinale.preset(0.4), workingHandoff.preset(0.24)),
-      TuningPreset("Gentle", textFadeDuration.preset(0.26), workingFinale.preset(0.65), workingHandoff.preset(0.4)),
-    ]),
-    TuningPresets("transcript.growth.presets", "Growth", resetting: [growthMinDuration.descriptor, growthMaxDuration.descriptor, growthMaxFrameChange.descriptor, growthSoftEdge.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Snappy", growthMinDuration.preset(0.16), growthMaxDuration.preset(0.4), growthSoftEdge.preset(20)),
-      TuningPreset("Gentle", growthMinDuration.preset(0.3), growthMaxDuration.preset(0.65), growthSoftEdge.preset(32)),
-    ]),
-    TuningPresets("transcript.follow.presets", "Following", resetting: [arrivalOmega.descriptor, viewportOmega.descriptor, maxFrameStep.descriptor, arrivalReach.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Snappy", arrivalOmega.preset(26), viewportOmega.preset(24)),
-      TuningPreset("Gentle", arrivalOmega.preset(16), viewportOmega.preset(15), maxFrameStep.preset(15), arrivalReach.preset(2.25)),
-    ]),
-    TuningPresets("transcript.promotion.presets", "Steering", resetting: [promotionLabelRise.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Snappy", promotionLabelRise.preset(4)),
-      TuningPreset("Gentle", promotionLabelRise.preset(5)),
-    ]),
-    TuningPresets("transcript.send.presets", "Sending", resetting: [sendFlightOmega.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Snappy", sendFlightOmega.preset(18)),
-      TuningPreset("Gentle", sendFlightOmega.preset(11)),
-    ]),
-    TuningPresets("transcript.jump.presets", "Jump to Latest", resetting: [jumpDuration.descriptor, jumpReach.descriptor, jumpLead.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Snappy", jumpDuration.preset(0.35), jumpReach.preset(2)),
-      TuningPreset("Gentle", jumpDuration.preset(0.65), jumpReach.preset(3), jumpLead.preset(1.75)),
-    ]),
-    TuningPresets("transcript.reveal.presets", "Return & Glow", resetting: [newMinDuration.descriptor, newMaxDuration.descriptor, agentGlowRise.descriptor, agentGlowDuration.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Snappy", newMinDuration.preset(0.2), newMaxDuration.preset(0.46), agentGlowRise.preset(0.05), agentGlowDuration.preset(1.05)),
-      TuningPreset("Gentle", newMinDuration.preset(0.36), newMaxDuration.preset(0.76), agentGlowRise.preset(0.1), agentGlowDuration.preset(1.7)),
-    ]),
-    TuningPresets(
-      "transcript.typography.presets", "Typography",
-      resetting: [
-        bodySize.descriptor, bodyLeading.descriptor, bodyTone.descriptor,
-        h1Size.descriptor, h2Size.descriptor, h3Size.descriptor, h3Weight.descriptor,
-        metaSize.descriptor, listNumSize.descriptor, codeLeading.descriptor, paragraphGap.descriptor,
-      ],
-      [TuningPreset("Native")] + Array(typography.presets.dropFirst())
-    ),
-  ]
-
   static func register(in store: TuningStore = .shared) {
     store.register(workingFinale, workingHandoff, textFadeDuration, growthMinDuration, growthMaxDuration)
     store.register(growthMaxFrameChange, growthSoftEdge)
@@ -163,10 +86,8 @@ nonisolated enum TranscriptTunables {
     store.register(newMinDuration, newMaxDuration, agentGlowRise, agentGlowDuration)
     store.register(dividerGlowLift, dividerGlowDuration)
     store.register(newOverflow)
-    store.register(typography)
     AgentImageTunables.register(in: store)
     MediaCarouselTunables.register(in: store)
-    if store.isEnabled { for presets in cardPresets { store.register(presets) } }
     TextRevealTunables.register(in: store)
     TitleLoadingTunables.register(in: store)
     EmptyStateTunables.register(in: store)

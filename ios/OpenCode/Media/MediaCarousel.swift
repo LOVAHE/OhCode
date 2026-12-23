@@ -2,9 +2,6 @@ import SwiftUI
 
 /// Live tunables for the experimental horizontal media carousel (`ExperimentalFeature.mediaCarousel`).
 nonisolated enum MediaCarouselTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  static let sectionTitles = ["Carousel"]
-
   static let cardHeight = Tunable<CGFloat>("transcript.carousel.cardHeight", "Carousel height (pt)", default: 260, in: 180...360, step: 4)
   static let cardCornerRadius = Tunable<CGFloat>("transcript.carousel.cardCornerRadius", "Card radius (pt)", default: 12, in: 0...24, step: 1)
   static let cardSpacing = Tunable<CGFloat>("transcript.carousel.cardSpacing", "Card spacing (pt)", default: 8, in: 2...20, step: 1)

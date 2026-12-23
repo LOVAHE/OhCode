@@ -35,24 +35,10 @@ struct DrawerLiftedRowTests {
   }
 
   @Test func theShadowFollowsItsTunables() {
-    let store = TuningStore.shared
-    DrawerTunables.register(in: store)
-    let wasEnabled = store.isEnabled
-    store.setEnabled(true)
-    let keys = [DrawerTunables.pinLiftShadowY.key, DrawerTunables.pinLiftShadowRadius.key]
-    defer {
-      keys.forEach(store.reset)
-      store.setEnabled(wasEnabled)
-    }
     let view = DrawerLiftedRowView(image: UIImage(), raised: true)
     view.apply(lift: 1)
     #expect(view.layer.shadowOffset == CGSize(width: 0, height: 6))
     #expect(view.layer.shadowRadius == 14)
-    TuningStore.shared.set(DrawerTunables.pinLiftShadowY.key, to: .number(10))
-    TuningStore.shared.set(DrawerTunables.pinLiftShadowRadius.key, to: .number(20))
-    view.apply(lift: 1)
-    #expect(view.layer.shadowOffset == CGSize(width: 0, height: 10))
-    #expect(view.layer.shadowRadius == 20)
   }
 
   @Test func aPinnedSlotNeverTrapsOnANonFinitePosition() {

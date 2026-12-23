@@ -42,33 +42,6 @@ class GauntletUITestCase: FixtureUITestCase {
     try await connect(mode: "scenario", waitFor: "Investigate slow startup", environment: environment)
   }
 
-  var tuneURL: String {
-    ProcessInfo.processInfo.environment["TUNE_URL"] ?? "http://127.0.0.1:4792"
-  }
-
-  @discardableResult
-  func tune(_ path: String, _ body: [String: Any]? = nil) async throws -> [String: Any] {
-    var request = URLRequest(url: try XCTUnwrap(URL(string: tuneURL + path)))
-    request.timeoutInterval = 5
-    if let body {
-      request.httpMethod = "POST"
-      request.httpBody = try JSONSerialization.data(withJSONObject: body)
-      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    }
-    let (data, response) = try await URLSession.shared.data(for: request)
-    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200, "Start the tune server first: \(String(decoding: data, as: UTF8.self))")
-    return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-  }
-
-  func tuningValue(_ key: String) -> String {
-    app.staticTexts["tuning-value-\(key)"].label
-  }
-
-  /// Three fingers, twice, on the drawer's title.
-  func summonTuning() {
-    app.staticTexts["My Mac"].firstMatch.tap(withNumberOfTaps: 2, numberOfTouches: 3)
-  }
-
   /// Schedules host-side screenshots at `delays` after the call, then runs
   /// `gesture` and attaches them. XCUITest blocks until the finger lifts, so
   /// this is how a test sees the screen mid-drag.

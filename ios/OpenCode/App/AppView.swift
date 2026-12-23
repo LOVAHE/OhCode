@@ -14,11 +14,6 @@ extension EnvironmentValues {
 #endif
 struct AppView: View {
   @Bindable var store: StoreOf<AppFeature>
-#if !APP_STORE
-  @Environment(\.tuningOverlay) private var tuningOverlay
-  private var tuning: StoreOf<TuningFeature> { tuningOverlay.store }
-  private var isPlaygroundActive: Bool { TuningAccess.isAvailable && tuning.activePlayground != nil }
-#endif
   @State private var revealsPassword = false
   @State private var didCopyErrorReport = false
   @State private var serverPendingRemoval: OpenCodeServer?
@@ -33,20 +28,7 @@ struct AppView: View {
   var body: some View {
     ZStack {
       Group {
-#if !APP_STORE
-        if TuningAccess.isAvailable, let playground = tuning.activePlayground {
-          TuningPlaygroundView(
-            playground: playground,
-            onSelectPlayground: { tuningOverlay.openPlayground($0) },
-            onClose: { tuningOverlay.openPlayground(nil) }
-          )
-          .transition(.opacity)
-        } else {
-          appRootContent
-        }
-#else
         appRootContent
-#endif
       }
       // The first run's onboarding, over the app while its first pairing
       // lands: one view from Scan to Connected, so the field never restarts.
@@ -56,19 +38,7 @@ struct AppView: View {
       }
     }
     .animation(Motion.surface.animation(reduceMotion: reduceMotion), value: showsResonance)
-#if !APP_STORE
-    // The playground and the app swap on the same frame.
-    .animation(Motion.swap.animation(reduceMotion: reduceMotion), value: isPlaygroundActive)
-    .launchBloomColdStart(
-      isContentReady: isColdLaunchContentReady,
-      isPlaygroundMode: isPlaygroundActive
-    )
-#else
-    .launchBloomColdStart(
-      isContentReady: isColdLaunchContentReady,
-      isPlaygroundMode: false
-    )
-#endif
+    .launchBloomColdStart(isContentReady: isColdLaunchContentReady)
     .applyAppAppearance()
     // Over Home too: the drawer adds and edits servers without leaving it.
     .sheet(isPresented: $store.isEditingServer) {
@@ -95,8 +65,6 @@ struct AppView: View {
           }
         }
       }
-      // Its password and headers, out of problem reports.
-      .hidesFromScreenshots()
     }
     // The onboarding draws its own scanner, pairing prompt and pairing errors;
     // it opens the full server form above when an address it was given fails.
@@ -108,7 +76,6 @@ struct AppView: View {
         onScanned: { store.send(.pairingCodeScanned($0)) },
         onCancel: { store.send(.scannerDismissed) }
       )
-      .hidesFromScreenshots()
     }
     .errorAlert("Couldn’t Add Shared Items", message: $store.shareError)
     .errorAlert("Couldn’t Open Session", message: $store.systemActionError)
@@ -146,20 +113,12 @@ struct AppView: View {
     // A pairing link opened from the camera, Messages, Safari or an ohcode://pair deep link.
     .onOpenURL { url in
       LaunchBloomController.completeColdLaunch()
-#if !APP_STORE
-      // ScrawlKit's `.scrawl()` (OpenCodeApp) owns its setup links.
-      let host = url.host?.lowercased()
-      if host == "scrawl" || host == "tether" { return }
-#endif
       // Continue in OpenCode: the share waiting in the App Group says where
       // to go. Opened from a share sheet over this app, it's already active.
       if ShareConversation.isContinueURL(url) {
         store.send(.pendingSharesRequested)
         return
       }
-#if !APP_STORE
-      if tuningOverlay.open(url) { return }
-#endif
       if let action = SystemAction(url: url) {
         store.send(.systemActionReceived(action))
         return
@@ -205,11 +164,7 @@ struct AppView: View {
 
   /// The onboarding shows: no server yet, or the first pairing is still landing.
   private var showsResonance: Bool {
-#if !APP_STORE
-    store.showsResonance && !isPlaygroundActive
-#else
     store.showsResonance
-#endif
   }
 
   var isColdLaunchContentReady: Bool {

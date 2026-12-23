@@ -6,10 +6,6 @@ import UIKit
 /// Sections: `Swipe`, `Stack`, and `Card`. A card's settle and flight run on
 /// `Motion.release` and `Motion.flight`.
 nonisolated enum CatchUpTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  /// TuningTests checks a group shows exactly its enums' sections.
-  static let sectionTitles = ["Swipe", "Stack", "Card"]
-
   // MARK: Swipe
   static let commitFraction = Tunable<CGFloat>("catchUp.swipe.commitFraction", "Commit distance (× width)", default: 0.24, in: 0.10...0.45, step: 0.01)
   static let decelerationRate = Tunable<CGFloat>("catchUp.swipe.decelerationRate", "Projection deceleration", default: 0.994, in: 0.985...0.998, step: 0.001)
@@ -29,26 +25,7 @@ nonisolated enum CatchUpTunables {
   static let dragRotation = Tunable<CGFloat>("catchUp.card.dragRotation", "Drag rotation (rad)", default: 0.16, in: 0...0.40, step: 0.01)
   static let sideInset = Tunable<CGFloat>("catchUp.card.sideInset", "Card side inset", default: 10, in: 0...28, step: 1)
 
-  static let cardPresets: [TuningPresets] = [
-    TuningPresets("catchUp.swipe.presets", "Swipe", resetting: [commitFraction.descriptor, decelerationRate.descriptor, velocityThreshold.descriptor, hapticThreshold.descriptor, rubberBand.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Deliberate", commitFraction.preset(0.3), decelerationRate.preset(0.991), velocityThreshold.preset(650)),
-      TuningPreset("Easy", commitFraction.preset(0.2), decelerationRate.preset(0.995), velocityThreshold.preset(450)),
-    ]),
-    TuningPresets("catchUp.stack.presets", "Stack", resetting: [backScale.descriptor, backOffset.descriptor, backLiftRatio.descriptor, backRotation.descriptor, revealFraction.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Tight", backScale.preset(0.95), backOffset.preset(8), backLiftRatio.preset(0.03), revealFraction.preset(0.85)),
-      TuningPreset("Airy", backScale.preset(0.88), backOffset.preset(16), backLiftRatio.preset(0.055), revealFraction.preset(0.76)),
-    ]),
-    TuningPresets("catchUp.card.presets", "Card", resetting: [cornerRadius.descriptor, dragRotation.descriptor, sideInset.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Crisp", cornerRadius.preset(28), dragRotation.preset(0.1), sideInset.preset(8)),
-      TuningPreset("Soft", cornerRadius.preset(48), dragRotation.preset(0.12), sideInset.preset(14)),
-    ]),
-  ]
-
   static func register(in store: TuningStore = .shared) {
-    if store.isEnabled { for presets in cardPresets { store.register(presets) } }
     store.register(commitFraction, decelerationRate, velocityThreshold, hapticThreshold, rubberBand)
     store.register(backScale, backOffset, backLiftRatio, backRotation, revealFraction)
     store.register(cornerRadius, dragRotation, sideInset)

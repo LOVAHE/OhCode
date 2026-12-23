@@ -153,7 +153,6 @@ struct AppearanceSettingsView: View {
     .background(surface.groupedCanvas.ignoresSafeArea())
     .tint(surface.accent)
     .animation(Motion.swap.animation(reduceMotion: reducedMotion), value: surface)
-    .tuningContext(.settings)
     .navigationTitle("Appearance")
     .screenName("Settings › Appearance")
     .navigationBarTitleDisplayMode(.inline)
@@ -220,7 +219,6 @@ struct ThemesSettingsView: View {
     }
     .tint(surface.accent)
     .animation(Motion.swap.animation(reduceMotion: reducedMotion), value: surface)
-    .tuningContext(.settings)
     .navigationTitle("Themes")
     .screenName("Settings › Appearance › Themes")
     .navigationBarTitleDisplayMode(.inline)

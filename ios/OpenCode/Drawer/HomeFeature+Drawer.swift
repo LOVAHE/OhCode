@@ -459,14 +459,6 @@ extension HomeFeature {
       // A receipt still in flight would otherwise mark it read again.
       return .cancel(id: CancelID.viewReceipt(sessionID))
 
-    case let .playgroundSetSessionDetail(detail):
-      state.sessionDetail = detail
-      return .none
-
-    case let .playgroundReplaceState(next):
-      state = next
-      return .none
-
     default:
       return .none
     }

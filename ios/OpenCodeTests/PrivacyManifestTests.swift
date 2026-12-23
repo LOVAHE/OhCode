@@ -4,7 +4,7 @@ import Testing
 
 struct PrivacyManifestTests {
   @Test
-  func allTargetsAndScrawlKitEmbedValidPrivacyManifests() throws {
+  func allTargetsEmbedValidPrivacyManifests() throws {
     let appBundle = Bundle.main
     let appManifest = try loadManifest(in: appBundle.bundleURL, label: "OpenCode.app")
     #expect(appManifest["NSPrivacyTracking"] as? Bool == false)
@@ -28,24 +28,6 @@ struct PrivacyManifestTests {
         "NSPrivacyAccessedAPICategoryFileTimestamp": Set(["C617.1", "3B52.1"]),
       ]
     )
-
-#if APP_STORE
-    // The App Store build doesn't link ScrawlKit.
-    #expect(appBundle.url(forResource: "ScrawlKit_ScrawlKit", withExtension: "bundle") == nil)
-#else
-    let scrawlBundleURL = try #require(
-      appBundle.url(forResource: "ScrawlKit_ScrawlKit", withExtension: "bundle"),
-      "Missing ScrawlKit_ScrawlKit.bundle in OpenCode.app"
-    )
-    let scrawlManifest = try loadManifest(in: scrawlBundleURL, label: "ScrawlKit_ScrawlKit.bundle")
-    #expect(scrawlManifest["NSPrivacyTracking"] as? Bool == false)
-    #expect((scrawlManifest["NSPrivacyCollectedDataTypes"] as? [[String: Any]])?.isEmpty == true)
-    #expect(
-      reasonsByCategory(in: scrawlManifest) == [
-        "NSPrivacyAccessedAPICategorySystemBootTime": Set(["35F9.1"]),
-      ]
-    )
-#endif
 
     guard let plugInsURL = appBundle.builtInPlugInsURL else {
       Issue.record("Missing PlugIns directory in OpenCode.app")

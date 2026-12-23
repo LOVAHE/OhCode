@@ -49,14 +49,6 @@ extension SessionView {
       PickerTunables.register()
       ComposerMorphTunables.registerPlusMenuSheet()
     }
-#if !APP_STORE
-    .onChange(of: composerPlaygroundBridge?.commandGeneration) { _, _ in
-      guard let commands = composerPlaygroundBridge?.drain() else { return }
-      for command in commands {
-        handlePlaygroundCommand(command)
-      }
-    }
-#endif
     .onChange(of: store.taskIdentity) { _, _ in
       cancelImageImport()
       scrollEdgeBridge.resetShowsJumpButton()

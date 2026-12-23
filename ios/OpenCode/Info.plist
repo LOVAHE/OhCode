@@ -131,8 +131,7 @@
 		<true/>
 	</dict>
 	<!-- ohcode://session/<id>, ohcode://new-session: open only, never start a call (SystemAction).
-	ohcode://pair?code=<code>&url=<origin>: same-phone pairing without preview prefetch (OpenCodePairingLink).
-	ohcode://scrawl?…: ScrawlKit's setup links (.scrawl() in OpenCodeApp). -->
+	ohcode://pair?code=<code>&url=<origin>: same-phone pairing without preview prefetch (OpenCodePairingLink). -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

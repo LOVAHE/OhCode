@@ -20,27 +20,6 @@ extension PlusMenuLabTests {
     XCTAssertTrue(attachment(1).exists, "Add left no attachments")
   }
 
-  /// Continuation of the interaction recording with two attachments already in
-  /// the composer: one more pick, then Add.
-  func recordAddWithExistingAttachments(
-    capture: (String) -> Void,
-    settle: () async throws -> Void
-  ) async throws {
-    try await openMenu()
-    try await openPhotoSheet()
-    try await settle()
-    tapPickerItem(3)
-    XCTAssertTrue(attachment(2).waitForExistence(timeout: 8))
-    try await settle()
-    capture("add-existing")
-    try await markSyncPoint()
-    tap(app.buttons["plus-photo-add"])
-    try await Task.sleep(for: .seconds(3 / LabCompare.configuredTimeScale))
-    capture("stop")
-    try await Task.sleep(for: .milliseconds(300))
-    XCTAssertTrue(attachment(2).exists)
-  }
-
   /// Kit's Oct 23 capture: Photos and Back, twice, with no keyboard. Back's
   /// hand-off stacked the sheet's glass under the menu's (a brighter flash).
   func testComparePhotoBackToggle() async throws {

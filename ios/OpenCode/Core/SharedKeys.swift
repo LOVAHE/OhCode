@@ -152,13 +152,6 @@ extension SharedKey where Self == AppStorageKey<Bool>.Default {
   nonisolated static var motionWatch: Self {
     Self[.appStorage("developer-motion-watch"), default: false]
   }
-
-  /// Touch Probe: records each touch on the session screen (views under the
-  /// finger, gesture recognizer states, transcript movement) into the
-  /// diagnostics timeline. Off by default; ignored outside Debug and TestFlight.
-  nonisolated static var touchProbe: Self {
-    Self[.appStorage("diagnostics-touch-probe"), default: false]
-  }
 }
 
 extension SharedKey where Self == AppStorageKey<NewSessionStart>.Default {
@@ -174,15 +167,6 @@ extension SharedKey where Self == AppStorageKey<Bool>.Default {
   /// has been deleted on this install.
   static var consoleSignInRemoved: Self {
     Self[.appStorage("console-sign-in-removed"), default: false]
-  }
-}
-
-extension SharedKey where Self == KeychainKey<String?>.Default {
-
-  /// The random key that owns this iPhone's uploaded traces; whoever
-  /// has it can view them. Made on first upload.
-  static var developerModeOwner: Self {
-    Self[.keychain("voice-call-upload-owner"), default: nil]
   }
 }
 

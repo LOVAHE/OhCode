@@ -87,7 +87,7 @@ extension SessionFeature {
          .pendingRequestsResponse, .requestsConnectionChanged, .pendingInputsResponse,
          .pendingInputsRequested, .inputQueueChanged, .pendingInputSendNowTapped,
          .pendingInputMoveToQueueTapped, .pendingInputCancelTapped, .pendingInputEditTapped, .pendingInputEditReady, .pendingInputUpdateFailed,
-         .inputEnqueued, .inputCancelled, .requestsChanged, .pendingWorkDue, .pendingWorkCooled, .requestDock, .sessionInfoTapped, .reportProblemTapped, .sessionMenu,
+         .inputEnqueued, .inputCancelled, .requestsChanged, .pendingWorkDue, .pendingWorkCooled, .requestDock, .sessionInfoTapped, .sessionMenu,
          .sessionSheet, .sessionMediaTapped, .sessionMedia, .delegate:
       passes = true
       return .none

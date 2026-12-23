@@ -175,7 +175,6 @@ nonisolated final class DiagnosticsRecorder: Observable, @unchecked Sendable {
   let previousRun: DiagnosticsJournal.PreviousRun?
 
   static let defaultRetentionSeconds: TimeInterval = 600
-  static let retentionMinutes = Int(defaultRetentionSeconds / 60)
 
   /// `defaultEnabled` applies until the toggle is changed; `journal` persists
   /// every recorded event.
@@ -346,21 +345,6 @@ nonisolated final class DiagnosticsRecorder: Observable, @unchecked Sendable {
       )
     }
   }
-
-  /// One touch on the session screen from Touch Probe: class names, frames
-  /// and gesture states only (`TouchProbeFormat.summary`).
-  func recordTouch(_ summary: String) {
-    record { state, now, wall in
-      DiagnosticsEvent(
-        id: UUID(), kind: .mark, monotonicSeconds: now, wallDate: wall,
-        name: Self.touchProbeEventName, sessionID: state.currentSessionID,
-        navigationEpoch: state.currentNavigationEpoch,
-        reason: summary
-      )
-    }
-  }
-
-  static let touchProbeEventName = "touch_probe"
 
   /// A touch the transcript's safety net found blocked, dead or recovered:
   /// class names, frames, flags and gesture states only.
@@ -588,8 +572,7 @@ nonisolated final class DiagnosticsRecorder: Observable, @unchecked Sendable {
         if let duration = event.durationMilliseconds { pieces.append(String(format: "%.0fms", duration)) }
         if let status = event.statusCode { pieces.append("status=\(status)") }
         if let category = event.errorCategory { pieces.append("error=\(category)") }
-        if (event.kind == .stream || event.kind == .voice || event.name.hasPrefix("motion_jump_")
-          || event.name == touchProbeEventName),
+        if (event.kind == .stream || event.kind == .voice || event.name.hasPrefix("motion_jump_")),
            let reason = event.reason {
           pieces.append(reason)
         }

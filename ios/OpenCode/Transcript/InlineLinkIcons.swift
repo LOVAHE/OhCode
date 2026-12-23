@@ -39,22 +39,10 @@ nonisolated enum InlineLinkStyle: String, TunableChoice {
 /// Developer Mode → Tuning → Transcript → Link Icons, numbered as on D-68.
 /// Kit picked option 4, Clean Address, so `style` starts there.
 nonisolated enum InlineLinkTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  /// TuningTests checks a group shows exactly its enums' sections.
-  static let sectionTitles = ["Link Icons"]
-
   static let style = Tunable<InlineLinkStyle>("transcript.linkIcons.style", "Link icon style", default: .address)
-
-  static let options = TuningPresets("transcript.linkIcons", "Link Icons", [
-    TuningPreset("Today", style.preset(.today)),
-    TuningPreset("Icon Before Links", style.preset(.icon)),
-    TuningPreset("Compact Chip", style.preset(.chip)),
-    TuningPreset("Clean Address", style.preset(.address)),
-  ])
 
   /// With the session links' chips, the transcript's other inline links.
   static func register(in store: TuningStore = .shared) {
-    store.register(options)
     store.register(style)
     SessionLinkTunables.register(in: store)
   }

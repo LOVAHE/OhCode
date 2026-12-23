@@ -21,9 +21,6 @@ nonisolated enum AutocompleteCommandAction: String, TunableChoice {
 /// Its timing is the motion roles' (`AutocompleteParameters`); these are its
 /// shape, layout and behaviour.
 nonisolated enum ComposerAutocompleteTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  static let sectionTitles = ["Autocomplete"]
-
   static let order = Tunable<AutocompleteOrder>("composer.autocomplete.order", "Best match", default: .bottom)
 
   static let blur = Tunable<CGFloat>("composer.autocomplete.blur", "Entrance blur (pt)", default: 4, in: 0...16, step: 0.5)

@@ -27,13 +27,10 @@ struct DiagnosticsView: View {
     .onAppear { enabled = diagnostics.isEnabled() }
   }
 #else
-  @Dependency(\.teamFeedback) private var teamFeedback
   @State private var enabled = false
   @State private var includesTranscripts = false
-  @State private var teamEnrollment: TeamFeedbackEnrollment?
   @Shared(.developerMode) private var developerMode = false
   @Shared(.motionWatch) private var motionWatch = false
-  @Shared(.touchProbe) private var touchProbe = false
 
   var body: some View {
     List {
@@ -42,7 +39,6 @@ struct DiagnosticsView: View {
           send(.developerModeChanged(on))
           reload()
         }))
-        .accessibilityHint("Adds Report a Problem to the session menu and uploads problem reports to the OpenCode log server")
         .id(SettingsField.developerMode.rawValue)
         Toggle(SettingsField.recordDiagnostics.rawValue, isOn: Binding(get: { enabled }, set: { value in
           enabled = value
@@ -60,10 +56,6 @@ struct DiagnosticsView: View {
           }))
             .accessibilityHint("Keeps a short excerpt of each voice turn in the timeline")
             .id(SettingsField.includeTranscripts.rawValue)
-          subtitleToggle(SettingsField.touchProbe.rawValue, "Record touches and gestures on the session screen for scrolling bug reports",
-                         isOn: Binding(get: { touchProbe }, set: { send(.touchProbeChanged($0)) }))
-            .accessibilityIdentifier("diagnostics-touch-probe")
-            .id(SettingsField.touchProbe.rawValue)
         }
         if developerMode {
           if InternalBuild.isEnabled {
@@ -80,39 +72,8 @@ struct DiagnosticsView: View {
       } header: {
         Text("Recording and Diagnostics")
       } footer: {
-        Text(developerMode
-          ? "Adds Report a Problem to the session menu and uploads problem reports (kept 30 days)."
-          : "Records timing and network metadata on this iPhone; nothing is uploaded while Developer Mode is off.")
-      }
-
-      if developerMode || teamEnrollment != nil {
-        Section {
-          TeamFeedbackSettingsSection(
-            enrollment: teamEnrollment,
-            onReplayTutorial: { teamFeedback.requestReplayTutorial() },
-            onLeave: { teamFeedback.requestLeave() }
-          )
-        } header: {
-          Text(SettingsField.teamFeedback.rawValue)
-        } footer: {
-          Text(teamEnrollment != nil
-            ? "Hold three fingers anywhere to record voice, taps, drawings, screen frames and redacted diagnostics for the shared Team Feedback queue."
-            : "Open your personal ohcode://team/join link to send three-finger Scrawl recordings and redacted diagnostics to the shared Team Feedback queue.")
-        }
-      }
-
-      if developerMode {
-        Section {
-          TuningSettingsSection()
-          NavigationLink { PlaygroundsSettingsView(send: send) } label: {
-            SettingsRow(SettingsPage.playgrounds.rawValue, symbol: "play.rectangle.on.rectangle", color: .indigo)
-          }
-          .accessibilityIdentifier("experimental-playgrounds")
-        } header: {
-          Text(SettingsField.tuning.rawValue)
-        } footer: {
-          Text("Pair with a Mac or use three-finger double tap to tune springs and spacing live.")
-            .accessibilityIdentifier("tuning-gesture-hint")
+        if !developerMode {
+          Text("Records timing and network metadata on this iPhone; nothing is uploaded while Developer Mode is off.")
         }
       }
 
@@ -129,10 +90,7 @@ struct DiagnosticsView: View {
     .navigationTitle("Developer")
     .screenName("Settings › Developer")
     .navigationBarTitleDisplayMode(.inline)
-    // Recording's toggles only: the timeline itself is Troubleshooting's,
-    // and the keychain's enrollment changes only with Team Feedback.
-    .onReceive(NotificationCenter.default.publisher(for: DiagnosticsRecorder.didChange).receive(on: DispatchQueue.main)) { _ in reloadRecording() }
-    .onReceive(NotificationCenter.default.publisher(for: TeamFeedbackRuntime.didChangeNotification).receive(on: DispatchQueue.main)) { _ in reload() }
+    .onReceive(NotificationCenter.default.publisher(for: DiagnosticsRecorder.didChange).receive(on: DispatchQueue.main)) { _ in reload() }
     .onAppear { reload() }
   }
 
@@ -147,12 +105,6 @@ struct DiagnosticsView: View {
 
   @MainActor
   private func reload() {
-    reloadRecording()
-    teamEnrollment = teamFeedback.loadEnrollment()
-  }
-
-  @MainActor
-  private func reloadRecording() {
     enabled = diagnostics.isEnabled()
     includesTranscripts = diagnostics.includesTranscripts()
   }
@@ -205,78 +157,3 @@ nonisolated struct DiagnosticsExport: Transferable, Sendable {
     .suggestedFileName("opencode-diagnostics.json")
   }
 }
-
-#if !APP_STORE
-/// Pairing the Tuning Panel with the tune page on a Mac, which then does the
-/// tuning while the phone shows the app.
-struct TuningSettingsSection: View {
-  @Environment(\.tuningOverlay) private var tuningOverlay
-  private var tuning: StoreOf<TuningFeature> { tuningOverlay.store }
-
-  @ViewBuilder
-  var body: some View {
-    LabeledContent("Mac", value: status)
-      .accessibilityIdentifier("tuning-mac-status")
-      .id(SettingsField.tuning.rawValue)
-    if tuning.link == nil {
-      HStack {
-        Text("Pair With Mac")
-        Spacer()
-        // Pastes the tune page's link without the paste prompt.
-        PasteButton(payloadType: String.self) { strings in
-          guard let text = strings.first else { return }
-          Task { @MainActor [tuningOverlay] in tuningOverlay.pair(text) }
-        }
-        .labelStyle(.titleOnly)
-        .buttonBorderShape(.capsule)
-        .accessibilityIdentifier("tuning-pair")
-      }
-    } else {
-      Button("Unpair", role: .destructive) { tuningOverlay.unpair() }
-    }
-  }
-
-  private var status: String {
-    switch tuning.remote {
-    case let .connected(name): name.map { "Connected to \($0)" } ?? "Connected"
-    case .connecting: "Connecting…"
-    case .retrying: "Reconnecting…"
-    case .refused: "Wrong pairing code"
-    case .off: tuning.link == nil ? "Not paired" : "Not connected"
-    }
-  }
-}
-
-struct TeamFeedbackSettingsSection: View {
-  var enrollment: TeamFeedbackEnrollment?
-  var onReplayTutorial: () -> Void
-  var onLeave: () -> Void
-
-  @ViewBuilder
-  var body: some View {
-    LabeledContent(
-      "Status",
-      value: enrollment.map { "Enrolled as \($0.displayName)" } ?? "Not enrolled"
-    )
-    .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("team-feedback-status")
-    .id(SettingsField.teamFeedback.rawValue)
-
-    if let enrollment {
-      LabeledContent("Destination", value: "\(enrollment.destinationHost) · Team Feedback")
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("team-feedback-destination")
-
-      Button("Replay Tutorial") {
-        onReplayTutorial()
-      }
-      .accessibilityIdentifier("team-feedback-replay-tutorial")
-
-      Button("Leave Team Feedback", role: .destructive) {
-        onLeave()
-      }
-      .accessibilityIdentifier("team-feedback-leave")
-    }
-  }
-}
-#endif

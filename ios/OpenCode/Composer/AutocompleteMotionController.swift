@@ -105,8 +105,6 @@ final class AutocompleteMotionController {
     )
 
     let nextFrame = updateCurrentFrame(deferPublish: deferFramePublish)
-
-    reportToXRay(nextFrame)
     if !wasOpen && simulation.isOpen {
       beginTrace("open", frame: nextFrame)
     } else if wasOpen && !simulation.isOpen {
@@ -131,8 +129,7 @@ final class AutocompleteMotionController {
   func scroll(by deltaY: CGFloat) {
     let listWidth = max(0, composerWidth - 2 * simulation.params.padding)
     simulation.scroll(by: deltaY, listWidth: listWidth)
-    let nextFrame = updateCurrentFrame()
-    reportToXRay(nextFrame)
+    updateCurrentFrame()
   }
 
   func endScroll() {
@@ -193,14 +190,6 @@ final class AutocompleteMotionController {
     }
   }
 
-  private func reportToXRay(_ frame: AutocompleteSimulation.Frame) {
-    #if DEBUG
-    if MotionXRay.shared.isRecording {
-      MotionXRay.shared.recordAutocomplete(frame)
-    }
-    #endif
-  }
-
   private func startLinkIfNeeded() {
     guard link == nil else { return }
     lastTimestamp = nil
@@ -241,7 +230,6 @@ final class AutocompleteMotionController {
     let previousFlightCount = simulation.flights.count
     simulation.step(dt: dt, composerWidth: composerWidth)
     let nextFrame = updateCurrentFrame()
-    reportToXRay(nextFrame)
 
     if simulation.flights.count < previousFlightCount {
       onChipFlightLanded?()

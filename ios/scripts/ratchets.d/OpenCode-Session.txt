@@ -7,4 +7,4 @@ view-singleton OpenCode/Session/AgentActivity/AgentActivityGlyph.swift 2
 view-singleton OpenCode/Session/AgentActivity/ShellGlyph.swift 3
 view-singleton OpenCode/Session/SessionTranscriptView.swift 7
 view-singleton OpenCode/Session/SessionView.swift 1
-view-singleton OpenCode/Session/TitleBreathing.swift 4
+view-singleton OpenCode/Session/TitleBreathing.swift 3

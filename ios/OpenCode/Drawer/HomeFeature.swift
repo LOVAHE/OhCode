@@ -328,10 +328,6 @@ struct HomeFeature {
     var isUsageShown = false
     @Presents var sessionDetail: SessionFeature.State?
     @Presents var sendTo: SendToFeature.State?
-#if !APP_STORE
-    /// Settings → Experimental → Onboarding Playground, full screen over Settings.
-    @Presents var onboardingPlayground: OnboardingPlaygroundFeature.State?
-#endif
     /// A subagent waiting for its parent to open under it (`sessionTapped`).
     var pendingSubagentPush: OpenCodeSession?
     /// Subagents pushed over `sessionDetail`, bottom first. Each is a screen
@@ -375,18 +371,9 @@ struct HomeFeature {
     /// Home has moved toward another screen, or shows something over the
     /// session: Catch Up, Settings, a push, a pending open, or a
     /// confirmation.
-    var presentsOnboardingPlayground: Bool {
-#if !APP_STORE
-      onboardingPlayground != nil
-#else
-      false
-#endif
-    }
-
     var presentsOverHome: Bool {
       catchUp != nil
         || coversSessionWithPage
-        || presentsOnboardingPlayground
         || sendTo != nil
         || pendingDeletion != nil
         || pendingRename != nil
@@ -422,9 +409,6 @@ struct HomeFeature {
     var shareNavigationTarget: SharedDraftTarget?
     /// What the recording's Live Activity last showed.
     var dictationActivity: DictationActivityAttributes.ContentState?
-#if !APP_STORE
-    var traces = TraceUploadsFeature.State()
-#endif
     /// False while a cold launch without a cached list waits for its first
     /// snapshot: nothing is published to the system from a list that hasn't
     /// loaded, and system actions wait for it.
@@ -755,9 +739,6 @@ struct HomeFeature {
     case attentionRefreshed(Set<String>)
     case sessionDetail(PresentationAction<SessionFeature.Action>)
     case sendTo(PresentationAction<SendToFeature.Action>)
-#if !APP_STORE
-    case onboardingPlayground(PresentationAction<OnboardingPlaygroundFeature.Action>)
-#endif
     case subagentStack(IdentifiedActionOf<SessionFeature>)
     /// The screen went back (the back swipe, its button, VoiceOver's
     /// escape) until `depth` subagents remain pushed.
@@ -782,9 +763,6 @@ struct HomeFeature {
     case sceneWillEnterForeground
     case selectedTranscriptResponse(sessionID: String, Result<[OpenCodeTranscriptItem], OpenCodeClientError>, pageCursor: SessionFeature.AuthoritativeRefresh.PageCursor? = nil)
     case dictationCommand(DictationCommand)
-#if !APP_STORE
-    case traces(TraceUploadsFeature.Action)
-#endif
     case archive(SessionArchiveFeature.Action)
     case sessionPages(SessionPagesAction)
     /// Siri, Shortcuts, a quick action, Spotlight or a link, for this server;
@@ -800,9 +778,6 @@ struct HomeFeature {
     /// beside an iPad's sidebar).
     case drawerLabelAvailabilityChanged(Bool)
     case tabDrawerButtonVisible(SessionTabBarTab, Bool)
-    /// Used by the in-app tuning playgrounds to swap fixture states in place.
-    case playgroundSetSessionDetail(SessionFeature.State)
-    case playgroundReplaceState(State)
 
     static var catchUpTapped: Self { .catchUp(.tapped) }
     static func catchUpCardDismissed(sessionID: String, _ disposition: CatchUpDisposition) -> Self {

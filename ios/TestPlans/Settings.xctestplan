@@ -20,16 +20,11 @@
         "GauntletTests/testDiagnosticsShowsFreshnessAndRequestTransferMetadata()",
         "GlassAuditLabTests",
         "NetworkResilienceTests",
-        "OnboardingPlaygroundLabTests/testThePlaygroundWalksPairingInterruptsAndCloses()",
-        "PlaygroundsUITests",
-        "ReportProblemLabTests",
         "SettingsAppearanceLabTests",
         "SettingsLifecycleTests",
         "SettingsPushLabTests",
         "ShareComposerUITests",
-        "SystemIntegrationTests",
-        "TuningDrawerSpacingLabTests",
-        "TuningPanelPiPLabTests"
+        "SystemIntegrationTests"
       ],
       "target": {
         "containerPath": "container:OpenCode.xcodeproj",

@@ -756,7 +756,6 @@ nonisolated enum TestIsolationGuard {
     "new-session-start",
     "voice-call-uploads",
     "developer-motion-watch",
-    "diagnostics-touch-probe",
     "voice-demo-mode",
     "voice-mode-enabled",
     "raise-to-talk",
@@ -769,7 +768,6 @@ nonisolated enum TestIsolationGuard {
     if let v = defaults.string(forKey: "new-session-start"), v != "default-directory" { return true }
     if defaults.bool(forKey: "voice-call-uploads") { return true }
     if defaults.bool(forKey: "developer-motion-watch") { return true }
-    if defaults.bool(forKey: "diagnostics-touch-probe") { return true }
     if defaults.bool(forKey: "voice-demo-mode") { return true }
     if defaults.bool(forKey: "voice-mode-enabled") { return true }
     if defaults.bool(forKey: "raise-to-talk") { return true }

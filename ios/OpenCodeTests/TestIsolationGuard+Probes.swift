@@ -119,22 +119,14 @@ extension TestIsolationGuard {
     ),
     Probe(
       name: "TuningStore.shared",
-      expected: "enabled=false,header=nil,overrides=0",
-      isDirty: {
-        TuningStore.shared.isEnabled
-          || TuningStore.shared.labHeaderStyle != nil
-          || !TuningStore.shared.overrides.isEmpty
-      },
+      expected: "header=nil",
+      isDirty: { TuningStore.shared.labHeaderStyle != nil },
       snapshot: {
-        let enabled = TuningStore.shared.isEnabled
         let header = TuningStore.shared.labHeaderStyle.map { String(describing: $0) } ?? "nil"
-        let overrides = TuningStore.shared.overrides.count
-        return "enabled=\(enabled),header=\(header),overrides=\(overrides)"
+        return "header=\(header)"
       },
       reset: {
-        TuningStore.shared.setEnabled(false)
         TuningStore.shared.setLabHeaderStyle(nil)
-        TuningStore.shared.resetAll()
       }
     ),
     Probe(
@@ -194,7 +186,6 @@ extension TestIsolationGuard {
       initial: .system,
       snapshot: \.rawValue
     ),
-    sharedBoolProbe("Shared.touchProbe", key: .touchProbe),
     sharedBoolProbe("Shared.returnKeySends", key: .returnKeySends),
     sharedProbe(
       "Shared.newSessionStart",

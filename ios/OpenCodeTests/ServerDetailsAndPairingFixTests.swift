@@ -424,27 +424,4 @@ struct ServerDetailsAndPairingFixTests {
     await store.finish()
     await authStore.finish()
   }
-
-#if !APP_STORE
-  @Test func onboardingPairingFailuresAlwaysDismissCleanly() async {
-    let dismissals = LockIsolated(0)
-    let clock = TestClock()
-    let onboarding = TestStore(
-      initialState: OnboardingPlaygroundFeature.State(phase: .failed, failedWith: .wrongCode, controlsHidden: true)
-    ) {
-      OnboardingPlaygroundFeature()
-    } withDependencies: {
-      $0.continuousClock = clock
-      $0.dismiss = DismissEffect { dismissals.withValue { $0 += 1 } }
-    }
-
-    await onboarding.send(.backTapped) { $0.phase = .camera }
-    await onboarding.send(.controlTapped(.fail)) {
-      $0.phase = .failed
-      $0.failedWith = .unreachable
-    }
-    await onboarding.send(.closeTapped)
-    #expect(dismissals.value == 1)
-  }
-#endif
 }

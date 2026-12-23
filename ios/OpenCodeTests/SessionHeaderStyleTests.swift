@@ -192,23 +192,6 @@ struct SessionHeaderStyleTests {
     }
   }
 
-  @MainActor @Test func removedSettingsPickCannotLeaveAnInvisibleHeaderOverride() throws {
-    let suite = "header-setting-upgrade-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    defaults.set("G", forKey: "session-header-preset")
-    let store = TuningStore(defaults: defaults)
-    let environment = Environment(osVersion: "27.0")
-    #expect(HeaderBlurTunables.resolved(for: environment, in: store) == Style.shipped.resolved(for: environment))
-    store.setEnabled(true)
-    HeaderBlurTunables.register(in: store)
-    store.applyPreset("session.headerStyle", at: 4)
-    #expect(HeaderBlurTunables.resolved(for: environment, in: store).backdrop != nil)
-    store.applyPreset("session.headerStyle", at: 0)
-    #expect(HeaderBlurTunables.resolved(for: environment, in: store) == Style.shipped.resolved(for: environment))
-    #expect(defaults.string(forKey: "session-header-preset") == "G", "The old key is ignored, not migrated into tuning")
-  }
-
   @Test func fadeInFollowsScrollDistance() {
     let appearance = Style.Appearance(opacity: 1, fadeStart: 30, fadeEnd: 90, fadeIn: 24)
     #expect(appearance.revealed(scrolled: -40) == 0)
@@ -251,125 +234,21 @@ struct SessionHeaderStyleTests {
     #expect(try JSONDecoder().decode(Style.self, from: Data(off.utf8)) == Style.preset(.c))
   }
 
-  @Test func headerBlurTunablesRegisterAndResolveLive() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    HeaderBlurTunables.register(in: store)
-    #expect(store.descriptors.map(\.key) == [
-      "session.header.mode",
-      "session.header.blurRadius",
-      "session.header.fadeStart",
-      "session.header.fadeEnd",
-      "session.header.washOpacity",
-      "session.header.pocketExtension",
-      "session.header.titleInset",
-      "session.header.buttonSize",
-      "session.header.titleFont",
-      "session.header.projectFont",
-    ])
-    #expect(store.presets.map(\.key) == ["session.headerStyle", "session.header.blur.presets", "session.header.layout.presets"])
-    #expect(HeaderBlurTunables.styles.presets.map(\.name) == [
-      "A · Current", "C · Fade Only", "D · Heavy", "F · Recommended", "G · Codex",
-    ])
+  @Test func headerBlurTunablesResolveToTheShippedStyle() {
     #expect(HeaderBlurTunables.titleInset.defaultValue == 18)
     #expect(HeaderBlurTunables.buttonSize.defaultValue == 44)
     #expect(HeaderBlurTunables.titleFont.defaultValue == .subheadline)
     #expect(HeaderBlurTunables.projectFont.defaultValue == .footnote)
-    #expect(store.descriptors.allSatisfy { $0.group == "session" })
-    #expect(TuningContext.session.groups.contains("session"))
-
-    // Every preset is valid, matches when applied, and resolves purely from
-    // the stored tuning values (so copying/restoring overrides is identical);
-    // A · Current puts defaults back.
-    #expect(HeaderBlurTunables.styles.matching(store.overrides) == 0)
-    for preset in HeaderBlurTunables.styles.presets {
-      for value in preset.values {
-        #expect(value.descriptor.accepting(value.value) == value.value, "\(preset.name) \(value.key)")
-        #expect(!value.descriptor.isDefault(value.value), "\(preset.name) \(value.key)")
-      }
-    }
-    for index in HeaderBlurTunables.styles.presets.indices {
-      store.applyPreset("session.headerStyle", at: index)
-      #expect(HeaderBlurTunables.styles.matching(store.overrides) == index)
-    }
-    // Tweaking radius and pocketExtension from preset G and restoring the same
-    // overrides into a fresh store produces the exact same resolved header.
-    store.applyPreset("session.headerStyle", at: 4)
-    store.set("session.header.blurRadius", to: .number(14.5))
-    store.set("session.header.pocketExtension", to: .number(37))
-    let restored = TuningStore(defaults: nil)
-    restored.setEnabled(true)
-    HeaderBlurTunables.register(in: restored)
-    for (key, value) in store.overrides { restored.set(key, to: value) }
-    for os in ["26.6.1", "27.0"] {
-      for isDark in [false, true] {
-        let env = Environment(osVersion: os, isDark: isDark)
-        #expect(
-          HeaderBlurTunables.resolved(for: env, in: store) == HeaderBlurTunables.resolved(for: env, in: restored),
-          "Restored overrides resolve identically on \(os) isDark=\(isDark)"
-        )
-      }
-    }
-    store.applyPreset("session.headerStyle", at: 0)
-    #expect(store.overrides.isEmpty)
-    // Turning tuning off uses A; turning it on applies only the tuning knobs.
-    store.setEnabled(false)
-    #expect(
-      HeaderBlurTunables.resolved(for: Environment(osVersion: "27.0", isDark: false), in: store)
-        == Style.shipped.resolved(for: Environment(osVersion: "27.0", isDark: false))
-    )
-    store.setEnabled(true)
-    store.set("session.header.blurRadius", to: .number(10))
-    #expect(
-      HeaderBlurTunables.resolved(for: Environment(osVersion: "27.0", isDark: false), in: store).appBlur?.radius == 10
-    )
-    store.reset("session.header.blurRadius")
 
     // Default values match the shipped style on both iOS 27 (system edge)
     // and iOS 26 / Force App Blur (the app's progressive blur over the pocket).
-    let defaulted = HeaderBlurTunables.resolved(for: Environment(osVersion: "27.0"), in: store)
+    let defaulted = HeaderBlurTunables.resolved(for: Environment(osVersion: "27.0"))
     #expect(defaulted == Style.shipped.resolved(for: Environment(osVersion: "27.0")))
     #expect(defaulted.systemEdge == .init(pocket: 52, isHard: false))
     #expect(defaulted.appBlur == nil)
-    let defaultedAppBlur = HeaderBlurTunables.resolved(for: Environment(osVersion: "26.6.1"), in: store)
+    let defaultedAppBlur = HeaderBlurTunables.resolved(for: Environment(osVersion: "26.6.1"))
     #expect(defaultedAppBlur == Style.shipped.resolved(for: Environment(osVersion: "26.6.1")))
     #expect(defaultedAppBlur.appBlur == .init(fadeStart: 40, fadeEnd: 68, radius: 8))
-
-    // System edge pocket extension adjusts the pocket in both directions.
-    store.set("session.header.pocketExtension", to: .number(-12))
-    #expect(HeaderBlurTunables.resolved(for: Environment(osVersion: "27.0"), in: store).systemEdge?.pocket == 40)
-    #expect(HeaderBlurTunables.resolved(for: Environment(osVersion: "26.6.1"), in: store).appBlur == .init(fadeStart: 28, fadeEnd: 56, radius: 8))
-    store.set("session.header.pocketExtension", to: .number(20))
-    #expect(HeaderBlurTunables.resolved(for: Environment(osVersion: "27.0"), in: store).systemEdge?.pocket == 72)
-    #expect(HeaderBlurTunables.resolved(for: Environment(osVersion: "26.6.1"), in: store).appBlur == .init(fadeStart: 60, fadeEnd: 88, radius: 8))
-    store.reset("session.header.pocketExtension")
-
-    // Adjusting a custom blur knob on iOS 27 switches to SessionHeaderAppBlur automatically.
-    store.set("session.header.blurRadius", to: .number(5.5))
-    let dialedRadius = HeaderBlurTunables.resolved(for: Environment(osVersion: "27.0"), in: store)
-    #expect(dialedRadius.systemEdge == nil)
-    #expect(dialedRadius.appBlur == .init(fadeStart: -20, fadeEnd: 64, radius: 5.5))
-
-    // Even when fadeEnd is dialed down to 0 (the bottom of the top safe area),
-    // the blur stays active over [-20, 0] rather than turning off.
-    store.set("session.header.fadeEnd", to: .number(0))
-    let zeroFadeEnd = HeaderBlurTunables.resolved(for: Environment(osVersion: "27.0"), in: store)
-    #expect(zeroFadeEnd.appBlur == .init(fadeStart: -20, fadeEnd: 0, radius: 5.5))
-
-    // Choosing customBlur explicitly uses the custom stops and wash.
-    store.set("session.header.mode", to: .choice("customBlur"))
-    store.set("session.header.fadeStart", to: .number(18))
-    store.set("session.header.fadeEnd", to: .number(54))
-    store.set("session.header.washOpacity", to: .number(0.24))
-    let custom = HeaderBlurTunables.resolved(for: Environment(osVersion: "27.0"), in: store)
-    #expect(custom.appBlur == .init(fadeStart: 18, fadeEnd: 54, radius: 5.5))
-    #expect(custom.backdrop?.opacity == 0.24 && custom.backdrop?.fadeStart == 18 && custom.backdrop?.fadeEnd == 54)
-
-    // Choosing off disables all header blur while keeping an explicit wash if set.
-    store.set("session.header.mode", to: .choice("off"))
-    let off = HeaderBlurTunables.resolved(for: Environment(osVersion: "27.0"), in: store)
-    #expect(off.blur == .none)
-    #expect(off.backdrop?.opacity == 0.24)
   }
 
 #if APP_STORE
@@ -994,20 +873,6 @@ struct SessionHeaderStyleTests {
     #expect(list.topEdgeEffect.isHidden)
     #expect(list.bottomEdgeEffect.isHidden == hidesBottomEdge)
   }
-
-#if !APP_STORE
-  @Test func tuningTabsKeepTheirWholeHitTargetOnScreen() {
-    let screen = CGRect(x: 0, y: 0, width: 402, height: 874)
-    let layout = TuningPlacementLayout(safeArea: screen, screen: screen)
-    for side in [TuningPlacement.Side.leading, .trailing] {
-      let size = TuningPlacementLayout.tabSize
-      let center = layout.center(TuningPlacement(side: side, isTucked: true), size: size)
-      let target = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
-      #expect(target.intersection(screen).width >= 44)
-      #expect(side == .leading ? target.minX == 2 : target.maxX == screen.maxX - 2)
-    }
-  }
-#endif
 }
 
 /// The header styles from `prototypes/header-blur`, kept as fixtures.

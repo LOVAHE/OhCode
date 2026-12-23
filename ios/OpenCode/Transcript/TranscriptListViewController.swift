@@ -582,8 +582,6 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     registerForTraitChanges([ScreenCoveredTrait.self]) { (self: Self, _) in self.listVisibilityChanged() }
     installDisclosureMotion()
     installLinkPreviewArrivals()
-    scrollEdgeBridge.onToggleSampleDisclosure = { [weak self] in self?.toggleSampleDisclosure() }
-    scrollEdgeBridge.onScrollUpForJump = { [weak self] in self?.scrollUpForJump() }
     scrollEdgeBridge.onBorrowedDrag = { [weak self] event in self?.handleBorrowedDrag(event) }
 #if DEBUG
     TranscriptAgentMessageReveal.installLabBridge()

@@ -60,18 +60,7 @@ struct InlineLinkIconsTests {
   }
 
   @Test func cleanAddressIsTheDefault() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    InlineLinkTunables.register(in: store)
-    #expect(InlineLinkStyle.resolved(store: store) == .address)
-    // D-68: Kit picked option 4; options 1–3 stay as presets to compare.
-    #expect(InlineLinkTunables.options.presets.map(\.name) == ["Today", "Icon Before Links", "Compact Chip", "Clean Address"])
-    store.applyPreset("transcript.linkIcons", at: 0)
-    #expect(InlineLinkStyle.resolved(store: store) == .today)
-    store.applyPreset("transcript.linkIcons", at: 2)
-    #expect(InlineLinkStyle.resolved(store: store) == .chip)
-    store.applyPreset("transcript.linkIcons", at: 3)
-    #expect(InlineLinkStyle.resolved(store: store) == .address)
+    #expect(InlineLinkStyle.resolved() == .address)
   }
 
   @Test func iconBeforeLinksKeepsEveryCharacter() throws {
@@ -226,7 +215,7 @@ struct InlineLinkIconsTests {
     }
   }
 
-  @Test @MainActor func linkLayoutMeasuresTunedBodySizeInlineCodeAndScaledLeading() throws {
+  @Test @MainActor func linkLayoutMeasuresBodySizeInlineCodeAndScaledLeading() throws {
     let blocks = OpenCodeMarkdownBlock.blocks(
       from: "Run `opencode serve --port 4096` on the host machine and then open [the dashboard](https://example.com/dashboard) to verify.",
       inlineCache: nil
@@ -236,11 +225,7 @@ struct InlineLinkIconsTests {
       return
     }
 
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    TranscriptTunables.register(in: store)
-
-    let defaultStyle = MarkdownStyle(dynamicTypeSize: .large, store: store)
+    let defaultStyle = MarkdownStyle(dynamicTypeSize: .large)
     let styledDefault = defaultStyle.styled(paragraph)
     let traits = UITraitCollection(preferredContentSizeCategory: .large)
 
@@ -255,35 +240,13 @@ struct InlineLinkIconsTests {
     let defaultLink = try #require(defaultLayout.laidOutLinks.first)
     let defaultRect = try #require(defaultLink.rects.last)
 
-    // Tune body size to 20 pt and body leading to 7 pt; LinkHitLayout and
-    // LinkMenuView must measure with those exact resolved metrics.
-    store.set("transcript.typography.bodySize", to: .number(20))
-    store.set("transcript.typography.bodyLeading", to: .number(7))
-    let tunedStyle = MarkdownStyle(dynamicTypeSize: .large, store: store)
-    #expect(tunedStyle.bodyUIFont.pointSize == 20)
-    #expect(tunedStyle.lineSpacing == 7)
-
-    let tunedLayout = LinkHitLayout()
-    tunedLayout.update(
-      text: tunedStyle.styled(paragraph),
-      font: tunedStyle.bodyUIFont,
-      lineSpacing: tunedStyle.lineSpacing,
-      width: 240,
-      traits: traits
-    )
-    let tunedLink = try #require(tunedLayout.laidOutLinks.first)
-    let tunedRect = try #require(tunedLink.rects.last)
-    #expect(tunedRect.minY > defaultRect.minY, "Larger tuned body font and leading push the wrapped link lower")
-    #expect(tunedRect.width != defaultRect.width || tunedRect.minY != defaultRect.minY)
-    #expect(defaultLayout.link(at: CGPoint(x: tunedRect.midX, y: tunedRect.midY)) == nil, "17 pt layout does not hit at the 20 pt wrapped position")
-
-    let hitPoint = CGPoint(x: tunedRect.midX, y: tunedRect.midY)
-    #expect(tunedLayout.link(at: hitPoint)?.url == URL(string: "https://example.com/dashboard")!)
+    let hitPoint = CGPoint(x: defaultRect.midX, y: defaultRect.midY)
+    #expect(defaultLayout.link(at: hitPoint)?.url == URL(string: "https://example.com/dashboard")!)
 
     let menuView = LinkMenuView(frame: CGRect(x: 0, y: 0, width: 240, height: 300))
-    menuView.text = tunedStyle.styled(paragraph)
-    menuView.font = tunedStyle.bodyUIFont
-    menuView.lineSpacing = tunedStyle.lineSpacing
+    menuView.text = styledDefault
+    menuView.font = defaultStyle.bodyUIFont
+    menuView.lineSpacing = defaultStyle.lineSpacing
     menuView.handler = LinkMenuHandler { _, _ in }
     #expect(menuView.hitTest(hitPoint, with: nil) === menuView)
   }

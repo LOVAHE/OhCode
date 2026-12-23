@@ -3,9 +3,6 @@ import ComposableArchitecture
 import HotReloadUI
 #endif
 import Metal
-#if !APP_STORE
-import ScrawlKit
-#endif
 import Sharing
 import SwiftUI
 import UIKit
@@ -17,16 +14,6 @@ struct OpenCodeApp: App {
   static let store: StoreOf<AppFeature> = {
     LabMarks.mark("app_launch")
     PerfTimeline.appLaunched()
-#if !APP_STORE
-    Scrawl.shared.microphoneFailureObserver = { failure in
-      AppLog.app.error("Scrawl microphone operation=\(failure.operation) code=\(failure.code)")
-    }
-    if PerfTimeline.isEnabled {
-      Scrawl.shared.startupObserver = { event in
-        AppLog.perf.info("Scrawl startup stage=\(event.stage) ms=\(event.milliseconds) main=\(event.onMainThread)")
-      }
-    }
-#endif
 #if PERF
     PerfFrameSampler.startIfRequested()
 #endif
@@ -75,8 +62,7 @@ struct OpenCodeApp: App {
       MetricKitClient.liveValue.start()
       PerfRecording.launch()
 #if !APP_STORE
-      TuningOverlay.shared.start()
-      TouchProbe.startIfEnabled()
+      TouchProbe.start()
 #endif
     }
 #if DEBUG
@@ -165,11 +151,6 @@ struct OpenCodeApp: App {
 #endif
       }
       .labResettableWindow()
-#if !APP_STORE
-      // Inert until paired; also handles its own `ohcode://scrawl?…` setup links.
-      .scrawl()
-      .scrawlAppContext()
-#endif
 #if DEBUG
       .modifier(InjectionRedraw())
       .preferredColorScheme(labColorScheme)

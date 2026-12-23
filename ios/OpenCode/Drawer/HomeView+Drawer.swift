@@ -308,7 +308,6 @@ extension HomeView {
     }
   }
 
-  /// The screen Scrawl recordings name while nothing covers Home.
   var visibleScreenName: String {
     if store.catchUp != nil { return "Catch Up" }
     if isSessionDrawerPresented || store.isDrawerOpen { return "Sessions" }
@@ -316,13 +315,6 @@ extension HomeView {
     if top.browser.pageID != nil { return "In-App Browser" }
     if !store.subagentStack.isEmpty { return "Session · subagent" }
     return top.session == nil ? "New Session" : "Session"
-  }
-
-  var tuningContext: TuningContext {
-    if store.isSettingsShown { return .settings }
-    if store.catchUp != nil { return .catchUp }
-    // From the first frame of opening, not once it settles.
-    return isSessionDrawerPresented || store.isDrawerOpen ? .drawer : .session
   }
 
   /// How far the buttons rise above their bar.

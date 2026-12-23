@@ -1,6 +1,5 @@
 import ComposableArchitecture
 import Foundation
-import Synchronization
 
 /// Reducers' window onto `DiagnosticsRecorder.shared`. Tests get a no-op.
 nonisolated struct DiagnosticsClient: Sendable {
@@ -8,9 +7,6 @@ nonisolated struct DiagnosticsClient: Sendable {
   var timeline: @Sendable () -> [DiagnosticsEvent]
   /// Recent `AppLog` lines from the unified log, oldest first.
   var appLog: @Sendable () -> [String] = { [] }
-  /// True once per launch when the previous run ended unexpectedly in the foreground.
-  var takeUnexpectedEnd: @Sendable () -> Bool
-  var previousRunEvents: @Sendable () -> [DiagnosticsEvent]
   /// Jumps caught live by `MotionWatch`, with 2 s of surrounding frames.
   var motionJumps: @Sendable () -> [MotionWatchEvent] = { [] }
   /// On-device MetricKit diagnostic and daily metric payloads.
@@ -24,26 +20,14 @@ nonisolated struct DiagnosticsClient: Sendable {
   var isMotionWatchActive: @Sendable () -> Bool = { false }
   var setMotionWatchEnabled: @Sendable (Bool) -> Void = { _ in }
   var developerModeChanged: @MainActor @Sendable (Bool) -> Void = { _ in }
-  var isTouchProbeActive: @MainActor @Sendable () -> Bool = { false }
-  var setTouchProbeEnabled: @MainActor @Sendable (Bool) -> Void = { _ in }
   var recordHeader: @Sendable (SessionHeaderStyle.Environment, SessionHeaderStyle.Resolved) -> Void = { _, _ in }
   var lastHeaderResolution: @Sendable () -> (environment: SessionHeaderStyle.Environment, resolved: SessionHeaderStyle.Resolved)? = { nil }
 }
-
-private nonisolated let unexpectedEndTaken = Mutex(false)
 
 nonisolated extension DiagnosticsClient: DependencyKey {
   static let liveValue = Self(
     timeline: { DiagnosticsRecorder.shared.snapshot() },
     appLog: { AppLog.recentLines(since: Date.now.addingTimeInterval(-DiagnosticsRecorder.defaultRetentionSeconds)) },
-    takeUnexpectedEnd: {
-      let ended = DiagnosticsRecorder.shared.previousRun?.endedUnexpectedly ?? false
-      return ended && unexpectedEndTaken.withLock { taken in
-        defer { taken = true }
-        return !taken
-      }
-    },
-    previousRunEvents: { DiagnosticsRecorder.shared.previousRunEvents() },
     motionJumps: { MotionWatch.shared.snapshot() },
     metricKitPayloads: { MetricKitClient.liveValue.payloads() },
     isEnabled: { DiagnosticsRecorder.shared.isEnabled },
@@ -64,14 +48,9 @@ nonisolated extension DiagnosticsClient: DependencyKey {
     },
     isMotionWatchActive: { MotionWatch.shared.isActive },
     setMotionWatchEnabled: { MotionWatch.shared.setEnabled($0) },
-    developerModeChanged: { on in
-#if !APP_STORE
-      TuningOverlay.shared.accessChanged()
-#endif
+    developerModeChanged: { _ in
       MotionWatch.shared.accessChanged()
     },
-    isTouchProbeActive: { TouchProbe.isActive },
-    setTouchProbeEnabled: { TouchProbe.setEnabled($0) },
     recordHeader: { environment, resolved in
       DiagnosticsRecorder.shared.recordHeader(environment, resolved)
     },
@@ -82,8 +61,6 @@ nonisolated extension DiagnosticsClient: DependencyKey {
 
   static let testValue = Self(
     timeline: { [] },
-    takeUnexpectedEnd: { false },
-    previousRunEvents: { [] },
     motionJumps: { [] }
   )
 }

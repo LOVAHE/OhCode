@@ -62,10 +62,6 @@ final class SessionScrollEdgeBridge {
   /// keyboard-replacing picker (`OnePickerSurface`) occupies the keyboard region.
   @ObservationIgnored var onHoldKeyboardPlace: (() -> Void)?
   @ObservationIgnored var onReleaseKeyboardPlace: ((_ expectingKeyboardReturn: Bool, _ animated: Bool) -> Void)?
-  /// Playground hooks to trigger real UIKit disclosure and browse-to-jump
-  /// motions on the live collection view.
-  @ObservationIgnored var onToggleSampleDisclosure: (() -> Void)?
-  @ObservationIgnored var onScrollUpForJump: (() -> Void)?
   /// A vertical drag on a control floating over the transcript, which the
   /// transcript scrolls with (`passesDragsToTranscript`).
   @ObservationIgnored var onBorrowedDrag: ((TranscriptListViewController.BorrowedDragEvent) -> Void)?

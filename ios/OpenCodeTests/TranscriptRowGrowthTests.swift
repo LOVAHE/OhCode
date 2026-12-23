@@ -690,14 +690,11 @@ struct TranscriptRowGrowthTests {
         }
       }
 
-      let watcher = MotionWatch()
-      TranscriptMotionTrace.shared.setPlaygroundWatch(watcher)
       TranscriptMotionTrace.shared.attach(controller)
       TranscriptMotionTrace.shared.beginCapture()
       defer {
         _ = TranscriptMotionTrace.shared.endCapture()
         TranscriptMotionTrace.shared.detach(controller)
-        TranscriptMotionTrace.shared.setPlaygroundWatch(nil)
       }
 
       // Phase 1: SSE deltas grow both the row above the anchor AND the bottom of the tall anchor row itself, plus append new streaming rows below.
@@ -781,14 +778,11 @@ struct TranscriptRowGrowthTests {
         try await makeBrowsingScenario(id: "oc375-g", headerPeekItem: 14, peekInset: 80)
       defer { window.isHidden = true }
 
-      let watcher = MotionWatch()
-      TranscriptMotionTrace.shared.setPlaygroundWatch(watcher)
       TranscriptMotionTrace.shared.attach(controller)
       TranscriptMotionTrace.shared.beginCapture()
       defer {
         _ = TranscriptMotionTrace.shared.endCapture()
         TranscriptMotionTrace.shared.detach(controller)
-        TranscriptMotionTrace.shared.setPlaygroundWatch(nil)
       }
 
       var sampledAnchorYs: [CGFloat] = [anchorYBefore]

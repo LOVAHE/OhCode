@@ -201,111 +201,17 @@ final class DrawerEdgesTests: GauntletUITestCase {
     settings.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
     XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "Settings opened, not the row beneath it")
 
-    // Also verify light appearance (default system bottom) and the opt-in
-    // custom bottom mode (drawer.edge.bottom.mode = custom, plus .hard edge).
-    let customBottomHex = Data(#"{"drawer.edge.bottom.mode":"custom"}"#.utf8)
-      .map { String(format: "%02x", $0) }.joined()
-    let customTunedHex = Data(#"{"drawer.edge.bottom.mode":"custom","drawer.edge.controlsReach":0.35,"drawer.edge.bottomGap":25}"#.utf8)
-      .map { String(format: "%02x", $0) }.joined()
-    let hardValuesHex = Data(#"{"drawer.edge.bottom.mode":"custom","drawer.edge.bottomEdge":"hard"}"#.utf8)
-      .map { String(format: "%02x", $0) }.joined()
+    // Also verify light appearance (default system bottom).
     let newSession = app.buttons["New Session"]
-    for (style, hex, checkCustomBottom, checkSteps, tag) in [
-      ("light", "", false, false, "light-system-default"),
-      ("dark", customBottomHex, true, true, "dark-custom-bottom"),
-      ("light", customBottomHex, true, true, "light-custom-bottom"),
-      ("dark", customTunedHex, true, true, "dark-custom-tuned"),
-      ("dark", hardValuesHex, true, false, "dark-custom-hard"),
-    ] {
-      app.terminate()
-      var args = interfaceStyleArguments(style)
-      if !hex.isEmpty {
-        args += ["-tuning-enabled", "YES", "-tuning-overrides", "<\(hex)>"]
-      }
-      launch(arguments: args, environment: launchEnvironment)
-      let openSessions = button("Open sessions")
-      XCTAssertTrue(openSessions.waitForExistence(timeout: 20))
-      tap(openSessions)
-      XCTAssertTrue(newSession.waitForExistence(timeout: 10))
-      try await Task.sleep(for: .milliseconds(800))
-      try await scrollUp(200)
-      capture("drawer-edges-\(tag)")
-      if checkCustomBottom {
-        try assertBottomEdgeCoversToScreenBottom(
-          newSession: newSession, settings: settings,
-          isLight: style == "light", checksSmoothStep: checkSteps, label: tag
-        )
-      }
-    }
-  }
-
-  /// Checks that the bottom edge treatment covers all the way through the
-  /// home-indicator safe area to the screen's bottom edge, with no hard
-  /// horizontal luminance step below the controls and no sharp row or status
-  /// dot left visible at the bottom of the screen.
-  private func assertBottomEdgeCoversToScreenBottom(
-    newSession: XCUIElement,
-    settings: XCUIElement,
-    isLight: Bool? = nil,
-    checksSmoothStep: Bool = true,
-    label: String
-  ) throws {
-    let light = isLight ?? (appearance == "light")
-    let screen = try app.screenPixels()
-    let screenHeight = app.frame.height
-    let minX = max(Int(newSession.frame.minX.rounded(.up)) + 4, 16)
-    let maxX = max(Int(settings.frame.maxX.rounded(.down)) - 4, minX + 20)
-    let belowControlsStart = Int(newSession.frame.maxY.rounded(.up)) + 2
-    // Stop above the system home-indicator bar at the screen's centre, and also
-    // sample the left/right drawer columns outside the home-indicator bar all
-    // the way to 2 pt from the bottom edge.
-    let aboveHomeIndicatorEnd = Int(screenHeight.rounded(.down)) - 14
-    let screenEdgeEnd = Int(screenHeight.rounded(.down)) - 2
-    guard aboveHomeIndicatorEnd > belowControlsStart + 4 else { return }
-
-    if checksSmoothStep {
-      var rowMeans: [Double] = []
-      for y in belowControlsStart...aboveHomeIndicatorEnd {
-        var sum = 0.0
-        var count = 0
-        for x in stride(from: minX, through: maxX, by: 2) {
-          if let rgb = screen.rgb(at: CGPoint(x: CGFloat(x), y: CGFloat(y))) {
-            sum += Double(rgb.r + rgb.g + rgb.b) / 3.0
-            count += 1
-          }
-        }
-        if count > 0 { rowMeans.append(sum / Double(count)) }
-      }
-      var worstStep = 0.0
-      for index in 1..<rowMeans.count {
-        worstStep = max(worstStep, abs(rowMeans[index] - rowMeans[index - 1]))
-      }
-      XCTAssertLessThanOrEqual(
-        worstStep, 10.0,
-        "\(label): no hard horizontal luminance step below the controls (worstStep=\(worstStep))"
-      )
-    }
-
-    let expectedBg = light ? 255 : 0
-    let bottomStart = max(screenEdgeEnd - 18, belowControlsStart)
-    let homeIndicatorHalfWidth: CGFloat = 85
-    let screenMidX = app.frame.midX
-    var maxDeviation = 0
-    for y in bottomStart...screenEdgeEnd {
-      for x in stride(from: minX, through: maxX, by: 2) {
-        if y > aboveHomeIndicatorEnd, abs(CGFloat(x) - screenMidX) <= homeIndicatorHalfWidth {
-          continue
-        }
-        if let rgb = screen.rgb(at: CGPoint(x: CGFloat(x), y: CGFloat(y))) {
-          let dev = max(abs(rgb.r - expectedBg), abs(rgb.g - expectedBg), abs(rgb.b - expectedBg))
-          maxDeviation = max(maxDeviation, dev)
-        }
-      }
-    }
-    XCTAssertLessThanOrEqual(
-      maxDeviation, 6,
-      "\(label): rows below the controls fade completely to the screen's bottom edge (maxDeviation=\(maxDeviation))"
-    )
+    app.terminate()
+    launch(arguments: interfaceStyleArguments("light"), environment: launchEnvironment)
+    let openSessions = button("Open sessions")
+    XCTAssertTrue(openSessions.waitForExistence(timeout: 20))
+    tap(openSessions)
+    XCTAssertTrue(newSession.waitForExistence(timeout: 10))
+    try await Task.sleep(for: .milliseconds(800))
+    try await scrollUp(200)
+    capture("drawer-edges-light-system-default")
   }
 
   /// Checks that session rows in the keyboard-top band (`y ≈ 640..<controlsTop`)
@@ -345,10 +251,8 @@ final class DrawerEdgesTests: GauntletUITestCase {
   /// With the session's keyboard up, opening the drawer keeps the bottom edge
   /// anchored at the drawer's bottom (covering rows below New Session and
   /// Settings) while rows mid-list at the keyboard's top edge stay sharp, in
-  /// both dark and light appearances and both system and custom bottom modes.
+  /// both dark and light appearances.
   func testBottomEdgeStaysAtTheDrawerBottomWithTheSessionKeyboardUp() async throws {
-    let customBottomHex = Data(#"{"drawer.edge.bottom.mode":"custom"}"#.utf8)
-      .map { String(format: "%02x", $0) }.joined()
     var environment = launchEnvironment
     environment["OPENCODE_LAB_SERVER_NAME"] = "My Mac"
 
@@ -366,21 +270,15 @@ final class DrawerEdgesTests: GauntletUITestCase {
     try await Task.sleep(for: .seconds(1))
 
     let newSession = app.buttons["New Session"]
-    let settings = app.buttons["Settings"]
     let bottomTrace = app.descendants(matching: .any)["drawer-bottom-edge-trace"]
 
     for (index, config) in [
-      (style: "dark", hex: "", tag: "dark-system-kb"),
-      (style: "light", hex: "", tag: "light-system-kb"),
-      (style: "dark", hex: customBottomHex, tag: "dark-custom-kb"),
+      (style: "dark", tag: "dark-system-kb"),
+      (style: "light", tag: "light-system-kb"),
     ].enumerated() {
       if index > 0 {
         app.terminate()
-        var args = interfaceStyleArguments(config.style) + ["-lab-drawer-controls-trace"]
-        if !config.hex.isEmpty {
-          args += ["-tuning-enabled", "YES", "-tuning-overrides", "<\(config.hex)>"]
-        }
-        launch(arguments: args, environment: environment)
+        launch(arguments: interfaceStyleArguments(config.style) + ["-lab-drawer-controls-trace"], environment: environment)
         let openSessions = button("Open sessions")
         XCTAssertTrue(openSessions.waitForExistence(timeout: 20))
         tap(openSessions)
@@ -393,9 +291,7 @@ final class DrawerEdgesTests: GauntletUITestCase {
       let isLight = config.style == "light"
       let noKbTrace = (bottomTrace.value as? String) ?? ""
       XCTAssertTrue(noKbTrace.contains("kbOn=false"), "\(config.tag) before keyboard: \(noKbTrace)")
-      if config.hex.isEmpty {
-        XCTAssertTrue(noKbTrace.contains("bHid=false"), "\(config.tag) uses system bottom edge when no keyboard is up: \(noKbTrace)")
-      }
+      XCTAssertTrue(noKbTrace.contains("bHid=false"), "\(config.tag) uses system bottom edge when no keyboard is up: \(noKbTrace)")
       try assertMidListRowsStaySharpAboveControls(newSession: newSession, isLight: isLight, label: "\(config.tag)-no-kb")
 
       // Close the drawer onto the session and bring up the composer's keyboard.
@@ -424,15 +320,7 @@ final class DrawerEdgesTests: GauntletUITestCase {
 
       let afterButtonTrace = (bottomTrace.value as? String) ?? ""
       XCTAssertTrue(afterButtonTrace.contains("kbOn=false"), "\(config.tag) after button dismisses keyboard: \(afterButtonTrace)")
-      if config.hex.isEmpty {
-        XCTAssertTrue(afterButtonTrace.contains("bHid=false"), "\(config.tag) keeps system bottom edge once keyboard dismisses: \(afterButtonTrace)")
-      } else {
-        XCTAssertTrue(afterButtonTrace.contains("bHid=true"), "\(config.tag) keeps custom bottom edge: \(afterButtonTrace)")
-        try assertBottomEdgeCoversToScreenBottom(
-          newSession: newSession, settings: settings,
-          isLight: isLight, checksSmoothStep: true, label: "\(config.tag)-button"
-        )
-      }
+      XCTAssertTrue(afterButtonTrace.contains("bHid=false"), "\(config.tag) keeps system bottom edge once keyboard dismisses: \(afterButtonTrace)")
       try assertMidListRowsStaySharpAboveControls(newSession: newSession, isLight: isLight, label: "\(config.tag)-button")
 
       if index == 0 {

@@ -112,7 +112,6 @@ struct ResonanceManualSheet: View {
     .frame(height: max(0, geometry.size.height - sheetTop))
     .background { sheetFill }
     .overlay(alignment: .top) { sheetHairline }
-    .hidesFromScreenshots()
   }
 
   private var fixedSheet: some View {
@@ -140,7 +139,6 @@ struct ResonanceManualSheet: View {
     }
     .background { sheetFill }
     .overlay(alignment: .top) { sheetHairline }
-    .hidesFromScreenshots()
   }
 
   private var sheetFill: some View {

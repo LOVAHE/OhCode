@@ -136,13 +136,7 @@ extension HomeFeature {
 
   @ReducerBuilder<State, Action>
   var homeReducers: some Reducer<State, Action> {
-#if !APP_STORE
-    let tracesFeature = TraceUploadsFeature()
-#endif
     BindingReducer()
-#if !APP_STORE
-    Scope(\.traces, action: \.traces) { tracesFeature }
-#endif
     EmptyReducer()
       .ifLet(\.$sendTo, action: \.sendTo) { SendToFeature() }
 
@@ -208,10 +202,6 @@ extension HomeFeature {
          .transcriptPrefetched, .cachedTranscriptRefreshed, .selectedTranscriptResponse,
          .viewAcknowledged:
       reconcilesCatchUp = false
-#if !APP_STORE
-    case .traces:
-      reconcilesCatchUp = false
-#endif
     default:
       break
     }
@@ -392,16 +382,7 @@ extension HomeFeature {
       Scope(\.connection, action: \.connection) { connection }
     }
     .boxed()
-#if !APP_STORE
-    let withOnboarding = base
-      .ifLet(\.$onboardingPlayground, action: \.onboardingPlayground) {
-        OnboardingPlaygroundFeature().boxed()
-      }
-      .boxed()
-#else
-    let withOnboarding = base
-#endif
-    return withOnboarding
+    return base
     .forEach(\.subagentStack, action: \.subagentStack) {
       session.boxed()
     }

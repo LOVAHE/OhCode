@@ -11,7 +11,6 @@ struct TitleBreathTests {
     #expect(TitleLoadingTunables.style.defaultValue == .breathing)
     #expect(TitleLoadingTunables.usesShippedLook)
     #expect(TitleBreath.period == 1.7 && abs(TitleBreath.depth - 0.55) < 1e-9)
-    #expect(TitleLoadingTunables.options.presets.first?.values.isEmpty == true)
   }
 
   private let frame = 1.0 / 60

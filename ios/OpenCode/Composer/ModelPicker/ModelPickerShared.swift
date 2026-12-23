@@ -108,18 +108,10 @@ nonisolated enum ModelListDetent: Equatable {
 }
 
 nonisolated enum LevelScrubberTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  /// TuningTests checks a group shows exactly its enums' sections.
-  static let sectionTitles = ["Level"]
-
   static let arcStroke = Tunable<CGFloat>("composer.level.arcStroke", "Arc stroke (pt at 20 pt)", default: 2.45, in: 1...4, step: 0.05)
   static let arcSpan = Tunable<CGFloat>("composer.level.arcSpan", "Arc span (°)", default: 240, in: 180...320, step: 5)
 
   static func register(in store: TuningStore = .shared) {
     store.register(arcStroke, arcSpan)
-  }
-
-  static func unregister(in store: TuningStore = .shared) {
-    store.unregister(prefix: "composer.level.")
   }
 }

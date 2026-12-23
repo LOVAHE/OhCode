@@ -8,6 +8,5 @@ view-dependency OpenCode/Composer/PastedTextViews.swift 2
 view-dependency OpenCode/Composer/RequestDockView.swift 1
 view-dependency OpenCode/Composer/RequestReviewView.swift 1
 view-dependency OpenCode/Composer/SharedLocation.swift 1
-view-singleton OpenCode/Composer/ComposerMorph.swift 4
 view-singleton OpenCode/Composer/PastedTextViews.swift 1
 view-singleton OpenCode/Composer/SharedLocation.swift 3

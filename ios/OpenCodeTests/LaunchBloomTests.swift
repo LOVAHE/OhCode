@@ -10,11 +10,11 @@ struct LaunchBloomTests {
     let window = try makeWindow()
     defer { window.isHidden = true; window.windowScene = nil }
     let controller = makeController()
-    controller.attachIfNeeded(to: window, isPlaygroundMode: false, isContentReady: true,
+    controller.attachIfNeeded(to: window, isContentReady: true,
                               reducedMotion: false, colorScheme: .dark)
     #expect(!controller.isRunning)
     #expect(controller.hasCompletedColdLaunch)
-    controller.attachIfNeeded(to: window, isPlaygroundMode: false, isContentReady: false,
+    controller.attachIfNeeded(to: window, isContentReady: false,
                               reducedMotion: false, colorScheme: .dark)
     #expect(!controller.isRunning)
   }
@@ -24,7 +24,6 @@ struct LaunchBloomTests {
     #expect(LaunchBloomPolicy.shouldRun(hasCompletedColdLaunch: false, applicationState: .inactive,
                                        sceneActivationState: .foregroundInactive))
     #expect(!LaunchBloomPolicy.shouldRun(hasCompletedColdLaunch: true))
-    #expect(!LaunchBloomPolicy.shouldRun(hasCompletedColdLaunch: false, isPlaygroundMode: true))
     #expect(!LaunchBloomPolicy.shouldRun(hasCompletedColdLaunch: false, applicationState: .background))
     for phase: UIScene.ActivationState? in [.background, .unattached, nil] {
       #expect(!LaunchBloomPolicy.shouldRun(hasCompletedColdLaunch: false, sceneActivationState: phase))
@@ -37,7 +36,7 @@ struct LaunchBloomTests {
     let controller = makeController()
     defer { controller.complete() }
     let originalSubviews = window.subviews.count
-    controller.attachIfNeeded(to: window, isPlaygroundMode: false, isContentReady: false,
+    controller.attachIfNeeded(to: window, isContentReady: false,
                               reducedMotion: false, colorScheme: .dark)
     #expect(controller.isRunning)
     NotificationCenter.default.post(name: UIScene.didEnterBackgroundNotification, object: window.windowScene)
@@ -45,7 +44,7 @@ struct LaunchBloomTests {
     #expect(window.subviews.count == originalSubviews)
 
     controller.hasCompletedColdLaunch = false
-    controller.attachIfNeeded(to: window, isPlaygroundMode: false, isContentReady: false,
+    controller.attachIfNeeded(to: window, isContentReady: false,
                               reducedMotion: false, colorScheme: .dark)
     #expect(controller.isRunning)
     window.windowScene = nil
@@ -59,7 +58,7 @@ struct LaunchBloomTests {
     let controller = makeController()
     defer { controller.complete() }
     let originalSubviews = window.subviews.count
-    controller.attachIfNeeded(to: window, isPlaygroundMode: false, isContentReady: false,
+    controller.attachIfNeeded(to: window, isContentReady: false,
                               reducedMotion: false, colorScheme: .dark)
     #expect(controller.isRunning)
     let cover = try #require(window.subviews.last)
@@ -82,7 +81,7 @@ struct LaunchBloomTests {
     defer { window.isHidden = true; window.windowScene = nil }
     let controller = makeController()
     defer { controller.complete() }
-    controller.attachIfNeeded(to: window, isPlaygroundMode: false, isContentReady: false,
+    controller.attachIfNeeded(to: window, isContentReady: false,
                               reducedMotion: true, colorScheme: .light)
     #expect(controller.isRunning)
     controller.reveal()
@@ -98,7 +97,7 @@ struct LaunchBloomTests {
     let controller = makeController(clock: clock)
     defer { controller.complete() }
     let originalSubviews = window.subviews.count
-    controller.attachIfNeeded(to: window, isPlaygroundMode: false, isContentReady: false,
+    controller.attachIfNeeded(to: window, isContentReady: false,
                               reducedMotion: false, colorScheme: .dark)
     #expect(controller.isRunning)
     #expect(LaunchTunables.timeout.defaultValue == 1.5)
@@ -159,7 +158,7 @@ struct LaunchBloomTests {
     func arm() {
       shared.complete()
       shared.hasCompletedColdLaunch = false
-      shared.attachIfNeeded(to: window, isPlaygroundMode: false, isContentReady: false,
+      shared.attachIfNeeded(to: window, isContentReady: false,
                             reducedMotion: false, colorScheme: .dark)
       #expect(shared.isRunning)
     }

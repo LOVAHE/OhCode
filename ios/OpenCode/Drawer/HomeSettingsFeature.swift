@@ -25,10 +25,6 @@ struct HomeSettingsFeature {
     case allExperimentsChanged(Bool)
     case developerModeChanged(Bool)
     case motionWatchChanged(Bool)
-    case touchProbeChanged(Bool)
-#if !APP_STORE
-    case onboardingPlaygroundOpened
-#endif
     case appThemeChanged(AppTheme)
     case appearanceColorSchemeChanged(AppearanceColorScheme)
     case returnKeySendsChanged(Bool)
@@ -90,16 +86,6 @@ struct HomeSettingsFeature {
       case let .motionWatchChanged(on):
         diagnostics.setMotionWatchEnabled(on)
         return .none
-
-      case let .touchProbeChanged(on):
-        setShared(.touchProbe, to: on)
-        diagnostics.setTouchProbeEnabled(on)
-        return .none
-
-#if !APP_STORE
-      case .onboardingPlaygroundOpened:
-        return .none
-#endif
 
       case let .appThemeChanged(next):
         guard setShared(.appTheme, to: next) else { return .none }

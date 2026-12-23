@@ -33,7 +33,7 @@ final class TranscriptMotionTrace {
 #endif
   }()
 
-  private nonisolated static let playgroundActive = Atomic<Bool>(false)
+  private nonisolated static let captureActive = Atomic<Bool>(false)
   private nonisolated static let activeFlag = Atomic<Bool>(isLabTraceEnabled || MotionWatch.shared.isActive)
 
   /// Single relaxed atomic load: zero cost when both `-lab-motion-trace` and
@@ -42,7 +42,7 @@ final class TranscriptMotionTrace {
   nonisolated static var isEnabled: Bool { isActive }
 
   nonisolated static func refreshActiveFlag() {
-    let active = isLabTraceEnabled || MotionWatch.shared.isActive || playgroundActive.load(ordering: .relaxed)
+    let active = isLabTraceEnabled || MotionWatch.shared.isActive || captureActive.load(ordering: .relaxed)
     activeFlag.store(active, ordering: .relaxed)
     if Thread.isMainThread {
       MainActor.assumeIsolated { shared.activeChanged() }
@@ -81,8 +81,6 @@ final class TranscriptMotionTrace {
   }
 
   private weak var source: (any TranscriptMotionTraceSource)?
-  private var playgroundWatcher: MotionWatch?
-  private(set) var playgroundFrameCount = 0
   private(set) var isCapturingScenario = false
   private var capturedFrames: [MotionFrame] = []
   private var link: CADisplayLink?
@@ -110,23 +108,13 @@ final class TranscriptMotionTrace {
   private var perfTally = PerfMotionTally()
 #endif
 
-  func setPlaygroundWatch(_ watcher: MotionWatch?) {
-    playgroundWatcher = watcher
-    playgroundFrameCount = 0
-    Self.playgroundActive.store(watcher != nil, ordering: .relaxed)
-    Self.refreshActiveFlag()
-  }
-
-  func resetPlaygroundCount() {
-    playgroundFrameCount = 0
-    playgroundWatcher?.clear()
-  }
-
   /// Starts recording a full contiguous frame trace for a deterministic scenario capture.
   func beginCapture() {
     isCapturingScenario = true
     capturedFrames.removeAll(keepingCapacity: true)
     lastKey = nil
+    Self.captureActive.store(true, ordering: .relaxed)
+    Self.refreshActiveFlag()
     ensureLinkRunning()
   }
 
@@ -135,6 +123,8 @@ final class TranscriptMotionTrace {
     isCapturingScenario = false
     let recorded = capturedFrames
     capturedFrames.removeAll(keepingCapacity: false)
+    Self.captureActive.store(false, ordering: .relaxed)
+    Self.refreshActiveFlag()
     return recorded
   }
 
@@ -155,7 +145,6 @@ final class TranscriptMotionTrace {
       note("detach", [:])
       let settleMs = Int(Date().timeIntervalSince1970 * 1000) + MotionWatch.postWindowMilliseconds
       MotionWatch.shared.settle(atWallMs: settleMs)
-      playgroundWatcher?.settle(atWallMs: settleMs)
     }
     self.source = nil
 #if PERF
@@ -258,7 +247,7 @@ final class TranscriptMotionTrace {
   }
 
   private func sampleRestingBaselineBeforeWake() {
-    guard !Self.isLabTraceEnabled, MotionWatch.shared.isActive || playgroundWatcher != nil else { return }
+    guard !Self.isLabTraceEnabled, MotionWatch.shared.isActive else { return }
     let nowMs = Int(Date().timeIntervalSince1970 * 1000)
     guard nowMs - lastRecordedWallMs > 80,
           let probe = source?.motionProbe, let window = probe.scrollView.window else { return }
@@ -285,10 +274,6 @@ final class TranscriptMotionTrace {
     if let motionFrame = MotionFrame(raw) {
       if MotionWatch.shared.isActive {
         MotionWatch.shared.ingest(motionFrame)
-      }
-      if let playgroundWatcher {
-        playgroundFrameCount += 1
-        playgroundWatcher.ingest(motionFrame, forcedActive: true)
       }
     }
 #endif
@@ -497,10 +482,6 @@ final class TranscriptMotionTrace {
       if MotionWatch.shared.isActive {
         MotionWatch.shared.ingest(motionFrame)
       }
-      if let playgroundWatcher {
-        playgroundFrameCount += 1
-        playgroundWatcher.ingest(motionFrame, forcedActive: true)
-      }
     }
     if Self.isLabTraceEnabled {
       pending.append(frame)
@@ -553,10 +534,6 @@ final class TranscriptMotionTrace {
     if MotionWatch.shared.isActive {
       MotionWatch.shared.ingest(frame)
     }
-    if let playgroundWatcher {
-      playgroundFrameCount += 1
-      playgroundWatcher.ingest(frame, forcedActive: true)
-    }
   }
 #endif
 
@@ -570,7 +547,6 @@ final class TranscriptMotionTrace {
     perfTally.post(atWallMs: nowMs, resting: source != nil)
 #endif
     MotionWatch.shared.settle(atWallMs: nowMs)
-    playgroundWatcher?.settle(atWallMs: nowMs)
   }
 
   private func flushIfDue(_ now: CFTimeInterval) {

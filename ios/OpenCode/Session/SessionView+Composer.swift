@@ -1067,16 +1067,6 @@ extension SessionView {
       if ComposerExpandTrace.isEnabled {
         ComposerExpandProbeView(role: .composer)
       }
-      if motionXRay.isRecording {
-        let _ = motionXRay.recordComposerState(
-          handsGlassOverOpen: onePicker.handsComposerGlass || photoSheet.isOpen,
-          closeDelay: Motion.panelClose.curve().duration * 0.62,
-          composerRect: attachmentMenuAnchors.composer,
-          reservedAttachmentCount: photoFlights.reservedAttachments.count,
-          presentAttachmentCount: store.pendingFiles.count,
-          foldsToComposer: photoSheetFoldsToComposer
-        )
-      }
     }
     #endif
     .animation(Motion.swap.animation(isImageDropTargeted ? .enter : .exit, reduceMotion: reducedMotion), value: isImageDropTargeted)

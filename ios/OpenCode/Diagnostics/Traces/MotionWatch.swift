@@ -3,18 +3,9 @@ import OSLog
 import Sharing
 import Synchronization
 
-/// Starting state and action to restore & re-run when "Replay that" is tapped
-/// on a jump detected in a Tuning Playground.
-nonisolated struct PlaygroundReplayContext: Codable, Equatable, Sendable {
-  var playground: String
-  var preset: String
-  var action: String
-  var timeScale: Double
-}
-
 /// One jump, pop-in, pop-out, or snap caught live by `MotionWatch`, with
 /// metadata only (never message text) and the 2 s of `MotionFrame`s around it.
-nonisolated struct MotionWatchEvent: Codable, Equatable, Identifiable, Sendable {
+nonisolated struct MotionWatchEvent: Equatable, Identifiable, Sendable {
   var id: UUID
   var wallDate: Date
   var monotonicSeconds: TimeInterval
@@ -27,17 +18,8 @@ nonisolated struct MotionWatchEvent: Codable, Equatable, Identifiable, Sendable 
   var frame: Int
   var magnitudePt: Double? = nil
   var runningMotions: [String] = []
-  var replayContext: PlaygroundReplayContext? = nil
   /// The 2 s window (`[-1 s, +1 s]`) of display-link frames around `frame`.
   var frames: [MotionFrame]
-
-  var summaryLine: String {
-    let kinds = rowKinds.isEmpty ? "transcript" : rowKinds.joined(separator: ",")
-    let ids = rows.isEmpty ? "—" : rows.joined(separator: ",")
-    let session = sessionID.map { " [\($0)]" } ?? ""
-    let mag = magnitudePt.map { String(format: " · %.1f pt", $0) } ?? ""
-    return "\(kind.rawValue)\(session) (\(kinds): \(ids))\(mag) — \(detail) (\(frames.count)f)"
-  }
 }
 
 /// Live in-app motion detector (Developer Mode → Motion Watch, off by default;
@@ -69,7 +51,6 @@ nonisolated final class MotionWatch: @unchecked Sendable {
     var rollingFrames: [MotionFrame] = []
     var pending: [PendingCapture] = []
     var events: [MotionWatchEvent] = []
-    var replayContext: PlaygroundReplayContext?
   }
 
   private let active = Atomic<Bool>(false)
@@ -119,11 +100,6 @@ nonisolated final class MotionWatch: @unchecked Sendable {
 
   var isEnabled: Bool { lock.withLock { $0.enabled } }
 
-  var replayContext: PlaygroundReplayContext? {
-    get { lock.withLock { $0.replayContext } }
-    set { lock.withLock { $0.replayContext = newValue } }
-  }
-
   func setEnabled(_ enabled: Bool) {
     defaults?.set(enabled, forKey: Self.defaultsKey)
     @Shared(.motionWatch) var sharedEnabled
@@ -157,15 +133,13 @@ nonisolated final class MotionWatch: @unchecked Sendable {
   }
 
   /// Feeds one display-link frame into the live detector.
-  func ingest(_ frame: MotionFrame, forcedActive: Bool = false) {
-    guard isActive || forcedActive else { return }
+  func ingest(_ frame: MotionFrame) {
+    guard isActive else { return }
 #if PERF
-    if !forcedActive {
-      scanForPerf(frame)
-      return
-    }
+    scanForPerf(frame)
+#else
+    record(frame)
 #endif
-    record(frame, forcedActive: forcedActive)
   }
 
   private static func rowKinds(for rows: [String], in frame: MotionFrame, previous: MotionFrame?) -> [String] {
@@ -199,11 +173,11 @@ nonisolated final class MotionWatch: @unchecked Sendable {
   }
 #endif
 
-  private func record(_ frame: MotionFrame, forcedActive: Bool) {
+  private func record(_ frame: MotionFrame) {
     let now = monotonicNow()
     let wall = wallNow()
     let detected = lock.withLock { state -> (newEvents: [MotionWatchEvent], completed: Bool) in
-      guard active.load(ordering: .relaxed) || forcedActive else { return ([], false) }
+      guard active.load(ordering: .relaxed) else { return ([], false) }
       let previousFrame = state.scanner.previous
       if let last = state.rollingFrames.last,
          last.launch != frame.launch || (!last.session.isEmpty && !frame.session.isEmpty && last.session != frame.session) {
@@ -266,7 +240,6 @@ nonisolated final class MotionWatch: @unchecked Sendable {
           frame: finding.frame,
           magnitudePt: finding.magnitudePt,
           runningMotions: finding.runningMotions,
-          replayContext: state.replayContext,
           frames: preFrames
         )
         if state.pending.count >= Self.maximumEvents {
@@ -381,23 +354,6 @@ nonisolated final class MotionWatch: @unchecked Sendable {
       state.events.removeAll(keepingCapacity: true)
     }
     notifyChange()
-  }
-
-  static func exportJSON(_ events: [MotionWatchEvent]) -> Data {
-    (try? DiagnosticsRecorder.prettyJSONEncoder.encode(events)) ?? Data("[]".utf8)
-  }
-
-  static func exportText(_ events: [MotionWatchEvent]) -> String {
-    guard !events.isEmpty else { return "OpenCode Motion Watch\n(no jumps recorded)\n" }
-    var lines = ["OpenCode Motion Watch", "Jumps: \(events.count)", ""]
-    let clock = Date.ISO8601FormatStyle(timeZone: .gmt).time(includingFractionalSeconds: true)
-    for event in events {
-      lines.append("[\(event.wallDate.formatted(clock))] f\(event.frame) \(event.summaryLine)")
-      if let first = event.frames.first, let last = event.frames.last {
-        lines.append("  window: \(event.frames.count) frames (\(last.wall - first.wall) ms, f\(first.index)..f\(last.index))")
-      }
-    }
-    return lines.joined(separator: "\n") + "\n"
   }
 
   private func appendEvent(_ state: inout State, _ event: MotionWatchEvent) {

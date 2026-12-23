@@ -23,9 +23,4 @@ nonisolated enum ModelPickerTunables {
     store.register(dimDark, dimLight, headerGap, flickCloses)
     store.register(barFadeStart, barFadeEnd, contentFadeStart, contentFadeEnd, revealBlur)
   }
-
-  static func unregister(in store: TuningStore = .shared) {
-    store.unregister(prefix: "modelPicker.")
-    store.unregister(prefix: "composer.morph.", excluding: "composer.morph.photo")
-  }
 }

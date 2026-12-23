@@ -19,11 +19,10 @@ nonisolated enum LaunchTunables {
 nonisolated enum LaunchBloomPolicy {
   static func shouldRun(
     hasCompletedColdLaunch: Bool,
-    isPlaygroundMode: Bool = false,
     applicationState: UIApplication.State = .active,
     sceneActivationState: UIScene.ActivationState? = .foregroundActive
   ) -> Bool {
-    !hasCompletedColdLaunch && !isPlaygroundMode && applicationState != .background
+    !hasCompletedColdLaunch && applicationState != .background
       && (sceneActivationState == .foregroundActive || sceneActivationState == .foregroundInactive)
   }
 
@@ -46,13 +45,8 @@ private final class LaunchPassthroughView: UIView {
 final class LaunchBloomController {
   fileprivate static let shared = LaunchBloomController()
   static var coldLaunchController: LaunchBloomController { shared }
-  /// How long a Tuning replay holds the blank cover, standing in for a slow load.
-  static let replayHold: Double = 1
 
   static func completeColdLaunch() { shared.complete() }
-  static func replay(reducedMotion: Bool? = nil, colorScheme: ColorScheme? = nil) {
-    shared.replay(reducedMotion: reducedMotion, colorScheme: colorScheme)
-  }
 
   init() {
     @Dependency(\.continuousClock) var clock
@@ -69,23 +63,20 @@ final class LaunchBloomController {
   /// Content readiness matters until the first attach decides, and while a cover waits on it.
   var needsContentReadiness: Bool { !hasCompletedColdLaunch || isRunning }
   private weak var targetWindow: UIWindow?
-  private weak var lastKnownWindow: UIWindow?
   private var container: LaunchPassthroughView?
   private var reducedMotion = false
   private var backgroundObserver: NSObjectProtocol?
   private var timeoutTask: Task<Void, Never>?
-  private var isReplay = false
   private var mountedAt: CFTimeInterval = 0
 
-  func attachIfNeeded(to window: UIWindow, isPlaygroundMode: Bool, isContentReady: Bool,
+  func attachIfNeeded(to window: UIWindow, isContentReady: Bool,
                       reducedMotion: Bool, colorScheme: ColorScheme) {
-    lastKnownWindow = window
     if isRunning {
       updateEnvironment(isContentReady: isContentReady, reducedMotion: reducedMotion, colorScheme: colorScheme)
       return
     }
     let run = LaunchBloomPolicy.shouldRun(
-      hasCompletedColdLaunch: hasCompletedColdLaunch, isPlaygroundMode: isPlaygroundMode,
+      hasCompletedColdLaunch: hasCompletedColdLaunch,
       applicationState: applicationStateProvider(), sceneActivationState: sceneActivationStateProvider(window)
     )
     hasCompletedColdLaunch = true
@@ -119,7 +110,7 @@ final class LaunchBloomController {
     }
     LabMarks.mark("launch_bloom_start")
     let clock = clock
-    let timeout = isReplay ? Self.replayHold : LaunchTunables.timeout.value
+    let timeout = LaunchTunables.timeout.value
     timeoutTask = Task { @MainActor [weak self] in
       try? await clock.sleep(for: .seconds(timeout))
       guard !Task.isCancelled else { return }
@@ -132,7 +123,7 @@ final class LaunchBloomController {
     guard targetWindow.map(isForeground(in:)) == true else { complete(); return }
     self.reducedMotion = reducedMotion || UIAccessibility.isReduceMotionEnabled
     container?.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
-    if isContentReady, !isReplay { reveal() }
+    if isContentReady { reveal() }
   }
 
   private func isForeground(in window: UIWindow) -> Bool {
@@ -159,24 +150,11 @@ final class LaunchBloomController {
     }
   }
 
-  func replay(in explicitWindow: UIWindow? = nil, reducedMotion: Bool? = nil, colorScheme: ColorScheme? = nil) {
-    complete()
-    guard let window = explicitWindow ?? lastKnownWindow
-      ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive })?.keyWindow,
-      isForeground(in: window) else { return }
-    // A replay demonstrates a genuine wait (its timeout is the hold); real
-    // launches have no artificial delay.
-    isReplay = true
-    mount(in: window, reducedMotion: reducedMotion ?? false,
-          colorScheme: colorScheme ?? (window.traitCollection.userInterfaceStyle == .dark ? .dark : .light))
-  }
-
   func complete() {
     hasCompletedColdLaunch = true
     guard isRunning else { return }
     isRunning = false
     isLeaving = false
-    isReplay = false
     timeoutTask?.cancel()
     timeoutTask = nil
     if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
@@ -192,7 +170,6 @@ final class LaunchBloomController {
 /// Window attachment happens before the first app frame, preserving the system
 /// launch background until real content is ready. Never samples the root view.
 struct LaunchBloomWindowInstaller: UIViewRepresentable {
-  var isPlaygroundMode: Bool
   var isContentReady: Bool
   var reducedMotion: Bool
   var colorScheme: ColorScheme
@@ -223,7 +200,7 @@ struct LaunchBloomWindowInstaller: UIViewRepresentable {
     private func attach() {
       guard let window, let installer = latest else { return }
       LaunchBloomController.shared.attachIfNeeded(
-        to: window, isPlaygroundMode: installer.isPlaygroundMode, isContentReady: installer.isContentReady,
+        to: window, isContentReady: installer.isContentReady,
         reducedMotion: installer.reducedMotion, colorScheme: installer.colorScheme
       )
     }
@@ -232,13 +209,12 @@ struct LaunchBloomWindowInstaller: UIViewRepresentable {
 
 private struct LaunchBloomColdStartModifier: ViewModifier {
   var isContentReady: Bool
-  var isPlaygroundMode: Bool
   @Environment(\.accessibilityReduceMotion) private var reducedMotion
   @Environment(\.colorScheme) private var colorScheme
 
   func body(content: Content) -> some View {
     content.background(
-      LaunchBloomWindowInstaller(isPlaygroundMode: isPlaygroundMode, isContentReady: isContentReady,
+      LaunchBloomWindowInstaller(isContentReady: isContentReady,
                                  reducedMotion: reducedMotion, colorScheme: colorScheme)
         .frame(width: 0, height: 0)
     )
@@ -246,7 +222,7 @@ private struct LaunchBloomColdStartModifier: ViewModifier {
 }
 
 extension View {
-  func launchBloomColdStart(isContentReady: Bool, isPlaygroundMode: Bool) -> some View {
-    modifier(LaunchBloomColdStartModifier(isContentReady: isContentReady, isPlaygroundMode: isPlaygroundMode))
+  func launchBloomColdStart(isContentReady: Bool) -> some View {
+    modifier(LaunchBloomColdStartModifier(isContentReady: isContentReady))
   }
 }

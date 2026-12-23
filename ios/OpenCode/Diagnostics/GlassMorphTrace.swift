@@ -2,41 +2,6 @@ import SwiftUI
 import UIKit
 
 #if DEBUG
-/// Explicit capture boundaries for Kit's four plus-menu interactions.
-@MainActor
-enum PlusInteractionTrace {
-  static func install() {
-    guard ProcessInfo.processInfo.arguments.contains("-lab-plus-interactions") else { return }
-    _ = observers
-  }
-
-  private static var interaction = ""
-  private static let observers: Void = {
-    let names = ["open", "outside", "close", "selection", "cancel-selection", "add", "add-existing", "stop"]
-      .map { "ai.opencode.lab.plus." + $0 }
-    LabDarwinNotifications.observe(names) { raw in
-      let command = raw.components(separatedBy: ".").last ?? ""
-      if command == "stop" {
-        guard MotionXRay.shared.stop(emitToServer: false) != nil else { return }
-        let folder = URL(fileURLWithPath: NSTemporaryDirectory())
-        let source = folder.appendingPathComponent("motion-xray-latest.jsonl")
-        let destination = folder.appendingPathComponent("motion-xray-plus-\(interaction).jsonl")
-        do {
-          if FileManager.default.fileExists(atPath: destination.path) {
-            try FileManager.default.removeItem(at: destination)
-          }
-          try FileManager.default.copyItem(at: source, to: destination)
-        } catch {
-          AppLog.app.error("Couldn’t save photo interaction trace: \((error as NSError).code)")
-        }
-      } else {
-        interaction = command
-        MotionXRay.shared.start(title: "Plus \(command)", action: command, showsSyncFlash: false)
-      }
-    }
-  }()
-}
-
 extension EnvironmentValues {
   /// The orbs and shell glyphs inside count their steps under this name
   /// (`GlyphAdvanceProbe`).
@@ -464,15 +429,6 @@ final class ComposerExpandTrace {
       current = node.superlayer
     }
     return (rect, alpha)
-  }
-
-  func keyboardGeometry(in window: UIWindow) -> [String: [CGFloat]] {
-    var result: [String: [CGFloat]] = [:]
-    for (role, weakView) in views {
-      guard let sample = Self.screenRectAndAlpha(of: weakView.view, in: window) else { continue }
-      result[role.rawValue] = [sample.rect.minX, sample.rect.minY, sample.rect.width, sample.rect.height, sample.alpha]
-    }
-    return result
   }
 
   private func finish() {

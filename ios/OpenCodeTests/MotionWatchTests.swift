@@ -428,36 +428,11 @@ struct MotionWatchTests {
     // [-1000 ms, +1000 ms] window around 2000 ms; frame 6 finalizes the capture.
     #expect(jump.frames.map(\.index) == [2, 3, 4, 5])
 
-    // Diagnostics timeline recorded the jump mark and highlights include it.
+    // Diagnostics timeline recorded the jump mark.
     let timeline = recorder.snapshot()
     #expect(timeline.count == 1)
     #expect(timeline.first?.name == "motion_jump_pop_in")
     #expect(timeline.first?.reason?.contains("kinds=tools rows=tool-group:prt_2") == true)
-
-    let device = ProblemReportDevice(appVersion: "0.2.0", build: "329", distribution: "TestFlight", system: "iOS 27.0", model: "iPhone18,2")
-    let bundle = ProblemReportBuilder.make(
-      id: UUID(),
-      context: ProblemReportContext(sessionID: "ses_test", serverID: "srv_test", screen: "Session"),
-      device: device,
-      now: Date(timeIntervalSince1970: 2_000),
-      events: timeline,
-      screenshot: nil,
-      motionJumps: jumps
-    )
-    #expect(bundle.report.highlights.first?.contains("motion_jump_pop_in") == true)
-    #expect(bundle.files[ProblemReportBundle.File.motionJumps] != nil)
-    #expect(bundle.files[ProblemReportBundle.File.motionJumpsText] != nil)
-    let text = String(decoding: bundle.files[ProblemReportBundle.File.motionJumpsText] ?? Data(), as: UTF8.self)
-    #expect(text.contains("pop-in [ses_test] (tools: tool-group:prt_2)"))
-
-    // Symmetric trimming keeps the jump frame itself (f4) when fitting a tighter budget.
-    let fullSize = MotionWatch.exportJSON(jumps).count
-    let trimmedData = ProblemReportBuilder.boundedMotionJumpsJSON(jumps, limit: fullSize / 2)
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .iso8601
-    let decoded = try decoder.decode([MotionWatchEvent].self, from: trimmedData)
-    #expect(decoded.first?.frames.contains { $0.index == 4 } == true)
-    #expect((decoded.first?.frames.count ?? 4) < 4)
 
     watch.setEnabled(false)
     #expect(!watch.isActive)
@@ -534,15 +509,9 @@ struct MotionWatchTests {
     #expect(decodedLegacy.session == "ses_legacy")
   }
 
-  @Test func recordsReplayContextRunningMotionsAndNeverEncodesMessageText() throws {
+  @Test func recordsRunningMotions() throws {
     let recorder = DiagnosticsRecorder(enabled: true, defaults: nil)
     let watch = MotionWatch(enabled: true, defaults: nil, recorder: recorder)
-    watch.replayContext = PlaygroundReplayContext(
-      playground: "transcript",
-      preset: "streaming",
-      action: "promote",
-      timeScale: 0.25
-    )
 
     watch.ingest(
       frame(
@@ -562,12 +531,5 @@ struct MotionWatchTests {
     #expect(jump.kind == .snap)
     #expect(jump.magnitudePt == 32.0)
     #expect(jump.runningMotions == ["promotion"])
-    #expect(jump.replayContext == PlaygroundReplayContext(playground: "transcript", preset: "streaming", action: "promote", timeScale: 0.25))
-
-    let jsonString = String(decoding: MotionWatch.exportJSON([jump]), as: UTF8.self)
-    #expect(jsonString.contains("msg_pg_steer_1"))
-    #expect(jsonString.contains("\"magnitudePt\" : 32"))
-    #expect(jsonString.contains("\"action\" : \"promote\""))
-    #expect(!jsonString.contains("Promote this bubble"))
   }
 }

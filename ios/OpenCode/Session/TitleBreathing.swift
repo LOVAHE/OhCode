@@ -32,15 +32,6 @@ nonisolated enum TitleLoadingTunables {
   static let style = Tunable<TitleLoadingStyle>("session.title.loadingStyle", "Title loading style", default: .breathing)
   static let minOpacity = Tunable<Double>("session.titleLoading.minOpacity", "Breath min opacity", default: 0.45, in: 0.1...0.95, step: 0.01)
   static let sweepPeriod = Tunable<Double>("session.titleLoading.sweepPeriod", "Shimmer / wave period (s)", default: 1.45, in: 0.5...4, step: 0.05)
-  static let replaySeconds = Tunable<Double>("session.titleLoading.replaySeconds", "Title Loading replay length (s)", default: 4, in: 1...12, step: 0.5)
-
-  /// 1 Today (Breathing) · 2 Shimmer Sweep · 3 Phosphor Pulse · 4 Letter Wave, as recorded for D-54.
-  static let options = TuningPresets("session.titleLoading", "Title Loading", [
-    TuningPreset("Today"),
-    TuningPreset("Shimmer Sweep", style.preset(.shimmer)),
-    TuningPreset("Phosphor Pulse", style.preset(.phosphor)),
-    TuningPreset("Letter Wave", style.preset(.wave)),
-  ])
 
   /// Breathing (its depth and period still tunable): the shipped modifier draws it.
   static var usesShippedLook: Bool {
@@ -48,34 +39,10 @@ nonisolated enum TitleLoadingTunables {
   }
 
   static func register(in store: TuningStore = .shared) {
-    store.register(options)
     store.register(style)
-    store.register(minOpacity, sweepPeriod, replaySeconds)
+    store.register(minOpacity, sweepPeriod)
   }
 }
-
-#if !APP_STORE
-/// The playground's Title Loading replay: titles load as if syncing while it runs.
-@MainActor @Observable
-final class TitleLoadingReplay {
-  static let shared = TitleLoadingReplay()
-  private(set) var isLoading = false
-  private var run = 0
-
-  /// Loads for `replaySeconds` of animation time (slow motion stretches it), then eases back.
-  func play() {
-    run &+= 1
-    let current = run
-    isLoading = true
-    let wall = AnimationTimeScale.shared.wallSeconds(forVirtual: TitleLoadingTunables.replaySeconds.value)
-    Task { @MainActor in
-      try? await Task.sleep(for: .seconds(wall))
-      guard current == self.run else { return }
-      self.isLoading = false
-    }
-  }
-}
-#endif
 
 /// How a title looks while it loads (D-48 Breathing): its opacity breathes
 /// slowly down to 45% and back, starting from full, and eases back to full
@@ -248,7 +215,7 @@ private struct TitleLoadingLook: ViewModifier {
   func body(content: Content) -> some View {
 #if !APP_STORE
     if TitleLoadingTunables.usesShippedLook {
-      content.modifier(ShippedTitleBreathing(isActive: isActive || TitleLoadingReplay.shared.isLoading))
+      content.modifier(ShippedTitleBreathing(isActive: isActive))
     } else {
       content.modifier(TitleBreathing(isActive: isActive))
     }
@@ -298,9 +265,7 @@ private struct ShippedTitleBreathing: ViewModifier {
 
 #if !APP_STORE
 private struct TitleBreathing: ViewModifier {
-  let ownActive: Bool
-  init(isActive: Bool) { ownActive = isActive }
-  private var isActive: Bool { ownActive || TitleLoadingReplay.shared.isLoading }
+  let isActive: Bool
   @Environment(\.accessibilityReduceMotion) private var reducedMotion
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.colorScheme) private var colorScheme

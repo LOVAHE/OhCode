@@ -36,10 +36,6 @@ nonisolated enum ComposerTextStyle: String, TunableChoice {
 /// the on-phone panel act as a composer configurator gizmo. Visual sizes are
 /// separate from hit targets, which stay at least 44 × 44 pt.
 nonisolated enum ComposerTunables {
-  /// The Tuning Panel sections it registers (the key segment after the group), in order.
-  /// TuningTests checks a group shows exactly its enums' sections.
-  static let sectionTitles = ["Size", "Spacing", "Controls", "Keyboard", "Lines"]
-
   static let barHeight = Tunable<CGFloat>("composer.size.barHeight", "Bar height", default: 56, in: 40...72, step: 1)
   static let cornerRadius = Tunable<CGFloat>("composer.size.cornerRadius", "Corner radius", default: 28, in: 16...36, step: 1)
   static let textStyle = Tunable<ComposerTextStyle>("composer.size.textStyle", "Text size", default: .body)
@@ -73,9 +69,6 @@ nonisolated enum ComposerTunables {
   /// the bubble lands once (`ImagePasteTextView.sendShrinkAnimation`).
   static let sendShrinkSpeed = Tunable<Double>("composer.lines.sendShrinkSpeed", "Send shrink speed (× arrival)", default: 1.25, in: 1...2, step: 0.05)
   static let emptySendOpacity = Tunable<Double>("composer.send.emptyOpacity", "Empty Send opacity", default: 0.3, in: 0.15...0.6, step: 0.05)
-
-  /// Only the New Plus Menu reads these (`ComposerMorphTunables.registerPlusMenuSheet`).
-  static let plusMenuDescriptors = [emptySendOpacity.descriptor]
 
   static func registerPlusMenu(in store: TuningStore) {
     store.register(emptySendOpacity)
@@ -111,40 +104,6 @@ nonisolated enum ComposerTunables {
   static let swipeUpDistance = Tunable<CGFloat>("composer.controls.swipeUpDistance", "Swipe-up focus distance (pt)", default: 18, in: 8...48, step: 1)
   static let swipeUpVelocity = Tunable<CGFloat>("composer.controls.swipeUpVelocity", "Swipe-up flick velocity (pt/s)", default: 260, in: 80...800, step: 20)
 
-  static let layout = TuningPresets(
-    "composer.layout",
-    "Layout",
-    resetting: [
-      textStyle.descriptor, keyboardGap.descriptor, expandedTextLeading.descriptor,
-      expandedTopInset.descriptor, expandedRowGap.descriptor, leadingSpacing.descriptor,
-    ],
-    [
-      TuningPreset("Today"),
-      TuningPreset(
-        "Compact",
-        barHeight.preset(46), cornerRadius.preset(23),
-        horizontalMargin.preset(38), bottomGap.preset(4),
-        innerHorizontal.preset(5), innerVertical.preset(4),
-        textLeading.preset(44), pillGap.preset(8),
-        plusOffset.preset(23), plusScale.preset(15.5),
-        buttonDiameter.preset(32), trailingGap.preset(7),
-        micScale.preset(15.5), trailingSpacing.preset(2)
-      ),
-    ]
-  )
-
-  /// How far the resting composer sits off the screen's bottom edge, and the
-  /// pills off it (p551). The drawer's New Session and Settings follow the
-  /// bottom gap (`drawerFooterBottom`); the keyboard gap stays.
-  static let bottomSpacing = TuningPresets("composer.bottomSpacing", "Bottom Spacing", [
-    // Snug: 20 pt off the edge, the same as the side margin.
-    TuningPreset("Today"),
-    // On the home indicator's safe area, 34 pt off the edge.
-    TuningPreset("Previous", bottomGap.preset(0), pillGap.preset(10)),
-    // 16 pt off the edge, just clear of the home indicator.
-    TuningPreset("Tight", bottomGap.preset(-18), pillGap.preset(4)),
-  ])
-
   /// The resting bottom gap, kept from reaching past the screen's edge: no
   /// lower than the window's bottom safe area allows (0 pt where there's no
   /// home indicator). `windowBottom` nil (not measured yet) leaves it as is.
@@ -162,30 +121,7 @@ nonisolated enum ComposerTunables {
     return rest + (keyboardGap.value - rest) * progress
   }
 
-  static let cardPresets: [TuningPresets] = [
-    TuningPresets("composer.size.presets", "Size", resetting: [barHeight.descriptor, cornerRadius.descriptor, textStyle.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Tight", barHeight.preset(50), cornerRadius.preset(25), textStyle.preset(.callout)),
-      TuningPreset("Airy", barHeight.preset(62), cornerRadius.preset(31), textStyle.preset(.body)),
-    ]),
-    TuningPresets("composer.spacing.presets", "Spacing", resetting: [horizontalMargin.descriptor, keyboardHorizontalMargin.descriptor, bottomGap.descriptor, keyboardGap.descriptor, innerHorizontal.descriptor, innerVertical.descriptor, textLeading.descriptor, expandedTextLeading.descriptor, expandedTopInset.descriptor, expandedRowGap.descriptor, pillGap.descriptor, attachmentInset.descriptor, pillGlyphLeading.descriptor, pillGlyphGap.descriptor, queuedGlyphDrop.descriptor], [
-      TuningPreset("Native"),
-      // The tiles as before: 6 pt from the leading edge, 8 from the top, radius 22.
-      TuningPreset("Old Tiles", attachmentInset.preset(7)),
-      TuningPreset("Tight", horizontalMargin.preset(16), innerHorizontal.preset(5), innerVertical.preset(4), keyboardGap.preset(6), expandedTextLeading.preset(11), expandedTopInset.preset(12), expandedRowGap.preset(8), pillGap.preset(8)),
-      TuningPreset("Airy", horizontalMargin.preset(24), innerHorizontal.preset(8), innerVertical.preset(8), keyboardGap.preset(10), expandedTextLeading.preset(16), expandedTopInset.preset(20), expandedRowGap.preset(16), pillGap.preset(12)),
-    ]),
-    TuningPresets("composer.controls.presets", "Controls", resetting: [plusOffset.descriptor, plusInkOffset.descriptor, micInkRise.descriptor, plusScale.descriptor, buttonDiameter.descriptor, trailingGap.descriptor, micScale.descriptor, trailingSpacing.descriptor, leadingSpacing.descriptor, keyboardChipBlur.descriptor, keyboardChipTravel.descriptor, swipeUpDistance.descriptor, swipeUpVelocity.descriptor], [
-      TuningPreset("Native"),
-      TuningPreset("Subtle", plusScale.preset(15.5), micScale.preset(15.5), buttonDiameter.preset(30), trailingSpacing.preset(3), leadingSpacing.preset(7), keyboardChipBlur.preset(2.5)),
-      TuningPreset("Bold", plusScale.preset(19), micScale.preset(19), buttonDiameter.preset(38), trailingSpacing.preset(6), leadingSpacing.preset(10), keyboardChipBlur.preset(4)),
-    ]),
-  ]
-
   static func register(in store: TuningStore = .shared) {
-    store.register(layout)
-    store.register(bottomSpacing)
-    if store.isEnabled { for presets in cardPresets { store.register(presets) } }
     store.register(barHeight, cornerRadius)
     store.register(keyboardChipTravel, keyboardChipBlur)
     store.register(textStyle)

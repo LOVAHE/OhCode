@@ -48,30 +48,6 @@ nonisolated enum ComposerMorphTunables {
   static let dismissDrop = Tunable<CGFloat>("composer.morph.photoDismissDrop", "Photo sheet dismiss drop", default: 88, in: 20...240, step: 4)
   static let composerSink = Tunable<CGFloat>("composer.morph.photoComposerSink", "Composer sink under sheet", default: 28, in: 0...80, step: 2)
 
-  static let plusMenuSheetDescriptors: [TunableDescriptor] = [
-    photoGlassOut.descriptor, composerRise.descriptor,
-    PhotoFlightTunables.closeStart.descriptor, PhotoFlightTunables.closeSpan.descriptor, PhotoFlightTunables.closeScale.descriptor,
-    photoContentDelay.descriptor, photoContentLead.descriptor,
-    photoBackdropBlur.descriptor, photoBackdropDim.descriptor,
-    photoExpandDrag.descriptor, photoExpandVelocity.descriptor,
-    photoCollapseDrag.descriptor,
-    dismissDrop.descriptor, composerSink.descriptor,
-    PlusMenuTunables.menuBlur.descriptor, PlusMenuTunables.menuScale.descriptor,
-    PlusMenuTunables.rowSpan.descriptor,
-    PlusMenuTunables.collapseEnd.descriptor,
-    PlusMenuTunables.plusPop.descriptor,
-    PlusMenuTunables.holdDuration.descriptor,
-    PlusMenuTunables.allPhotosPadding.descriptor,
-    PlusMenuTunables.videoBadgeInset.descriptor, PlusMenuTunables.videoBadgeRadius.descriptor,
-    PhotoPillTunables.systemTint.descriptor,
-    PhotoPillTunables.tintOpacity.descriptor, PhotoPillTunables.countRoll.descriptor,
-    PlusMenuTunables.videoBadgeOpacity.descriptor,
-    PlusMenuTunables.gridInset.descriptor,
-    PlusCameraTunables.captureInset.descriptor, PlusCameraTunables.captureRadius.descriptor,
-  ] + ComposerTunables.plusMenuDescriptors
-
-  static let plusMenuSheetKeys: Set<String> = Set(plusMenuSheetDescriptors.map(\.key))
-
   static func register(in store: TuningStore = .shared) {
     store.register(widthLead, contentBlur, exitBlur, backdropBlur, dimDark, dimLight, outgoingBlur, outgoingGrowth)
     PhotoFlightTunables.register(in: store)
@@ -79,7 +55,6 @@ nonisolated enum ComposerMorphTunables {
     store.register(topRadius, bottomRadius, bottomInset, sideInset, dragCloses, throwCloses)
   }
 
-  /// The plus menu and photo sheet's tunables (`plusMenuSheetDescriptors`).
   static func registerPlusMenuSheet(in store: TuningStore = .shared) {
     store.register(photoGlassOut, composerRise)
     store.register(PhotoFlightTunables.closeStart, PhotoFlightTunables.closeSpan, PhotoFlightTunables.closeScale)
@@ -731,51 +706,9 @@ private struct MorphBody<Content: View>: View, Animatable {
   let dismissesDown: Bool
 
   #if DEBUG
-  private func trace(
-    _ rect: CGRect,
-    stretchedTarget: CGRect,
-    sourceRect: CGRect,
-    top: CGFloat,
-    bottom: CGFloat,
-    travel: CGFloat,
-    pull: CGFloat,
-    fade: Double
-  ) {
+  private func trace(_ rect: CGRect) {
     guard let traceName else { return }
     ComposerMorphTrace.record(traceName, rect: rect)
-    guard MotionXRay.shared.isRecording else { return }
-    let clampedTravel = min(max(travel, 0), 1)
-    let traceGrowth = outgoingAlignedToBottom ? 1 : (1 + ComposerMorphTunables.outgoingGrowth.value * clampedTravel)
-    let traceOutgoingFade = outgoingAlignedToBottom && !isOpening && !reduceMotion
-      ? Double(min(max((progress - 0.04) / 0.24, 0), 1))
-      : fade
-    MotionXRay.shared.recordMorphBody(
-      name: traceName,
-      shown: shown,
-      progress: travel,
-      bottomProgress: bottomProgress,
-      drag: pull,
-      reveal: ComposerMorphTrace.latestReveal(for: traceName, fallback: reveal),
-      fade: fade,
-      isOpening: isOpening,
-      continuousGlass: continuousGlass,
-      outgoingShown: outgoing != nil && outgoingShown && !reduceMotion,
-      outgoingAlignedToBottom: outgoingAlignedToBottom,
-      outgoingFade: traceOutgoingFade,
-      outgoingGrowth: traceGrowth,
-      outgoingBlur: ComposerMorphTunables.outgoingBlur.value,
-      contentBlur: isOpening ? ComposerMorphTunables.contentBlur.value : ComposerMorphTunables.exitBlur.value,
-      stretchedRect: rect,
-      stretchedTarget: stretchedTarget,
-      sourceRect: sourceRect,
-      topRadius: top,
-      bottomRadius: bottom
-    )
-  }
-
-  private func traceClosed() {
-    guard let traceName, MotionXRay.shared.isRecording else { return }
-    MotionXRay.shared.recordMorphClosed(traceName)
   }
   #endif
 
@@ -818,18 +751,7 @@ private struct MorphBody<Content: View>: View, Animatable {
     )
     #if DEBUG
     // Only frames it's drawn in: closed, it lays out on a stale source.
-    let _ = shown
-      ? trace(
-        stretchedRect.offsetBy(dx: 0, dy: downward),
-        stretchedTarget: stretchedTarget,
-        sourceRect: placed.source,
-        top: top,
-        bottom: bottom,
-        travel: travel,
-        pull: pull,
-        fade: fade
-      )
-      : traceClosed()
+    let _ = shown ? trace(stretchedRect.offsetBy(dx: 0, dy: downward)) : ()
     #endif
     let shape = UnevenRoundedRectangle(
       topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous

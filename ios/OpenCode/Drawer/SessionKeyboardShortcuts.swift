@@ -107,7 +107,6 @@ enum SessionKeyboardShortcuts {
     if isBlockedByAppOverlay || hasPresentedModal { return true }
     if state.isSettingsShown
       || state.catchUp != nil
-      || state.presentsOnboardingPlayground
       || state.pendingDeletion != nil
       || state.pendingRename != nil
       || state.archiveStatus.archived.isShown
@@ -118,11 +117,6 @@ enum SessionKeyboardShortcuts {
     if hasBlockingSessionOverlay(in: state) {
       return true
     }
-    #if !APP_STORE
-    if state.traces.report != nil || state.traces.teamSheet != nil {
-      return true
-    }
-    #endif
     return false
   }
 

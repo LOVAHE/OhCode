@@ -33,8 +33,8 @@ struct SessionViewInvalidationTests {
     }
   }
 
-  private func host(_ store: StoreOf<SessionFeature>, bridge: ComposerPlaygroundBridge) throws -> TestWindowHost<some View> {
-    try TestWindowHost(SessionView(store: store).environment(\.composerPlaygroundBridge, bridge))
+  private func host(_ store: StoreOf<SessionFeature>) throws -> TestWindowHost<some View> {
+    try TestWindowHost(SessionView(store: store))
   }
 
   /// Lets real frames run for `seconds`, laying out after each.
@@ -76,8 +76,7 @@ struct SessionViewInvalidationTests {
   /// `SessionView`'s body.
   @Test func keyboardRiseRunsSessionBodyAtMostTwice() throws {
     let store = makeStore()
-    let bridge = ComposerPlaygroundBridge()
-    let hosted = try host(store, bridge: bridge)
+    let hosted = try host(store)
     let view = hosted.host.view!
     defer {
       stopWatching()
@@ -85,10 +84,10 @@ struct SessionViewInvalidationTests {
       hosted.close()
     }
     run(view, 0.5)
-    bridge.send(.setFocus(true))
+    let field = try #require(textView(in: view))
+    _ = field.becomeFirstResponder()
     // Focus expands the composer.
     run(view, 0.7)
-    let field = try #require(textView(in: view))
     let restingY = field.convert(field.bounds, to: nil).minY
 
     startWatching()
@@ -111,8 +110,7 @@ struct SessionViewInvalidationTests {
   /// attributes are left alone, and each keystroke measures the text once.
   @Test func typingCharactersTwoThroughFiftyRedrawsNeitherSessionNorComposer() throws {
     let store = makeStore()
-    let bridge = ComposerPlaygroundBridge()
-    let hosted = try host(store, bridge: bridge)
+    let hosted = try host(store)
     let view = hosted.host.view!
     defer {
       stopWatching()
@@ -120,10 +118,9 @@ struct SessionViewInvalidationTests {
       hosted.close()
     }
     run(view, 0.5)
-    bridge.send(.setFocus(true))
-    run(view, 0.7)
     let field = try #require(textView(in: view))
-    if !field.isFirstResponder { _ = field.becomeFirstResponder() }
+    _ = field.becomeFirstResponder()
+    run(view, 0.7)
 
     // The first character fills the composer: Send lights up, the
     // placeholder goes. That one may redraw.
@@ -184,8 +181,7 @@ struct SessionViewInvalidationTests {
         return .none
       }
     }
-    let bridge = ComposerPlaygroundBridge()
-    let hosted = try host(store, bridge: bridge)
+    let hosted = try host(store)
     let view = hosted.host.view!
     defer {
       stopWatching()

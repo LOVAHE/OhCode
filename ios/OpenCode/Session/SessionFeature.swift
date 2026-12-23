@@ -763,7 +763,6 @@ struct SessionFeature {
     case pendingWorkCooled(State.PendingWorkKind, generation: Int)
     case requestDock(RequestDockFeature.Action)
     case sessionInfoTapped
-    case reportProblemTapped
     /// A header-menu item: the Session sheet's action without opening it.
     case sessionMenu(SessionSheetFeature.Action)
     case sessionSheet(SessionSheetFeature.Action)
@@ -794,7 +793,6 @@ struct SessionFeature {
       /// A recording's words for another session's composer, unsent.
       case keepDraft(SharedDraftTarget, SharedComposerDraft)
       case sendToRequested
-      case reportProblem
     }
 
     static var micTapped: Self { .dictation(.micTapped) }

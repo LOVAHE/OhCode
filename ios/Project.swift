@@ -5,7 +5,7 @@ import Keel
 let hotReload = Env.flag("HOT_RELOAD")
 /// `APP_STORE=1` builds the App Store variant (docs/releasing.md#app-store-build): the
 /// `APP_STORE` compilation condition on the app, its extensions and unit tests (every
-/// configuration, so Debug runs and tests see the same app), and no ScrawlKit. Unset on
+/// configuration, so Debug runs and tests see the same app). Unset on
 /// `main` and in the TestFlight workflow, where nothing changes.
 let appStore = Env.flag("APP_STORE")
 let appStoreConditions: Settings = appStore ? .compilationConditions(["APP_STORE"]) : Settings([])
@@ -36,7 +36,6 @@ let tca = PackageRef(
 )
 let swiftMath = PackageRef("SwiftMath", url: "https://github.com/mgriebling/SwiftMath", .exact("1.7.3"))
 let runeKit = PackageRef("RuneKit", path: "Vendor/RuneKit")
-let scrawlKit = PackageRef("ScrawlKit", path: "Vendor/ScrawlKit")
 let hotReloadKit = PackageRef(
     "HotReloadKit",
     path: Env.string("HOT_RELOAD_KIT_PATH", default: "../hot-reload-kit")
@@ -106,9 +105,8 @@ var openCode = AppTarget(
     sources: [
         .folder(
             "OpenCode",
-            excludes: ["**/AGENTS.md", "**/*.generated.swift"] + (appStore ? ["Settings/Onboarding/SignalFieldShaders.metal"] : [])
+            excludes: ["**/AGENTS.md", "**/*.generated.swift"]
         ),
-        .resources("AppIcon.icon"),
         .resources("Vendor/Mermaid"),
     ],
     packages: [
@@ -116,7 +114,7 @@ var openCode = AppTarget(
         swiftMath.product(),
         runeKit.product("RuneMermaidKit"),
         runeKit.product("RuneSVGKit"),
-    ] + (appStore ? [] : [scrawlKit.product()]),
+    ],
     embed: [openCodeShare, openCodeWidgets],
     entitlements: .file(
         "OpenCode/OpenCode.entitlements",
@@ -277,12 +275,10 @@ if hotReload {
 
 // MARK: - Test Bundles & Schemes
 
-/// Suites for what the App Store build compiles out (Scrawl, Developer Mode traces, the
-/// Developer page, tuning, the screen-request tool), left out of its unit tests.
+/// Suites for what the App Store build compiles out (Developer Mode traces, the
+/// Developer page, the screen-request tool), left out of its unit tests.
 let appStoreExcludedTests = [
-    "ScrawlMicrophoneTests.swift", "TraceTests.swift", "DiagnosticsViewTests.swift", "TuningTests.swift",
-    "PlaygroundFixtureTests.swift", "SlowMotionTests.swift", "TuningMotionGroupTests.swift",
-    "OnboardingPlaygroundFeatureTests.swift", "SignalFieldTests.swift", "SessionViewInvalidationTests.swift",
+    "TraceTests.swift", "DiagnosticsViewTests.swift",
     ]
 
 let openCodeTests = UnitTestTarget(

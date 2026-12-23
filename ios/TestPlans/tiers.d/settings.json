@@ -18,28 +18,19 @@
         "OpenCodeUITests/SystemIntegrationTests.swift",
         "OpenCodeUITests/ShareComposerUITests.swift",
         "OpenCodeUITests/NetworkResilienceTests.swift",
-        "OpenCodeUITests/PlaygroundsUITests.swift",
-        "OpenCodeUITests/TuningPanelPiPLabTests.swift",
-        "OpenCodeUITests/GlassAuditLabTests.swift",
-        "OpenCodeUITests/TuningDrawerSpacingLabTests.swift",
-        "OpenCodeUITests/OnboardingPlaygroundLabTests.swift"
+        "OpenCodeUITests/GlassAuditLabTests.swift"
       ],
       "tests": [
         "SettingsLifecycleTests",
-        "ReportProblemLabTests",
         "SettingsAppearanceLabTests",
         "ConnectionCardTests",
         "SystemIntegrationTests",
         "ShareComposerUITests",
         "NetworkResilienceTests",
-        "PlaygroundsUITests",
-        "TuningPanelPiPLabTests",
         "GlassAuditLabTests",
-        "TuningDrawerSpacingLabTests",
         "SettingsPushLabTests",
         "BetaFeedbackLabTests",
-        "GauntletTests/testDiagnosticsShowsFreshnessAndRequestTransferMetadata",
-        "OnboardingPlaygroundLabTests/testThePlaygroundWalksPairingInterruptsAndCloses"
+        "GauntletTests/testDiagnosticsShowsFreshnessAndRequestTransferMetadata"
       ]
     }
   }

@@ -12,15 +12,11 @@ final class GlassAuditLabTests: SessionLabUITestCase {
     return environment
   }
 
-  private var pill: XCUIElement { app.descendants(matching: .any)["tuning-pill"] }
-  private var panel: XCUIElement { app.descendants(matching: .any)["tuning-panel"] }
-  private var tab: XCUIElement { app.descendants(matching: .any)["tuning-tab"] }
-
   private func openLabSession(_ checkpoint: String, launchArguments: [String]) async throws {
     try await start(mode: checkpoint, launchArguments: launchArguments)
   }
 
-  func testGlassPressesAndTuningHitPadding() async throws {
+  func testGlassPresses() async throws {
     try await openLabSession("intro", launchArguments: [
       "-lab-interface-style", LabCompare.appearance ?? "dark",
       "-tuning-enabled", "NO",
@@ -76,52 +72,6 @@ final class GlassAuditLabTests: SessionLabUITestCase {
     try await markSyncPoint()
     cancel.press(forDuration: 0.8)
     if cancel.exists { tap(cancel) }
-
-    // Use the drawer title, as in TuningPanelPiPLabTests: XCTest cannot
-    // reliably fit three touch points inside the session-title button.
-    let title = app.staticTexts["My Mac"].firstMatch
-    XCTAssertTrue(title.waitForExistence(timeout: 5))
-    try await waitUntilStill([title])
-    title.tap(withNumberOfTaps: 2, numberOfTouches: 3)
-    try await waitUntil(timeout: 5) { self.panel.exists || self.pill.exists || self.tab.exists }
-    if tab.exists { tap(tab) }
-    if pill.exists { tap(pill) }
-    XCTAssertTrue(panel.waitForExistence(timeout: 5))
-    tap(app.buttons["Collapse"])
-    XCTAssertTrue(pill.waitForExistence(timeout: 5))
-    try await waitUntilStill([pill])
-    capture("glass-tuning-pill-rest")
-
-    let pillFrame = pill.frame
-    // Twenty points above the centre: outside the 34 pt face, inside a 44 pt target.
-    // The tuning window can consume touches before the injected app marker sees
-    // them. Mark now on both builds, then perform the same coordinate press.
-    try await markSyncPoint(.now)
-    app.coordinate(withNormalizedOffset: .zero)
-      .withOffset(CGVector(dx: pillFrame.midX, dy: pillFrame.midY - 20)).press(forDuration: 0.8)
-    if LabCompare.side != "before" {
-      XCTAssertTrue(panel.waitForExistence(timeout: 3), "Transparent padding takes the press")
-    }
-    if pill.exists { tap(pill) }
-    XCTAssertTrue(panel.waitForExistence(timeout: 5))
-    try await waitUntilStill([panel])
-    let handle = app.descendants(matching: .any)["tuning-title"]
-    let from = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.45)), withVelocity: .fast, thenHoldForDuration: 0)
-    XCTAssertTrue(tab.waitForExistence(timeout: 5))
-    try await waitUntilStill([tab])
-    capture("glass-tuning-tab-rest")
-    if LabCompare.side != "before" {
-      XCTAssertGreaterThanOrEqual(tab.frame.intersection(app.frame).width, 44)
-    }
-    // Forty points in from the screen: the old tab target stops at 35.
-    try await markSyncPoint(.now)
-    app.coordinate(withNormalizedOffset: .zero)
-      .withOffset(CGVector(dx: app.frame.maxX - 40, dy: tab.frame.midY)).press(forDuration: 0.8)
-    if LabCompare.side != "before" {
-      XCTAssertTrue(panel.waitForExistence(timeout: 3), "The tab has 44 pt of on-screen hit area")
-    }
-    capture("glass-tuning-tab-pressed")
     try await markSyncEnd()
   }
 }

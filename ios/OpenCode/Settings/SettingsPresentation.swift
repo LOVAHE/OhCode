@@ -66,11 +66,6 @@ struct SettingsPresentation: ViewModifier {
             .opacity(reducedMotion ? progress : 1)
         }
       }
-#if !APP_STORE
-      .fullScreenCover(item: $store.scope(state: \.onboardingPlayground, action: \.onboardingPlayground)) { playground in
-        OnboardingPlaygroundView(store: playground)
-      }
-#endif
       .onChange(of: isShown, initial: true) { _, shown in
         shown ? present() : dismiss()
       }

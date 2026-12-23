@@ -460,12 +460,11 @@ struct SelectedTranscriptCancellationTests {
     shouldFail.setValue(true)
     await tapUncached(first, in: store)
     #expect(store.state.isInitialTranscriptInFlight)
-    await store.send(.playgroundReplaceState({
-      var copy = store.state
-      copy.sessionDetail?.hasRenderedFirstContentFrame = true
-      return copy
-    }())) {
-      $0.sessionDetail?.hasRenderedFirstContentFrame = true
+    if var detail = store.state.sessionDetail {
+      detail.hasRenderedFirstContentFrame = true
+      await store.send(.sessionDetail(.presented(.previewStateReplaced(detail)))) {
+        $0.sessionDetail?.hasRenderedFirstContentFrame = true
+      }
     }
     Self.release(gate)
     await store.receive(.selectedTranscriptResponse(sessionID: "first", .failure(OpenCodeClientError(message: "Failed")))) {

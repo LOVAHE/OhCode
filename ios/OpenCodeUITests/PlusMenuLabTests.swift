@@ -66,8 +66,6 @@ final class PlusMenuLabTests: SessionLabUITestCase {
       CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
         CFNotificationName("ai.opencode.lab.keyboard-morph.\(command)" as CFString), nil, nil, true)
     }
-    signal("start")
-    defer { signal("stop") }
     let rect = composer.frame
     let start = root.withOffset(CGVector(dx: rect.midX, dy: rect.minY + 20))
     try await markSyncPoint()
@@ -113,7 +111,6 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     try await Task.sleep(for: .milliseconds(700))
     XCTAssertTrue(attachment(0).exists)
     try await markSyncEnd()
-    signal("stop")
     save("keyboard-morph-final")
   }
 
@@ -166,27 +163,6 @@ final class PlusMenuLabTests: SessionLabUITestCase {
       save(keyboardUp ? "native-glass-keyboard-closed" : "native-glass-resting-closed")
     }
     try await markSyncEnd()
-  }
-
-  /// Removing a photo while another flies retargets it to its new slot: it
-  /// turns smoothly (a retarget, not a reversal) and still lands exactly.
-  /// The flight's spring is slowed (tuned) to leave time for the tap.
-  func testRecordPhotoFlightRetargeting() async throws {
-    guard LabCompare.isRecording else { throw XCTSkip("Manual motion capture only") }
-    let slow = Data(#"{"composer.flight.duration":2.4}"#.utf8).map { String(format: "%02x", $0) }.joined()
-    try await start(appearance: "dark", arguments: ["-tuning-enabled", "YES", "-tuning-overrides", "<\(slow)>"])
-    tap(answerField(named: "Message"))
-    try await waitUntilStill([composer])
-    try await attachCameraPhotos()
-    _ = try await flightBatch(1)
-
-    try await attachCameraPhotos()
-    // The first photo goes while the second is in the air.
-    let remove = app.buttons["remove-pending-attachment-0"]
-    XCTAssertTrue(remove.waitForExistence(timeout: 2))
-    tap(remove)
-    let retargeted = try await flightBatch(2)
-    try await recordLandings(retargeted, on: [0], "retarget")
   }
 
   func testPhotoPillAddAttachesPicks() async throws { try await start(appearance: "dark"); try await addTwoPhotosWithThePill() }
@@ -252,73 +228,6 @@ final class PlusMenuLabTests: SessionLabUITestCase {
     XCTAssertTrue(app.buttons["Send message"].exists)
     try await markSyncEnd()
     try await Task.sleep(for: .milliseconds(600))
-  }
-
-  /// Kit's requested count round-trip, plus the Photos/Back keyboard handoff.
-  func testRecordPlusInteractionFeedback() async throws {
-    guard LabCompare.isRecording else { throw XCTSkip("Requested interaction recording") }
-    try await start(appearance: LabCompare.appearance ?? "dark", arguments: ["-lab-plus-interactions"])
-    func capture(_ command: String) {
-      CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-        CFNotificationName("ai.opencode.lab.plus.\(command)" as CFString), nil, nil, true)
-    }
-    func settle() async throws {
-      try await Task.sleep(for: .seconds(1.2 / LabCompare.configuredTimeScale))
-    }
-    let field = answerField(named: "Message")
-    let fieldPoint = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 330, dy: field.frame.midY))
-    capture("open")
-    try await markSyncPoint()
-    try await openMenu()
-    try await settle()
-    capture("stop")
-    try await Task.sleep(for: .milliseconds(300))
-    capture("outside")
-    try await markSyncPoint()
-    fieldPoint.tap() // tap-target: ok intentionally tests the modal scrim over the composer
-    try await settle()
-    capture("stop")
-    try await Task.sleep(for: .milliseconds(300))
-    let swallowed = !menu.exists && !app.keyboards.firstMatch.exists
-    print("PLUS_OUTSIDE swallowed=\(swallowed)")
-    if LabCompare.side != "before", ProcessInfo.processInfo.environment["OPENCODE_LAB_EXPECT_FIXED"] == "1" {
-      XCTAssertTrue(swallowed, "Outside tap dismisses without focusing Message")
-    }
-    if menu.exists {
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3)).tap()
-      try await settle()
-    }
-    try await openMenu()
-    capture("close")
-    try await markSyncPoint()
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.3)).tap()
-    try await settle()
-    capture("stop")
-    try await Task.sleep(for: .milliseconds(300))
-    tap(field)
-    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-    try await openMenu()
-    try await openPhotoSheet()
-    try await settle()
-    capture("selection")
-    for index in [0, 2, 2, 0, 0, 2] {
-      try await markSyncPoint()
-      tapPickerItem(index)
-      try await settle()
-    }
-    capture("stop")
-    try await Task.sleep(for: .milliseconds(500))
-    capture("add")
-    let add = app.buttons["plus-photo-add"]
-    XCTAssertEqual(add.label, "Add 2 Photos")
-    try await markSyncPoint()
-    tap(add)
-    try await Task.sleep(for: .seconds(3 / LabCompare.configuredTimeScale))
-    capture("stop")
-    try await Task.sleep(for: .milliseconds(500))
-    XCTAssertTrue(attachment(1).exists)
-    try await recordAddWithExistingAttachments(capture: capture, settle: settle)
-    try await markSyncEnd()
   }
 
   func testOutsideDismissalSwallowsHeaderTranscriptAndComposerTaps() async throws {

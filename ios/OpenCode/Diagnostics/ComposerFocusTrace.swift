@@ -29,9 +29,7 @@ extension View {
 /// moment they're about to cause (`ai.opencode.lab.focus.<segment>`); the trace
 /// counts each control's jumps in it and publishes them as
 /// `composer-focus-trace` (`seg.role=jumps/frames …`). `…focus.dump` also
-/// writes every frame to `tmp/composer-focus-trace.json`. Under
-/// `OPENCODE_LAB_XRAY=composer-focus` a Motion X-ray records alongside; each
-/// probe is a layer named `composer-focus-<role>` in it.
+/// writes every frame to `tmp/composer-focus-trace.json`.
 @MainActor
 final class ComposerFocusTrace {
   typealias Role = ComposerFocusRole
@@ -42,9 +40,6 @@ final class ComposerFocusTrace {
     "rest", "focus", "dismiss", "swipe-up", "swipe-down", "drag", "drag-reverse", "drag-release", "toggle",
     "drawer-open", "drawer-close", "attach-focus", "attach-dismiss", "add-return", "reduced-focus", "reduced-dismiss",
   ]
-  private static var xrayEnabled: Bool {
-    ProcessInfo.processInfo.environment["OPENCODE_LAB_XRAY"] == "composer-focus"
-  }
 
   struct Item: Sendable {
     var role: Role
@@ -134,12 +129,6 @@ final class ComposerFocusTrace {
   private func mark(_ name: String) {
     if name == "dump" { return dump() }
     segment = name
-    if Self.xrayEnabled {
-      if !MotionXRay.shared.isRecording {
-        MotionXRay.shared.start(title: "Composer morph", action: "composerMorph", playground: "lab", showsSyncFlash: false)
-      }
-      MotionXRay.shared.noteEvent(kind: "segment", name: name)
-    }
   }
 
   private func tick(at timestamp: CFTimeInterval) {
@@ -196,7 +185,6 @@ final class ComposerFocusTrace {
   }
 
   private func dump() {
-    if MotionXRay.shared.isRecording, Self.xrayEnabled { _ = MotionXRay.shared.stop(emitToServer: false) }
     let report = Self.analyze(frames)
     window.value = report.summary
     let encoded: [[String: Any]] = frames.map { frame in

@@ -6,6 +6,28 @@ import QuartzCore
 import Synchronization
 import UIKit
 
+/// Who gets tuning: Debug builds always; any other build (TestFlight, the
+/// App Store) only while Settings › Diagnostics › Developer Mode is on.
+nonisolated enum TuningAccess {
+  static var isAvailable: Bool {
+#if APP_STORE
+    // The App Store build has no tuning: every tunable reads its baked value.
+    false
+#else
+    (InternalBuild.isDebug && !actsAsRelease) || DeveloperMode.isEnabled
+#endif
+  }
+
+  /// DEBUG lab runs pass `-tuning-as-release YES` to check the gate.
+  static var actsAsRelease: Bool {
+    #if DEBUG
+    UserDefaults.standard.bool(forKey: "tuning-as-release")
+    #else
+    false
+    #endif
+  }
+}
+
 /// Scales animation time across Core Animation (`window.layer.speed`), SwiftUI,
 /// and display-link/timeline simulations (`1×`, `0.5×`, `0.25×`, `0.1×`) from a
 /// single continuous clock.

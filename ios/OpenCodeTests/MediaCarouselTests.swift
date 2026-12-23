@@ -32,21 +32,12 @@ struct MediaCarouselTests {
     #expect(ExperimentalFeatures.enabling([.mediaCarousel])(.mediaCarousel) == true)
   }
 
-  @Test func mediaCarouselTunablesRegisterExpectedKeysAndDefaults() {
-    let store = TuningStore(defaults: nil)
-    store.setEnabled(true)
-    MediaCarouselTunables.register(in: store)
-    let keys = Set(store.descriptors.map(\.key))
-    #expect(keys.contains("transcript.carousel.cardHeight"))
-    #expect(keys.contains("transcript.carousel.cardCornerRadius"))
-    #expect(keys.contains("transcript.carousel.cardSpacing"))
-    #expect(keys.contains("transcript.carousel.minCardWidth"))
-    #expect(keys.contains("transcript.carousel.maxCardWidth"))
-    #expect(MediaCarouselTunables.cardHeight.read(store) == 260)
-    #expect(MediaCarouselTunables.cardCornerRadius.read(store) == 12)
-    #expect(MediaCarouselTunables.cardSpacing.read(store) == 8)
-    #expect(MediaCarouselTunables.minCardWidth.read(store) == 140)
-    #expect(MediaCarouselTunables.maxCardWidth.read(store) == 300)
+  @Test func mediaCarouselTunablesKeepExpectedDefaults() {
+    #expect(MediaCarouselTunables.cardHeight.value == 260)
+    #expect(MediaCarouselTunables.cardCornerRadius.value == 12)
+    #expect(MediaCarouselTunables.cardSpacing.value == 8)
+    #expect(MediaCarouselTunables.minCardWidth.value == 140)
+    #expect(MediaCarouselTunables.maxCardWidth.value == 300)
     #expect(MediaCarouselLayout.defaultCardHeight == MediaCarouselTunables.cardHeight.defaultValue)
     #expect(MediaCarouselLayout.cardThumbnailLongEdge == 960)
   }

@@ -525,21 +525,6 @@ final class LabCompareTests: SessionLabUITestCase {
     try await markSyncEnd()
   }
 
-  /// OC-355: the Transcript playground's queued pill beside the background
-  /// work capsule, dark then light. It read “2 queu…” with room to spare.
-  func testQueuedPillTitle() async throws {
-    for appearance in ["dark", "light"] {
-      app.terminate()
-      launch(arguments: ["-tuning-enabled", "YES", "-tuning-playground", "transcript"] + interfaceStyleArguments(appearance), environment: [:])
-      let pill = app.buttons["queued-messages"].firstMatch
-      XCTAssertTrue(pill.waitForExistence(timeout: 10))
-      try await waitUntilStill([pill])
-      try await markSyncPoint(.now)
-      try await Task.sleep(for: .seconds(2))
-    }
-    try await markSyncEnd()
-  }
-
   /// D-50 Rolling Numbers across the background-work capsule, Session sheet
   /// context % and cost, and Catch Up badge + "N Left" header.
   func testRollingNumbers() async throws {
@@ -1267,21 +1252,6 @@ final class LabCompareTests: SessionLabUITestCase {
   func testLabLink() async throws {
     let env = ProcessInfo.processInfo.environment
     let appearance = LabCompare.appearance ?? "dark"
-    if let playground = env["LAB_COMPARE_PLAYGROUND"], !playground.isEmpty {
-      app.terminate()
-      launch(
-        arguments: ["-tuning-enabled", "YES", "-tuning-playground", playground] + interfaceStyleArguments(appearance),
-        environment: [:]
-      )
-      try await Task.sleep(for: .seconds(1.5))
-      let scale = max(0.1, LabCompare.configuredTimeScale)
-      try await markSyncPoint()
-      let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
-      start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.2)
-      try await Task.sleep(for: .seconds(max(1.0, 0.6 / scale)))
-      try await markSyncEnd()
-      return
-    }
     let checkpoint = env["LAB_COMPARE_CHECKPOINT"] ?? "intro"
     try await openLabSession(checkpoint, launchArguments: interfaceStyleArguments(appearance))
     XCTAssertTrue(transcriptList.waitForExistence(timeout: 10))

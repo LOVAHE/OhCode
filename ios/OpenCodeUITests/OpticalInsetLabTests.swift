@@ -9,7 +9,7 @@ import XCTest
 /// the curve than the glyph sits to the top edge (a little slack for corners).
 /// Measured from screenshots of the composer's + and trailing Send at rest, the
 /// background-work capsule's glyph and count (shells, subagents, both), the
-/// queued pill, the drawer's New Session and the call's Call failed pill, in dark, light and a large text
+/// drawer's New Session and the call's Call failed pill, in dark, light and a large text
 /// size. Each measurement writes an annotated crop (centroid dot, end-cap
 /// crosshair, the ink nearest the curve) to `$OPTICAL_INSETS_OUT` (or
 /// `.lab-output/optical-insets/`).
@@ -69,13 +69,12 @@ final class OpticalInsetLabTests: SessionLabUITestCase {
     XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
   }
 
-  /// The drawer's New Session pill and the queued pill: each leading symbol
+  /// The drawer's New Session pill: leading symbol
   /// optically centred on its capsule's end-cap, clear of the curve.
   func testPillGlyphsSitEquallyInsetAtRest() async throws {
     var failures: [String] = []
     for (tag, arguments) in Self.appearances {
       check(try await newSessionPillOptical(tag, arguments: arguments), "\(tag) New Session", into: &failures)
-      check(try await queuedPillOptical(tag, arguments: arguments), "\(tag) queued", into: &failures)
     }
     XCTAssertTrue(failures.isEmpty, failures.joined(separator: "\n"))
   }
@@ -134,7 +133,6 @@ final class OpticalInsetLabTests: SessionLabUITestCase {
     ] {
       try await surveyHeaderAndDrawer(tag, arguments: arguments)
       try await surveyRequestBar(tag, arguments: arguments)
-      try await surveyPills(tag, arguments: arguments)
     }
   }
 
@@ -216,22 +214,6 @@ final class OpticalInsetLabTests: SessionLabUITestCase {
     app.terminate()
   }
 
-  /// The Transcript playground: the queued pill beside the background-work
-  /// capsule, and Scroll to Latest.
-  private func surveyPills(_ tag: String, arguments: [String]) async throws {
-    app.terminate()
-    launch(arguments: ["-tuning-enabled", "YES", "-tuning-playground", "transcript"] + arguments)
-    let queued = app.buttons["queued-messages"].firstMatch
-    guard queued.waitForExistence(timeout: 10) else { return app.terminate() }
-    try await waitUntilStill([queued])
-    let pixels = try snapshot()
-    // Slim glass, 5 pt above and below inside the 44 pt target.
-    _ = try measurePillGlyph(pixels, "\(tag)-pill-queued", queued.frame.insetBy(dx: 0, dy: 5))
-    let latest = button("Scroll to latest")
-    if latest.exists { _ = try measureCircle(pixels, "\(tag)-pill-latest", latest.frame.insetBy(dx: 5, dy: 5)) }
-    app.terminate()
-  }
-
   private func newSessionPillOptical(_ tag: String, arguments: [String]) async throws -> Optical {
     try await openBackgroundWork(arguments: arguments)
     try await openDrawer()
@@ -239,19 +221,6 @@ final class OpticalInsetLabTests: SessionLabUITestCase {
     try await waitUntilStill([newSession])
     let pill = newSession.frame
     let result = try optical([try snapshot()], "\(tag)-gate-new-session", .capsule(pill), anchor: .leadingCap, search: pill.insetBy(dx: 1, dy: 1))
-    app.terminate()
-    return result
-  }
-
-  private func queuedPillOptical(_ tag: String, arguments: [String]) async throws -> Optical {
-    app.terminate()
-    launch(arguments: ["-tuning-enabled", "YES", "-tuning-playground", "transcript"] + arguments)
-    let queued = app.buttons["queued-messages"].firstMatch
-    XCTAssertTrue(queued.waitForExistence(timeout: 10))
-    try await waitUntilStill([queued])
-    // Slim glass, 5 pt above and below inside the 44 pt target.
-    let pill = queued.frame.insetBy(dx: 0, dy: 5)
-    let result = try optical([try snapshot()], "\(tag)-gate-queued", .capsule(pill), anchor: .leadingCap, search: pill.insetBy(dx: 1, dy: 1))
     app.terminate()
     return result
   }
