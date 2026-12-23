@@ -23,6 +23,11 @@ nonisolated struct UserMessageRun: Hashable, Sendable {
   /// The trailing corners where two surfaces meet.
   static let tightRadius: CGFloat = 6
 
+  func adjusting(_ insets: (top: CGFloat, bottom: CGFloat)) -> (top: CGFloat, bottom: CGFloat) {
+    let half = TranscriptMetrics.turnHalf
+    return (joinsAbove ? half : insets.top, joinsBelow ? Self.spacing - half : insets.bottom)
+  }
+
   /// What a row brings to the planner: whether it waits in the inbox, and
   /// whether a line under it (a failed send, a delivery note, a call log
   /// caption) closes the run.

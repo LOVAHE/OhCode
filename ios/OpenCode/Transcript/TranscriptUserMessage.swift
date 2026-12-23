@@ -328,15 +328,12 @@ struct TranscriptMessageRow: View {
   }
 
   private var insets: (top: CGFloat, bottom: CGFloat) {
-    var insets: (top: CGFloat, bottom: CGFloat) = entry?.rowInsets ?? queued?.rowInsets ?? (TranscriptMetrics.turnHalf, TranscriptMetrics.turnHalf)
+    let insets: (top: CGFloat, bottom: CGFloat) = entry?.rowInsets ?? queued?.rowInsets ?? (TranscriptMetrics.turnHalf, TranscriptMetrics.turnHalf)
     // A run's messages stack as close as one message's own surfaces: the
     // upper message's bottom reaches into the lower one's top half. Only the
     // upper row's cell edge moves (the list's own spring, on the render
     // server); no message moves inside its row as a run forms or breaks.
-    let half = TranscriptMetrics.turnHalf
-    if run.joinsAbove { insets.top = half }
-    if run.joinsBelow { insets.bottom = UserMessageRun.spacing - half }
-    return insets
+    return run.adjusting(insets)
   }
 
   /// Only a steering message still waiting in the inbox; delivered, it has

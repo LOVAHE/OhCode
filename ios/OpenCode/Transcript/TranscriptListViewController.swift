@@ -239,6 +239,7 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
   var sessionChangeGeneration = 0
   let motionClock: TranscriptMotionClock
   let borrowedDrag = TranscriptBorrowedDrag()
+  let timeReveal = TranscriptTimeReveal()
   /// One continuous selection over a reply's text (`+TextSelection`).
   lazy var replySelection = TranscriptReplySelectionView()
   let selectionGestures = TranscriptSelectionGestures()
@@ -512,6 +513,7 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     #endif
     configureDataSource()
     installReplySelection()
+    installTimeReveal()
 #if DEBUG
     if ProcessInfo.processInfo.arguments.contains("-lab-safe-area-trace") {
       NSLog("[TranscriptInsets] initialComposer=%.3f", composerHeight)
@@ -627,6 +629,7 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     forgetScrollToTop(reason: "disappeared")
     TouchProbe.transcriptPageChanged(reason: "disappeared")
     cancelBorrowedDrag()
+    endTimeReveal()
     disarmTouchedSelection()
     clearReplySelection()
     updateEmptyPulse()
@@ -833,6 +836,7 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     motionLink?.invalidate()
     motionLink = nil
     hasLaidOutContent = false
+    endTimeReveal()
     cancelBorrowedDrag()
     releaseKeyboardPlace(expectingKeyboardReturn: false, animated: false)
     landKeyboardMove(at: nil)

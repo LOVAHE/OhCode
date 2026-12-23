@@ -151,8 +151,38 @@ final class TranscriptHostingCell: UICollectionViewCell {
     growthStart = nil
     clipsToBounds = false
     emptyRow = nil
+    hideTime()
     traceMaskDrop("reuse")
     removeGrowthMask()
+  }
+
+  private var timeLabel: UILabel?
+
+  func slideForTime(_ offset: CGFloat) {
+    layer.sublayerTransform = CATransform3DMakeTranslation(-offset, 0, 0)
+  }
+
+  func showTime(_ text: String, font: UIFont, trailing: CGFloat, midY: CGFloat, opacity: CGFloat) {
+    let label = timeLabel ?? UILabel()
+    if timeLabel == nil {
+      label.textColor = .secondaryLabel
+      label.isAccessibilityElement = false
+      addSubview(label)
+      timeLabel = label
+    }
+    if label.text != text || label.font != font {
+      label.font = font
+      label.text = text
+      label.sizeToFit()
+    }
+    label.alpha = opacity
+    label.frame.origin = CGPoint(x: trailing - label.bounds.width, y: midY - label.bounds.height / 2)
+  }
+
+  func hideTime() {
+    layer.sublayerTransform = CATransform3DIdentity
+    timeLabel?.removeFromSuperview()
+    timeLabel = nil
   }
 
   override func layoutSubviews() {

@@ -70,6 +70,7 @@ extension TranscriptListViewController {
        CACurrentMediaTime() - inserted.time < RowEntrance.window {
       RowEntrance.add(to: cell, style: inserted.style)
     }
+    if let cell = cell as? TranscriptHostingCell { showTime(in: cell, item: item) }
     if !isApplyingSnapshot, !isExecutingCommands, !isInLayoutSubviews, case .message? = item, establishContentLayoutIfNeeded() {
       reportLayoutChanged()
     }

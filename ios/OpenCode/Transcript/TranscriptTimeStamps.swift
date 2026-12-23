@@ -256,6 +256,31 @@ nonisolated enum TranscriptTimeStamps {
     return now.addingTimeInterval(-Double(distance) / 0x1000 / 1000)
   }
 
+  static func date(of entry: TranscriptEntry, in entries: [TranscriptEntry], now: Date) -> Date? {
+    if let date = ownDate(of: entry, now: now) { return date }
+    guard entry.userMessageID != nil, let index = entries.lastIndex(where: { $0.id == entry.id }) else { return nil }
+    for next in entries[(index + 1)...] {
+      if next.userMessageID != nil { return nil }
+      if let date = ownDate(of: next, now: now) { return date }
+    }
+    return nil
+  }
+
+  private static func ownDate(of entry: TranscriptEntry, now: Date) -> Date? {
+    switch entry {
+    case .replyEnd: nil
+    case let .task(id, call, _): call.startedAt ?? date(ofID: id, now: now)
+    case let .userGroup(id, _, _): date(ofID: id, now: now)
+    case let .toolGroup(_, tools): tools.first.flatMap { ownDate(of: $0, now: now) }
+    case let .single(item): isStamp(entry) ? nil : ownDate(of: item, now: now)
+    }
+  }
+
+  private static func ownDate(of item: OpenCodeTranscriptItem, now: Date) -> Date? {
+    if case let .tool(_, call) = item, let started = call.startedAt { return started }
+    return date(ofID: item.id, now: now)
+  }
+
   // MARK: Text
 
   /// "Today\t2:41 PM", "Yesterday\t…", a weekday within the week, else a
