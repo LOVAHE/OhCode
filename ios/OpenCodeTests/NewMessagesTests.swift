@@ -724,6 +724,23 @@ struct NewMessagesTests {
     await store.send(.newMessagesPassed(generation: 2)) { $0.newMessages = nil }
   }
 
+  @Test func readingToTheEndBeforeTheOpeningReadSettlesKeepsTheDividerAway() async {
+    let cached = [user("m1"), reply("m2"), reply("m3"), reply("m4")]
+    for (fresh, marked) in [(cached, nil), (cached + [reply("m5")], "m5")] as [([OpenCodeTranscriptItem], String?)] {
+      var state = SessionFeature.State(server: server, session: session("ses_end"), cachedItems: cached)
+      state.isVisible = true
+      state.hasRenderedFirstContentFrame = true
+      state.noteOpening(seen: ["m1", "m2"])
+      #expect(state.newMessages?.itemID == "m3")
+      let generation = state.newMessages?.generation ?? 0
+      let store = resumeStore(state: state) { fresh }
+      await store.send(.newMessagesPassed(generation: generation))
+      await store.send(.refreshRequested(.open))
+      await store.receive(\.refreshResponse, timeout: .seconds(1))
+      #expect(store.state.newMessages?.itemID == marked)
+    }
+  }
+
   @Test func openingFromAFresherCopyPlacesTheDividerInTheFirstFrame() {
     let seen = (0..<4).map { "m\($0)" }, items = [user("m0")] + (1..<30).map { reply("m\($0)") }
     var detail = SessionFeature.State(server: server, session: session("ses_open"), cachedItems: items)

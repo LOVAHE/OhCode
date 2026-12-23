@@ -317,7 +317,7 @@ extension TranscriptListViewController {
     let target = newMessagesTarget()
     guard let target, target - collectionView.contentOffset.y > 1 else {
       // Already there, or within a point of it.
-      if let target, abs(target - collectionView.contentOffset.y) > displayPixel {
+      if let target, target > collectionView.contentOffset.y - 1, abs(target - collectionView.contentOffset.y) > displayPixel {
         moveOffset(to: target)
         revealRowsComingIntoView()
       }

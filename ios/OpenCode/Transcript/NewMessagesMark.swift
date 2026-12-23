@@ -224,6 +224,13 @@ extension SessionFeature.State {
     newMessagesWatched = []
   }
 
+  mutating func noteReadToEnd() {
+    guard let baseline = newMessagesBaseline else { return }
+    newMessagesBaseline = baseline.union(items.map(\.id))
+    newMessagesBaselineTimestamp = nil
+    newMessagesUnread = false
+  }
+
   /// A mark that fit on screen showed at the bottom without the divider: in
   /// front of the reader, its rows are seen, so only what comes after them
   /// can make a divider. (While away the list keeps measuring the whole

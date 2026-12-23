@@ -20,6 +20,7 @@ extension SessionFeature {
       if state.newMessages?.generation == generation {
         state.newMessages = nil
         state.newMessagesEarlierBaseline = nil
+        state.noteReadToEnd()
       }
       return .none
 
