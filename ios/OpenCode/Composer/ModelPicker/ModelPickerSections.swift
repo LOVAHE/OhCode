@@ -304,14 +304,14 @@ extension SessionFeature.State {
   /// default level or when the current model has no adjustable variants, so
   /// the model name keeps the room.
   var currentChipLevelLabel: String? {
-    guard let scale = currentLevelScale else { return nil }
+    guard let scale = currentLevelScale, let currentLevel else { return nil }
     return scale.label(currentLevel)
   }
 
   /// The level shown for `model` on its row in One Picker (and picked when
   /// tapping its name): a level parsed from the search query when searching,
   /// else the active level for the current model, else the remembered variant
-  /// in `modelVariants`, else `nil` (`"Default"`).
+  /// in `modelVariants`, else the current level as far as the model offers it.
   func rememberedLevel(for model: OpenCodeModel) -> String? {
     let scale = ModelLevelScale(variants: model.variants)
     guard scale.isAdjustable else { return nil }
@@ -320,9 +320,9 @@ extension SessionFeature.State {
       return ModelSearch.resolveVariant(parsed, for: model)
     }
     if currentModelInfo?.id == model.id {
-      return currentLevel.flatMap { model.variants.contains($0) ? $0 : nil }
+      return currentLevel ?? scale.level(at: 0)
     }
-    return model.savedLevel(in: modelVariants)
+    return model.savedLevel(in: modelVariants) ?? currentLevel.flatMap(scale.nearest) ?? scale.level(at: 0)
   }
 }
 

@@ -132,9 +132,9 @@ struct ModelPickerTests {
 
   // MARK: Level scale
 
-  @Test func levelsRunFromTheDefaultUpThroughTheSortedVariants() {
+  @Test func levelsRunThroughTheSortedVariants() {
     let scale = ModelLevelScale(variants: ["high", "default", "low", "max", "medium"])
-    #expect(scale.levels == [nil, "low", "medium", "high", "max"])
+    #expect(scale.levels == ["low", "medium", "high", "max"])
     #expect(scale.variants == ["low", "medium", "high", "max"])
     #expect(scale.isAdjustable)
     #expect(!ModelLevelScale(variants: []).isAdjustable)
@@ -142,7 +142,13 @@ struct ModelPickerTests {
     #expect(scale.index(of: "ultra") == 0, "A level the model no longer offers reads as its default")
     #expect(scale.stepped(from: "high", by: 1) == "max")
     #expect(scale.stepped(from: "max", by: 1) == "max")
-    #expect(scale.stepped(from: nil, by: -1) == nil)
+    #expect(scale.stepped(from: nil, by: -1) == "low")
+    #expect(scale.nearest(to: "xhigh") == "high")
+    #expect(scale.nearest(to: "high") == "high")
+    #expect(scale.nearest(to: "minimal") == "low")
+    #expect(scale.nearest(to: "auto") == "auto")
+    #expect(scale.label("auto") == "Auto")
+    #expect(scale.label("none") == "Off")
     #expect(ModelLevelScale.label(nil) == "Default")
     #expect(ModelLevelScale.label("xhigh") == "Extra High")
   }
@@ -700,6 +706,9 @@ struct ModelPickerTests {
     var atHigh = state(model: astra.ref(variant: "high"))
     atHigh.models = [astra]
     #expect(atHigh.currentChipLevelLabel == "High")
+
+    #expect(atHigh.rememberedLevel(for: astra) == "high")
+    #expect(atHigh.rememberedLevel(for: argon).map(argon.variants.contains) == true)
 
     var noLevels = state(model: haiku.ref(variant: nil))
     noLevels.models = [haiku]

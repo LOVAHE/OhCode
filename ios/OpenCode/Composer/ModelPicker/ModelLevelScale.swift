@@ -29,6 +29,13 @@ nonisolated struct ModelLevelScale: Equatable, Sendable {
     return levels[min(max(index, 0), levels.count - 1)]
   }
 
+  func nearest(to level: String) -> String? {
+    if variants.contains(level) || Self.modes.contains(level) { return level }
+    return ModelVariant.sorted(variants + [level]).prefix { $0 != level }.last ?? variants.first
+  }
+
+  private static let modes = ["auto", "none"]
+
   /// One step up or down, stopping at the ends (VoiceOver's adjustable action).
   func stepped(from level: String?, by delta: Int) -> String? {
     self.level(at: index(of: level) + delta)
@@ -40,7 +47,8 @@ nonisolated struct ModelLevelScale: Equatable, Sendable {
   }
 
   func label(_ level: String?) -> String {
-    Self.label(self.level(at: index(of: level)) ?? level)
+    if let level, Self.modes.contains(level) { return Self.label(level) }
+    return Self.label(self.level(at: index(of: level)) ?? level)
   }
 
   // MARK: Scrub

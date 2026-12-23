@@ -77,7 +77,7 @@ nonisolated struct OpenCodeMachineFile: Equatable, Sendable {
 nonisolated struct OpenCodeModelRef: Hashable, Codable, Sendable {
   var id: String
   var providerID: String
-  /// The reasoning variant (`high`, `max`, …); nil is the model's default.
+  /// The reasoning variant (`high`, `max`, …); nil is not known, and leaves the level as it is when sent.
   var variant: String? = nil
 
   /// The same model, ignoring the variant.
@@ -226,7 +226,7 @@ extension [OpenCodeModel] {
 
 /// How the app names a reasoning variant, and orders a model's variants.
 nonisolated enum ModelVariant {
-  private static let order = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
+  private static let order = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
 
   static func label(_ id: String) -> String {
     switch id {

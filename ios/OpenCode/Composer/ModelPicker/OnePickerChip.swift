@@ -86,7 +86,7 @@ struct OnePickerChip: View {
     .openCodeAccessibilityTarget(lowered: ComposerLayout.pickerTargetDrop)
     .accessibilityLabel("Choose model")
     .accessibilityValue(
-      [key.shortName, scale.map { $0.label(store.currentLevel) }]
+      [key.shortName, levelLabel]
         .compactMap(\.self).joined(separator: ", ")
     )
     .accessibilityAddTraits(.isButton)
@@ -133,7 +133,7 @@ struct OnePickerChip: View {
       }
 
       if let scale {
-        if showArc {
+        if showArc, let level = store.currentLevel, scale.variants.contains(level) {
           AnimatedLevelArc(scale: scale, level: store.currentLevel, size: 14.5)
             .foregroundStyle(.primary.opacity(0.78))
         }
