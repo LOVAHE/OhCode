@@ -579,7 +579,7 @@ struct TranscriptEntryView: View {
           }
           .font(.footnote.weight(.semibold))
           .foregroundStyle(ThemePalette.secondaryText)
-          .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+          .frame(maxWidth: .infinity, minHeight: 32, alignment: .trailing)
           .contentShape(.rect)
         }
         .buttonStyle(.plain)
