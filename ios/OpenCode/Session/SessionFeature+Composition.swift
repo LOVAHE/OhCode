@@ -2,7 +2,7 @@ import ComposableArchitecture
 import Foundation
 
 extension SessionFeature {
-  nonisolated enum CancelID: Hashable, Sendable { case universalLink, models, requests, inbox, inboxFetch, pendingWorkCooldown(State.PendingWorkKind), promptEcho, requestsRetry, requestsChanged, freshness, watchdog, earlierHistory, familyRefresh, shells, jobs, revert, interrupt(Int), interruptSettle(Int), runEndCheck(Int), strandedSteer(Int), viewReceipt, resyncDelay, resyncMinimum, autocompleteCatalog, autocompleteCommands, autocompleteFiles, autocompleteSessions, autocompleteAutoRun, autocompleteCommand, autocompleteCommandWait, missingFolderMove, windowReset }
+  nonisolated enum CancelID: Hashable, Sendable { case universalLink, models, requests, inbox, inboxFetch, pendingWorkCooldown(State.PendingWorkKind), promptEcho, requestsRetry, requestsChanged, freshness, openingRetry, watchdog, earlierHistory, familyRefresh, shells, jobs, revert, interrupt(Int), interruptSettle(Int), runEndCheck(Int), strandedSteer(Int), viewReceipt, resyncDelay, resyncMinimum, autocompleteCatalog, autocompleteCommands, autocompleteFiles, autocompleteSessions, autocompleteAutoRun, autocompleteCommand, autocompleteCommandWait, missingFolderMove, windowReset }
 
   typealias BodyCache = ReducerBodyCache<State, Action, Void>
 

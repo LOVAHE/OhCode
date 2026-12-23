@@ -40,7 +40,7 @@ extension SessionFeature.State {
     var isResyncing: Bool { resync?.isShown == true }
     var errorMessage: String? {
       get {
-        guard let loadError, !isDraft, !initialTranscriptIsFresh, !isRunning,
+        guard let loadError, !isDraft, !initialTranscriptIsFresh,
               queuedInputs.isEmpty, !isTranscriptLoading, items.isEmpty
         else { return nil }
         return loadError

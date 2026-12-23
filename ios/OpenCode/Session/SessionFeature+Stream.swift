@@ -409,12 +409,15 @@ extension SessionFeature {
           state.newMessagesUnread = false
           state.newMessagesEarlierBaseline = nil
         }
+        var retry: Effect<Action> = .none
         if state.cacheableItems.isEmpty, !state.initialTranscriptIsFresh, !state.initialTranscriptRequestIsExternal {
           state.loadError = error.message
+          retry = retryOpening(&state, after: error)
         }
         return .merge(
           settleCue,
           followup,
+          retry,
           !state.hasRenderedFirstContentFrame && state.items.isEmpty && !state.initialTranscriptRequestIsExternal
             ? .send(.firstContentFrameRendered) : .none
         )
@@ -729,7 +732,8 @@ extension SessionFeature {
       // so the previous session's loops must stop before this one's start.
       let inheritedLiveWork = state.inheritsLiveWork
       let cancelCarriedWork: Effect<Action> = !inheritedLiveWork ? .none : .merge(
-        [CancelID.models, .requests, .inbox, .inboxFetch, .promptEcho, .requestsRetry, .requestsChanged, .freshness, .watchdog,
+        [CancelID.models, .requests, .inbox, .inboxFetch, .promptEcho, .requestsRetry, .requestsChanged, .freshness, .openingRetry,
+         .watchdog,
          .earlierHistory, .familyRefresh, .shells, .jobs, .revert, .viewReceipt, .resyncDelay, .resyncMinimum,
          .autocompleteCatalog, .autocompleteCommands, .autocompleteFiles, .autocompleteSessions, .autocompleteAutoRun,
          .autocompleteCommand, .autocompleteCommandWait, .windowReset]

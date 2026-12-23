@@ -424,6 +424,18 @@ extension SessionFeature {
     .cancellable(id: CancelID.freshness)
   }
 
+  func retryOpening(_ state: inout State, after error: OpenCodeClientError) -> Effect<Action> {
+    guard state.pollsServer, state.openingRetries < 5, case .transient = error.retryVerdict(.idempotent) else { return .none }
+    state.openingRetries += 1
+    state.isLoading = true
+    let delay = Duration.seconds(state.openingRetries * 2)
+    return .run { [clock] send in
+      try await clock.sleep(for: delay)
+      await send(.refreshRequested(.open))
+    }
+    .cancellable(id: CancelID.openingRetry, cancelInFlight: true)
+  }
+
   func applyAuthoritative(
     _ items: [OpenCodeTranscriptItem],
     pageCursor: AuthoritativeRefresh.PageCursor? = nil,
@@ -432,6 +444,7 @@ extension SessionFeature {
     closesMissedEvents: Bool = false
   ) {
     state.initialTranscriptIsFresh = true
+    state.openingRetries = 0
     acceptWindow(
       items, pageCursor: pageCursor, into: &state,
       preserveProjection: preserveProjection, closesMissedEvents: closesMissedEvents

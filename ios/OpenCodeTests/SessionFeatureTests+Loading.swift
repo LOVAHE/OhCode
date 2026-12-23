@@ -511,6 +511,34 @@ extension SessionFeatureTests {
     await store.skipInFlightEffects(strict: false)
   }
 
+  @Test func aFailedOpeningReadOfARunningSessionLoadsAgainUntilItAnswers() async {
+    let session = testSession(id: "ses_retry", title: "Retry", updatedAt: .distantPast)
+    let reads = LockIsolated(0)
+    var initial = makeState(session: session, initialTranscriptRequestIsExternal: true, isRunning: true)
+    initial.isLoading = true
+    let store = TestStore(initialState: initial) { SessionFeature() } withDependencies: {
+      $0.continuousClock = ImmediateClock()
+      $0.uuid = .incrementing
+      $0.undeliveredPrompts = UndeliveredPrompts()
+      $0.promptOutbox = PromptOutbox()
+      $0.openCodeClient.getSession = { _, _ in session }
+      $0.openCodeClient.contextUsage = { _, _ in .empty }
+      $0.openCodeClient.transcript = { _, _, _ throws(OpenCodeClientError) in
+        if reads.withValue({ $0 += 1; return $0 }) < 3 { throw .unreachable(.notSent) }
+        return [.userText(id: "m1", text: "Still here")]
+      }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.transcriptResponse(sessionID: session.id, .failure(.unreachable(.notSent))))
+    #expect(store.state.isTranscriptLoading)
+    #expect(store.state.errorMessage == nil)
+    for _ in 0..<3 { await store.receive(\.refreshResponse, timeout: .seconds(1)) }
+    #expect(store.state.items.map(\.id) == ["m1"])
+    #expect(!store.state.isTranscriptLoading)
+    #expect(store.state.openingRetries == 0)
+    await store.skipInFlightEffects(strict: false)
+  }
+
   @Test func failedRefreshPreservesEmptyOrActiveSessionAndSendOrContentClearsError() async {
     let session = testSession(id: "ses_guard", title: "Guard", updatedAt: .distantPast)
     let loadError = OpenCodeClientError(message: "Couldn’t load the session transcript.")
@@ -553,7 +581,7 @@ extension SessionFeatureTests {
     #expect(store.state.errorMessage == nil)
     #expect(store.state.showsEmptyState)
 
-    // 2. A session with a queued/steering input or Working never gets replaced by "Couldn't Load Session".
+    // 2. A session with a queued/steering input never gets replaced by "Couldn't Load Session".
     var queuedState = initial
     queuedState.initialTranscriptIsFresh = false
     queuedState.initialTranscriptRequestIsExternal = true
@@ -588,7 +616,7 @@ extension SessionFeatureTests {
       $0.refresh = nil
       $0.loadError = loadError.message
     }
-    #expect(store.state.errorMessage == nil)
+    #expect(store.state.errorMessage == loadError.message)
     #expect(!store.state.isTranscriptLoading)
 
     // 3. When idle and uncached, a failed read sets errorMessage, and arriving live content clears it.

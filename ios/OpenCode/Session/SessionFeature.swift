@@ -114,6 +114,7 @@ struct SessionFeature {
     @ObservationStateIgnored var owedReads = OwedReads()
     var resync: ResyncState?
     var refreshFailed = false
+    @ObservationStateIgnored var openingRetries = 0
     var loadError: String?
     var visibleLimit = SessionFeature.baseVisibleLimit
     /// The leading edge of the window when the reader leaves the live tail.

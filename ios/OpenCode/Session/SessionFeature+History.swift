@@ -163,10 +163,12 @@ extension SessionFeature {
       guard state.session?.id == sessionID else { return .none }
       state.initialTranscriptRequestIsExternal = false
       state.isLoading = false
+      var retry: Effect<Action> = .none
       if state.cacheableItems.isEmpty, !state.initialTranscriptIsFresh {
         state.loadError = error.message
+        retry = retryOpening(&state, after: error)
       }
-      return state.items.isEmpty ? .send(.firstContentFrameRendered) : .none
+      return state.items.isEmpty ? .merge(.send(.firstContentFrameRendered), retry) : retry
 
     default:
       // Every other action matched a case earlier in the chain.
@@ -359,6 +361,7 @@ extension SessionFeature {
     state.resync = nil
     return .merge(
       .cancel(id: CancelID.freshness),
+      .cancel(id: CancelID.openingRetry),
       .cancel(id: CancelID.resyncDelay),
       .cancel(id: CancelID.resyncMinimum)
     )
