@@ -110,7 +110,7 @@ private struct TokenActivityHeatmap: View {
     .frame(maxWidth: .infinity)
     .haptic(.selection, trigger: picked)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Token activity")
+    .accessibilityLabel("Token activity for the last \(TokenActivityGrid.weekCount) weeks")
     .accessibilityValue("\(tokens), \(title)")
     .accessibilityAdjustableAction { direction in
       let steps = switch direction {
