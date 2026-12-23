@@ -165,7 +165,7 @@ nonisolated extension StatisticsText {
     count.formatted(.number.notation(.compactName).precision(.fractionLength(0...1)))
   }
 
-  static func tokens(_ count: Int) -> String {
+  static func activityTokens(_ count: Int) -> String {
     count == 1 ? "1 token" : "\(compactTokens(count)) tokens"
   }
 

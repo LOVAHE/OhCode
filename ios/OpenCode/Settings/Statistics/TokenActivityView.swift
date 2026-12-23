@@ -82,7 +82,7 @@ private struct TokenActivityHeatmap: View {
   var body: some View {
     let pickedCell = picked.flatMap { grid.cell(on: $0) }
     let cell = pickedCell ?? grid.today
-    let tokens = StatisticsText.tokens(grid.tokens(in: cell, mode: mode))
+    let tokens = StatisticsText.activityTokens(grid.tokens(in: cell, mode: mode))
     let title = grid.title(of: cell, mode: mode)
     VStack(spacing: 12) {
       HStack(alignment: .firstTextBaseline, spacing: 12) {
