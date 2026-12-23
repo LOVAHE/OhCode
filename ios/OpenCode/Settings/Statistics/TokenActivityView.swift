@@ -73,10 +73,91 @@ private struct TokenActivityTiles: View {
 private struct TokenActivityHeatmap: View {
   let grid: TokenActivityGrid
   let mode: TokenActivityMode
+  @State private var picked: Date?
+  @State private var width: CGFloat = 0
+
+  private static let ringOutset: CGFloat = 2.5
+  private static let touchOutset: CGFloat = 8
+
+  var body: some View {
+    let pickedCell = picked.flatMap { grid.cell(on: $0) }
+    let cell = pickedCell ?? grid.today
+    let tokens = StatisticsText.tokens(grid.tokens(in: cell, mode: mode))
+    let title = grid.title(of: cell, mode: mode)
+    VStack(spacing: 12) {
+      HStack(alignment: .firstTextBaseline, spacing: 12) {
+        Text(tokens)
+          .fontWeight(.semibold)
+          .monospacedDigit()
+        Spacer(minLength: 0)
+        Text(title)
+          .foregroundStyle(.secondary)
+      }
+      .font(.subheadline)
+      .lineLimit(1)
+      .minimumScaleFactor(0.7)
+      TokenActivityCells(grid: grid, mode: mode)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .overlay(alignment: .topLeading) {
+          if let pickedCell { ring(around: pickedCell) }
+        }
+        .overlay {
+          TokenActivityTouch { phase, point in pick(at: point, holds: phase == .moved) }
+            .padding(-Self.touchOutset)
+        }
+    }
+    .frame(maxWidth: 560)
+    .frame(maxWidth: .infinity)
+    .haptic(.selection, trigger: picked)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Token activity")
+    .accessibilityValue("\(tokens), \(title)")
+    .accessibilityAdjustableAction { direction in
+      let steps = switch direction {
+      case .increment: 1
+      case .decrement: -1
+      @unknown default: 0
+      }
+      picked = grid.date(of: grid.cell(steps, from: cell, mode: mode))
+    }
+    .accessibilityIdentifier("statistics-activity-grid")
+  }
+
+  private var pitch: CGFloat {
+    (width + TokenActivityCells.gap) / CGFloat(TokenActivityGrid.weekCount)
+  }
+
+  private func pick(at point: CGPoint, holds: Bool) {
+    guard width > 0 else { return }
+    let held = holds ? picked.flatMap { grid.cell(on: $0) } : nil
+    let inset = TokenActivityCells.gap / 2 - Self.touchOutset
+    let next = grid.date(of: grid.cell(
+      at: CGPoint(x: point.x + inset, y: point.y + inset), pitch: pitch, holding: held, mode: mode
+    ))
+    if next != picked { picked = next }
+  }
+
+  private func ring(around cell: TokenActivityGrid.Cell) -> some View {
+    let rows: CGFloat = mode == .daily ? 1 : 7
+    let growth = 2 * Self.ringOutset - TokenActivityCells.gap
+    return RoundedRectangle(cornerRadius: TokenActivityCells.cornerRadius + Self.ringOutset, style: .continuous)
+      .strokeBorder(Color(.label), lineWidth: 1.5)
+      .frame(width: max(0, pitch + growth), height: max(0, pitch * rows + growth))
+      .offset(
+        x: CGFloat(cell.week) * pitch - Self.ringOutset,
+        y: (mode == .daily ? CGFloat(cell.day) * pitch : 0) - Self.ringOutset
+      )
+  }
+}
+
+private struct TokenActivityCells: View {
+  let grid: TokenActivityGrid
+  let mode: TokenActivityMode
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @ScaledMetric(relativeTo: .caption) private var labelHeight: CGFloat = 16
 
-  private static let gap: CGFloat = 3
+  static let gap: CGFloat = 3
+  static let cornerRadius: CGFloat = 3
   private static let strengths = [0.25, 0.5, 0.75, 1]
 
   var body: some View {
@@ -85,7 +166,7 @@ private struct TokenActivityHeatmap: View {
         ForEach(grid.weeks) { week in
           VStack(spacing: Self.gap) {
             ForEach(week.days) { day in
-              RoundedRectangle(cornerRadius: 3, style: .continuous)
+              RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                 .fill(fill(day.levels[mode] ?? 0))
                 .aspectRatio(1, contentMode: .fit)
             }
@@ -107,11 +188,7 @@ private struct TokenActivityHeatmap: View {
         }
       }
     }
-    .frame(maxWidth: 560)
-    .frame(maxWidth: .infinity)
     .animation(Motion.dim.animation(reduceMotion: reduceMotion), value: mode)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Token activity for the last \(TokenActivityGrid.weekCount) weeks")
   }
 
   private func fill(_ level: Int) -> AnyShapeStyle {

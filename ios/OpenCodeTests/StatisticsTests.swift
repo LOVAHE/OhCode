@@ -371,6 +371,25 @@ struct StatisticsTests {
     #expect(grid.weeks[24].days.allSatisfy { $0.levels[.weekly] == 4 })
     #expect(grid.weeks[0].days.map { $0.levels[.cumulative] } == [0, 0, 0, 2, 2, 2, 2])
     #expect(grid.weeks.compactMap(\.month) == ["J", "A", "S", "O", "N", "D"])
+
+    typealias Cell = TokenActivityGrid.Cell
+    func cell(_ x: CGFloat, _ y: CGFloat, holding held: Cell? = nil, mode: TokenActivityMode = .daily) -> Cell {
+      grid.cell(at: CGPoint(x: x * 13, y: y * 13), pitch: 13, holding: held, mode: mode)
+    }
+    #expect(grid.today == Cell(week: 25, day: 2))
+    #expect(cell(24.5, 1.5) == Cell(week: 24, day: 1))
+    #expect(cell(24.9, 2.3, holding: Cell(week: 24, day: 1)) == Cell(week: 24, day: 1))
+    #expect(cell(25.3, 1.5, holding: Cell(week: 24, day: 1)) == Cell(week: 24, day: 1))
+    #expect(cell(23.5, 2.4, holding: Cell(week: 24, day: 1)) == Cell(week: 23, day: 2))
+    #expect(cell(40, 6.5) == grid.today)
+    #expect(cell(-3, -3) == Cell(week: 0, day: 0))
+    #expect(cell(24.5, 5.5, mode: .weekly) == Cell(week: 24, day: 0))
+    #expect(grid.cell(on: grid.date(of: grid.today)) == grid.today)
+    #expect(grid.cell(1, from: grid.today, mode: .daily) == grid.today)
+    #expect(grid.cell(-3, from: grid.today, mode: .daily) == Cell(week: 24, day: 6))
+    #expect(TokenActivityMode.allCases.map { grid.tokens(in: grid.today, mode: $0) } == [30, 30, 230])
+    #expect(grid.tokens(in: Cell(week: 24, day: 0), mode: .cumulative) == 200)
+    #expect(TokenActivityMode.allCases.map { grid.title(of: grid.today, mode: $0) } == ["Today", "This Week", "Through Today"])
     #expect(activity.figures.map(\.value) == ["230", "100", "1 day", "233 days", "16h 55m"])
     #expect(StatisticsText.duration(2_700) == "45m")
   }
