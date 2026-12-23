@@ -37,6 +37,8 @@ struct DrawerSpinnerTests {
     #expect(shown(.unread, failed: true) == .failed)
     #expect(shown(.none, failed: true) == .idle)
     #expect(shown(.running, failed: true) == .thinking)
+    #expect(ActivityGyro.stateAccent[.done] == .blue)
+    #expect(DrawerListStatusOrb.activity(sessionID: "ses_orb", indicator: .running, failed: false).hue == TodoActivity.hue)
   }
 
   @Test func theServerFlowSweepComesBackToo() throws {

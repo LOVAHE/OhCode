@@ -37,7 +37,6 @@ enum DrawerListFonts {
 }
 
 final class DrawerListStatusOrb: UIView {
-  private static let runningHue = 215.0
   private(set) var side: CGFloat = 0
   private var host: (any UIView & UIContentView)?
 
@@ -56,7 +55,7 @@ final class DrawerListStatusOrb: UIView {
     }
     return SubagentActivity(
       sessionID: sessionID, phase: phase, needsInput: indicator == .attention, showsIdentity: false,
-      hue: indicator == .running ? runningHue : nil
+      hue: indicator == .running ? TodoActivity.hue : nil
     )
   }
 

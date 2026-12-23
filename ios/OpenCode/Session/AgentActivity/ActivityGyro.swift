@@ -424,7 +424,7 @@ nonisolated extension ActivityGyro {
         g.stroke(1, GyroSpec(angles: upright, springs: [.w: 0.17], k: 0.9))
         g.off(2, 3); g.global([.body: 0.9, .glow: 0.45, .ring: 0])
       }, tick: { g, _ in ActivityGyro.train(g, 2, .pi) }),
-      // Ring: the band sweeps on, face-on, into a green ring; a flash sweeps round it (round 4, K).
+      // Ring: the band sweeps on, face-on, into a blue ring; a flash sweeps round it (round 4, K).
       .done: GyroDesign(id: "ring", enter: { g in
         g.stroke(0, GyroSpec.FACE.with(latitude: 0.5, springs: [.w: 0.2], k: 1)); g.off(1, 2, 3)
         g.global([.body: 0.75, .glow: 0.6, .ring: 0])
@@ -438,7 +438,7 @@ nonisolated extension ActivityGyro {
     ]
   }()
 
-  static let stateAccent: [AgentActivity: ActivityAccent] = [.waiting: .orange, .failed: .red, .done: .green, .handoff: .blue]
+  static let stateAccent: [AgentActivity: ActivityAccent] = [.waiting: .orange, .failed: .red, .done: .blue, .handoff: .green]
 
   /// Rim chase entering from a band: the band lies down onto the rim, then
   /// draws in to its ring and breaks into clusters. Nothing sweeps through the centre.
@@ -857,7 +857,7 @@ nonisolated enum GyroPattern: Hashable, Sendable {
 /// its own attack and decay; one without eases back to none, so a trail
 /// outlives the hand-off). Colour fades with the light: each dot's accent
 /// mix comes from its afterglowed light, and the accent weights fall over
-/// the same decay, so Done's ring cooling into Idle stays green as it dims
+/// the same decay, so Done's ring cooling into Idle stays blue as it dims
 /// rather than flashing grey. A flash is energy in each dot that rises fast
 /// and cools over its decay, overshooting the light, warming the colour
 /// toward the hot one and blooming the dot. Under Reduce Motion there is

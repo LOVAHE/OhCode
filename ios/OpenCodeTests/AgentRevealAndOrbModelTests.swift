@@ -149,7 +149,7 @@ struct AgentRevealAndOrbModelTests {
     #expect(abs(b / a - exp(-1)) < 0.03)
   }
 
-  @Test func leavingDoneTheRingKeepsItsGreenAsItDims() {
+  @Test func leavingDoneTheRingKeepsItsBlueAsItDims() {
     let gyro = ActivityGyro(.done)
     let settled = advance(gyro, 1 / 60)
     let ring = settled.dots.indices.filter { settled.dots[$0].accent > 0.9 }
@@ -157,15 +157,15 @@ struct AgentRevealAndOrbModelTests {
     gyro.set(.idle)
     frames(gyro, seconds: 0.3)
     let raw = gyro.fill(GyroCell.seven), drawn = gyro.render(GyroCell.seven, dt: 0)
-    // The engine's own green has nearly gone; the drawn one cools with Idle's 0.5 s afterglow.
-    #expect((raw.weights[.green] ?? 0) < 0.2)
-    #expect((drawn.weights[.green] ?? 0) > 0.45)
+    // The engine's own blue has nearly gone; the drawn one cools with Idle's 0.5 s afterglow.
+    #expect((raw.weights[.blue] ?? 0) < 0.2)
+    #expect((drawn.weights[.blue] ?? 0) > 0.45)
     for i in ring {
       #expect(drawn.dots[i].light > raw.dots[i].light, "Ring dot \(i) cools slowly")
-      #expect(drawn.dots[i].accent > 0.4, "Ring dot \(i) stays green as it dims")
+      #expect(drawn.dots[i].accent > 0.4, "Ring dot \(i) stays blue as it dims")
     }
     frames(gyro, seconds: 6)
-    #expect((gyro.render(GyroCell.seven, dt: 1 / 60).weights[.green] ?? 0) < 0.005)
+    #expect((gyro.render(GyroCell.seven, dt: 1 / 60).weights[.blue] ?? 0) < 0.005)
   }
 
   @Test func idleShimmersWithoutABand() {
@@ -245,13 +245,13 @@ struct AgentRevealAndOrbModelTests {
     }
   }
 
-  @MainActor @Test func settledColoursAreDeepGreenAndWarmRedCoolingFromHot() {
+  @MainActor @Test func settledColoursAreBlueAndWarmRedCoolingFromHot() {
     typealias RGB = AgentActivityOrb.RGB
-    #expect(AgentActivityOrb.dark.accents[.green]!.0 == RGB(0.20, 0.80, 0.42))
+    #expect(AgentActivityOrb.dark.accents[.blue]!.0 == RGB(0.42, 0.66, 1.0))
     #expect(AgentActivityOrb.dark.accents[.red]!.0 == RGB(1.0, 0.32, 0.24))
-    #expect(AgentActivityOrb.light.accents[.green]!.0 == RGB(0.06, 0.55, 0.26))
+    #expect(AgentActivityOrb.light.accents[.blue]!.0 == RGB(0.1, 0.45, 0.95))
     #expect(AgentActivityOrb.light.accents[.red]!.0 == RGB(0.85, 0.17, 0.12))
-    #expect(AgentActivityOrb.dark.hot(for: [.green: 1])!.0 == RGB(0.86, 1.0, 0.90))
+    #expect(AgentActivityOrb.dark.hot(for: [.blue: 1])!.0 == RGB(0.88, 0.94, 1.0))
     #expect(AgentActivityOrb.light.hot(for: [.red: 1])!.0 == RGB(1.0, 0.46, 0.36))
     #expect(AgentActivityOrb.dark.hot(for: [.orange: 1]) == nil, "Only Done and Failed flash")
 
@@ -262,7 +262,7 @@ struct AgentRevealAndOrbModelTests {
     let field = gyro.render(GyroCell.seven, dt: 1 / 60)
     #expect(field.heat < 0.005)
     #expect(field.dots.contains { $0.accent > 0.95 })
-    #expect((field.weights[.green] ?? 0) > 0.99)
+    #expect((field.weights[.blue] ?? 0) > 0.99)
   }
 
   @Test func movingStatesKeepMovingAndReduceMotionHoldsStill() {
@@ -294,7 +294,7 @@ struct AgentRevealAndOrbModelTests {
   }
 
   @Test func eachStateDrawsItsAccent() {
-    let colored: [AgentActivity: ActivityAccent] = [.waiting: .orange, .failed: .red, .done: .green, .handoff: .blue]
+    let colored: [AgentActivity: ActivityAccent] = [.waiting: .orange, .failed: .red, .done: .blue, .handoff: .green]
     for activity in AgentActivity.allCases {
       let gyro = ActivityGyro(activity)
       let field = gyro.fill(GyroCell.seven)

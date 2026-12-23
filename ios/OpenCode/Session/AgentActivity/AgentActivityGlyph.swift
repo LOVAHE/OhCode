@@ -369,7 +369,7 @@ nonisolated enum AgentActivityOrb {
   static func diameter(_ size: CGFloat) -> CGFloat { size - (size >= 24 ? 4 : 2) }
 
   // `prototypes/ios-kit/dot-orb/index.js`'s palette: the scope's cool pearl and four phosphor accents.
-  // Done's green and Failed's red are round 4's settled solids (Deep green, Warm red), and `hot` is the
+  // Done's blue and Failed's red are round 4's settled solids (Blue, Warm red), and `hot` is the
   // flash they cool from (`prototypes/activity-glyph/round4.html`).
   typealias RGB = SIMD3<Double>
   struct Palette {
@@ -384,7 +384,7 @@ nonisolated enum AgentActivityOrb {
       .orange: (RGB(1.0, 0.64, 0.30), RGB(1.0, 0.88, 0.70)), .red: (RGB(1.0, 0.32, 0.24), RGB(1.0, 0.56, 0.46)),
       .green: (RGB(0.20, 0.80, 0.42), RGB(0.50, 0.93, 0.62)), .blue: (RGB(0.42, 0.66, 1.0), RGB(0.80, 0.90, 1.0)),
     ],
-    hot: [.green: (RGB(0.86, 1.0, 0.90), RGB(1, 1, 1)), .red: (RGB(1.0, 0.90, 0.84), RGB(1, 1, 1))]
+    hot: [.blue: (RGB(0.88, 0.94, 1.0), RGB(1, 1, 1)), .red: (RGB(1.0, 0.90, 0.84), RGB(1, 1, 1))]
   )
   // A step darker than the scope's light ink, to carry beside 15 pt text.
   static let light = Palette(
@@ -393,7 +393,7 @@ nonisolated enum AgentActivityOrb {
       .orange: (RGB(0.95, 0.52, 0.12), RGB(0.78, 0.36, 0.02)), .red: (RGB(0.85, 0.17, 0.12), RGB(0.66, 0.08, 0.05)),
       .green: (RGB(0.06, 0.55, 0.26), RGB(0.02, 0.42, 0.18)), .blue: (RGB(0.1, 0.45, 0.95), RGB(0.02, 0.28, 0.72)),
     ],
-    hot: [.green: (RGB(0.36, 0.86, 0.52), RGB(0.22, 0.76, 0.40)), .red: (RGB(1.0, 0.46, 0.36), RGB(0.96, 0.32, 0.24))]
+    hot: [.blue: (RGB(0.42, 0.70, 1.0), RGB(0.26, 0.56, 0.96)), .red: (RGB(1.0, 0.46, 0.36), RGB(0.96, 0.32, 0.24))]
   )
 
   // The layer's look: glow sigma (cells), unlit grid, dot scale, glow strength and its light-mode share.
