@@ -35,7 +35,7 @@ struct TokenActivityTouch: UIViewRepresentable {
       accessibilityElementsHidden = true
       addSubview(exclusionSpace)
       let hold = UILongPressGestureRecognizer(target: self, action: #selector(track(_:)))
-      hold.minimumPressDuration = 0.18
+      hold.minimumPressDuration = 0.1
       addGestureRecognizer(pan)
       addGestureRecognizer(hold)
       addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
