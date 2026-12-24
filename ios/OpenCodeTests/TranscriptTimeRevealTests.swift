@@ -31,6 +31,22 @@ import UIKit
     #expect(decide(-12, 3, heldFor: 0.6) == .fail)
   }
 
+  @MainActor @Test func aTouchOnACodeBlockNeverBegins() {
+    let list = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
+    let row = UIView(frame: CGRect(x: 0, y: 100, width: 400, height: 300))
+    let code = UIScrollView(frame: CGRect(x: 0, y: 100, width: 400, height: 80))
+    let text = UITextView(frame: CGRect(x: 0, y: 220, width: 400, height: 40))
+    code.contentSize = CGSize(width: 400, height: 80)
+    row.addSubview(code)
+    row.addSubview(text)
+    list.addSubview(row)
+    #expect(TranscriptTimePan.startsOnBand(CGPoint(x: 200, y: 240), in: list))
+    #expect(TranscriptTimePan.startsOnBand(CGPoint(x: 380, y: 190), in: list))
+    #expect(!TranscriptTimePan.startsOnBand(CGPoint(x: 200, y: 150), in: list))
+    #expect(!TranscriptTimePan.startsOnBand(CGPoint(x: 200, y: 340), in: list))
+    #expect(!TranscriptTimePan.startsOnBand(CGPoint(x: 200, y: 500), in: list))
+  }
+
   @Test func rowsTakeTheirOwnTimeAndAPromptWithoutOneTakesItsReplys() {
     let sent = now.addingTimeInterval(-600)
     let answered = now.addingTimeInterval(-500)

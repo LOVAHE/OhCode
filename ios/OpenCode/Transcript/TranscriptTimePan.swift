@@ -30,6 +30,18 @@ final class TranscriptTimePan: UIPanGestureRecognizer, UIGestureRecognizerDelega
     return .begin
   }
 
+  static func startsOnBand(_ point: CGPoint, in list: UIView) -> Bool {
+    func holdsBand(_ view: UIView) -> Bool {
+      view.subviews.contains { child in
+        guard let scroller = child as? UIScrollView, !(scroller is UITextView) else { return holdsBand(child) }
+        let frame = scroller.convert(scroller.bounds, to: list)
+        let padding = TranscriptBandStyle.verticalPadding
+        return point.y >= frame.minY - padding && point.y <= frame.maxY + padding
+      }
+    }
+    return list.subviews.contains { !$0.isHidden && $0.frame.contains(point) && holdsBand($0) }
+  }
+
   func takeTouch() {
     BackSwipeRules.isolate(touches, except: self)
   }
@@ -45,6 +57,7 @@ final class TranscriptTimePan: UIPanGestureRecognizer, UIGestureRecognizerDelega
     }
     let hitView = view.hitTest(touch.location(in: view), with: event)
     claimed = BackSwipeRules.scrollerClaims(from: hitView).leftward || BackSwipeRules.controlClaims(hitView)
+      || Self.startsOnBand(touch.location(in: view), in: view)
     initialLocation = touch.location(in: nil)
     touchDownTime = touch.timestamp
     hasChosen = false
