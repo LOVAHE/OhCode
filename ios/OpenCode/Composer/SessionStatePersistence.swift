@@ -13,17 +13,48 @@ nonisolated struct PersistedSessionState: Codable, Equatable, Sendable {
     var isEmpty: Bool { formAnswers.isEmpty && answerDrafts.isEmpty && questionPageIndices.isEmpty }
   }
 
+  struct List: Codable, Equatable, Sendable {
+    struct Item: Codable, Equatable, Sendable {
+      var id: UUID
+      var text: String
+      var attachments: [PersistedComposerState.AttachmentRecord]
+      var files: [PersistedComposerState.UploadedFileRecord]
+      var location: SharedLocation?
+      var chips: [ComposerAutocompleteChip]
+    }
+
+    var items: [Item]
+    var isOpen: Bool
+
+    init?(_ list: ComposerList) {
+      guard !list.items.isEmpty else { return nil }
+      isOpen = list.isOpen
+      items = list.items.map { item in
+        Item(
+          id: item.id,
+          text: item.draft.text,
+          attachments: item.draft.attachments.map(PersistedComposerState.AttachmentRecord.init),
+          files: item.draft.files.compactMap(PersistedComposerState.UploadedFileRecord.init),
+          location: item.draft.location,
+          chips: item.draft.chips
+        )
+      }
+    }
+  }
+
   /// A write: `requests` is nil while the screen knows of no pending
   /// request (not loaded yet, or all answered), which keeps what was saved.
   struct Update: Equatable, Sendable {
     var pendingModel: OpenCodeModelRef?
     var requests: RequestAnswers?
+    var list: ComposerList?
   }
 
   var pendingModel: OpenCodeModelRef?
   var requests = RequestAnswers()
+  var list: List?
 
-  var isEmpty: Bool { pendingModel == nil && requests.isEmpty }
+  var isEmpty: Bool { pendingModel == nil && requests.isEmpty && list == nil }
 }
 
 nonisolated struct SessionStateRecord: Codable, Equatable, Sendable {
@@ -44,7 +75,8 @@ nonisolated extension PersistedComposerState {
     var records = sessionStates ?? []
     let index = records.firstIndex { $0.serverID == serverID && $0.sessionID == sessionID }
     let old = index.map { records[$0].state } ?? PersistedSessionState()
-    let new = PersistedSessionState(pendingModel: update.pendingModel, requests: update.requests ?? old.requests)
+    let list = if let updated = update.list { PersistedSessionState.List(updated) } else { old.list }
+    let new = PersistedSessionState(pendingModel: update.pendingModel, requests: update.requests ?? old.requests, list: list)
     guard new != old else { return false }
     if let index {
       if new.isEmpty {
@@ -87,7 +119,8 @@ extension SessionFeature.State {
         pendingModel: pendingModel,
         requests: knowsRequests
           ? .init(formAnswers: formAnswers, answerDrafts: answerDraftsIncludingBar, questionPageIndices: questionPageIndices)
-          : nil
+          : nil,
+        list: hasRestoredList ? list : nil
       )
     )
   }

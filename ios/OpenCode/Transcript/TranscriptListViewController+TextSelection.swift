@@ -50,6 +50,7 @@ extension TranscriptListViewController {
     listView.selectionOwnsHold = { [weak self] in self?.holdSelects(at: $0) ?? false }
     selection.onCopy = { [weak self] in self?.send(.copyTextTapped($0)) }
     selection.onQuote = { [weak self] in self?.send(.quoteTextTapped($0)) }
+    selection.onList = { [weak self] in self?.send(.list(.quoteTapped($0))) }
     selection.onDragMoved = { [weak self] in self?.selectionDragMoved(windowPoint: $0) }
     selection.onDragEnded = { [weak self] in self?.selectionDragEnded() }
     selection.onActiveChanged = { [weak self] in self?.replySelectionActiveChanged($0) }

@@ -258,6 +258,9 @@ nonisolated struct PersistedComposerState: Codable, Equatable, Sendable {
     for item in undelivered {
       for attachment in item.pending.attachments { ids.insert(attachment.id) }
     }
+    for record in sessionStates ?? [] {
+      for item in record.state.list?.items ?? [] { ids.formUnion(item.attachments.map(\.id)) }
+    }
     return ids
   }
 

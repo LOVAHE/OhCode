@@ -235,6 +235,8 @@ extension SessionFeature {
       state.supersedeRunWork()
       state.autocomplete = ComposerAutocompleteState()
       state.setSessionComposer(state.familyDrafts[selected.id] ?? .init())
+      state.list = .init()
+      state.hasRestoredList = false
       state.holdsSharedItems = false
       // Answering, the bar and its recording stay as they are.
       if let carried, !state.isAnsweringRequest { state.adoptDictation(carried) }

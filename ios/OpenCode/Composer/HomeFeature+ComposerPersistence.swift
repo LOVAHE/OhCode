@@ -159,6 +159,10 @@ extension HomeFeature.State {
     let cardComposer = detail.sessionComposer
     let key = SharedDraftTarget(sessionID: detail.session?.id)
     @Dependency(\.composerPersistence) var composerPersistence
+    if let session = detail.session {
+      detail.list = composerPersistence.loadList(server.persistenceID, session.id)
+      detail.hasRestoredList = true
+    }
     for (memberID, draft) in detail.catchUpFamilyDrafts where !draft.isEmpty && memberID != detail.session?.id {
       let memberKey = SharedDraftTarget(sessionID: memberID)
       let waiting = sharedDrafts.removeValue(forKey: memberKey)
@@ -201,6 +205,10 @@ extension HomeFeature.State {
     guard catchUp == nil, detail.readsOnView else { return }
     restorePersistedPick(into: &detail)
     @Dependency(\.composerPersistence) var composerPersistence
+    if let session = detail.session, !detail.hasRestoredList {
+      detail.list = composerPersistence.loadList(server.persistenceID, session.id)
+      detail.hasRestoredList = true
+    }
     @Dependency(\.promptOutbox) var promptOutbox
     if detail.session == nil {
       let outboxEntries = composerPersistence.loadOutbox(server.persistenceID, nil)

@@ -42,6 +42,12 @@ extension SessionFeature {
       // No finger asked for it: no tap.
       return sendComposer(delivery: .steer, isDeferred: true, in: &state)
 
+    case let .list(action):
+      return reduceList(&state, action)
+
+    case .sendTapped where state.addsToList:
+      return .merge(releaseDictationHold(.sent), addToList(&state))
+
     case .sendTapped, .queueTapped:
       let delivery: OpenCodeDelivery = if case .queueTapped = action { .queue }
         else if state.isEditingQueuedMessage, state.isRunning { .queue }
@@ -271,6 +277,7 @@ extension SessionFeature {
     in state: inout State
   ) -> Effect<Action> {
     state.dictationSendPending = false
+    state.listAwaitsUploads = false
     // The bar is a pending request's answer: Send answers it.
     if state.isAnsweringRequest { return sendRequestBar(&state) }
     // Earlier sends still on their way never hold this one up: the

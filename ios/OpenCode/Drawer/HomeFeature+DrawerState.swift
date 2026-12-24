@@ -787,6 +787,7 @@ extension SessionFeature.Action {
   var sendsComposer: Bool {
     switch self {
     case .sendTapped, .queueTapped, .deferredSendReady, .sharedSendRequested: true
+    case let .list(action): action.sends
     default: false
     }
   }

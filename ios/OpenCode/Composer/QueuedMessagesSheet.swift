@@ -16,6 +16,9 @@ struct QueuedMessagesSheet: View {
   let onEdit: (String) -> Void
   let onCancel: (String) -> Void
   let onClose: () -> Void
+  var title = "Queued Messages"
+  var onMove: ((IndexSet, Int) -> Void)?
+  var onSendAll: (() -> Void)?
 
   @Environment(\.accessibilityReduceMotion) private var reducedMotion
   /// Each row's measured height, by message.
@@ -50,6 +53,7 @@ struct QueuedMessagesSheet: View {
           .listRowSeparator(.hidden, edges: index == 0 ? .top : [])
           .listRowSeparator(.hidden, edges: index == messages.count - 1 ? .bottom : [])
         }
+        .onMove(perform: onMove)
         if messages.isEmpty {
           VStack(spacing: 8) {
             Image(systemName: "tray")
@@ -75,13 +79,21 @@ struct QueuedMessagesSheet: View {
       .animation(Motion.layout.animation(reduceMotion: reducedMotion), value: messages.map(\.id))
       .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { chrome = $0 }
       .accessibilityIdentifier("queued-message-list")
-      .navigationTitle("Queued Messages")
-      .screenName("Queued Messages")
+      .navigationTitle(title)
+      .screenName(title)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
           Button(role: .close, action: onClose)
             .accessibilityIdentifier("queued-messages-close")
+        }
+        if let onSendAll {
+          ToolbarItem(placement: .bottomBar) {
+            Button("Send All", action: onSendAll)
+              .buttonStyle(.glassProminent)
+              .tint(ThemePalette.accent)
+              .accessibilityIdentifier("message-list-send-all")
+          }
         }
       }
     }

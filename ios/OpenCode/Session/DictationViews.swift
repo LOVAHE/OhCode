@@ -138,6 +138,7 @@ struct DictationScopeBar: View {
   let pose: DictationBarPose
   /// Mid-run, Send steers and touch and hold offers Steer and Queue.
   let isRunning: Bool
+  var isListing = false
   /// The mic's frame, in the bar's own coordinates.
   let micCenter: CGPoint?
   let onStop: () -> Void
@@ -285,7 +286,7 @@ struct DictationScopeBar: View {
   @ViewBuilder
   private func sendSlot(_ p: DictationBarPose) -> some View {
     let label = roundLabel(
-      "arrow.up",
+      isListing ? "text.append" : "arrow.up",
       font: .body.weight(.medium),
       foreground: ThemePalette.sendButtonForeground,
       background: ThemePalette.sendButtonBackground,

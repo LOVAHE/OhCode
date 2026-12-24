@@ -82,6 +82,7 @@ nonisolated struct ComposerPersistence: Sendable {
   var settlePrompts: @Sendable (_ messageIDs: Set<String>) -> Void
   var loadSessionState: @Sendable (_ serverID: String, _ sessionID: String) -> PersistedSessionState? = { _, _ in nil }
   var scheduleSessionState: @Sendable (_ serverID: String, _ sessionID: String, _ update: PersistedSessionState.Update) -> Void
+  var loadList: @Sendable (_ serverID: String, _ sessionID: String) -> ComposerList = { _, _ in .init() }
   var removeSession: @Sendable (_ serverID: String, _ sessionID: String?) -> Void
   var removeServer: @Sendable (_ serverID: String) -> Void
   var flush: @Sendable () async -> Void
@@ -200,6 +201,9 @@ nonisolated extension ComposerPersistence: DependencyKey, TestDependencyKey {
       },
       scheduleSessionState: { serverID, sessionID, update in
         writer.scheduleSessionState(serverID: serverID, sessionID: sessionID, update: update)
+      },
+      loadList: { serverID, sessionID in
+        writer.loadList(serverID: serverID, sessionID: sessionID)
       },
       removeSession: { serverID, sessionID in
         writer.removeSession(serverID: serverID, sessionID: sessionID)
@@ -642,8 +646,29 @@ private nonisolated final class ComposerPersistenceWriter: Sendable {
 
   func scheduleSessionState(serverID: String, sessionID: String, update: PersistedSessionState.Update) {
     let timestamp = now()
-    mutateLoaded { _, current in
-      current.applySessionState(update, serverID: serverID, sessionID: sessionID, at: timestamp)
+    mutateLoaded { state, current in
+      guard current.applySessionState(update, serverID: serverID, sessionID: sessionID, at: timestamp) else { return false }
+      cacheAttachments(update.list?.items.flatMap(\.draft.attachments) ?? [], in: &state)
+      return true
+    }
+  }
+
+  func loadList(serverID: String, sessionID: String) -> ComposerList {
+    state.withLock { state in
+      guard let list = ensureLoaded(&state)?.sessionStates?
+        .first(where: { $0.serverID == serverID && $0.sessionID == sessionID })?.state.list else { return ComposerList() }
+      var restored = ComposerList(isOpen: list.isOpen)
+      for item in list.items {
+        let draft = SessionFeature.State.DraftState(
+          text: item.text,
+          attachments: item.attachments.compactMap { restoreAttachment($0, state: &state) },
+          files: item.files.map(restoreUploadedFile),
+          location: item.location,
+          chips: item.chips
+        )
+        restored.items.append(.init(id: item.id, draft: draft))
+      }
+      return restored
     }
   }
 

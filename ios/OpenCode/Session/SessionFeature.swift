@@ -139,6 +139,9 @@ struct SessionFeature {
     /// send. UIKit uses the generation as an edge-trigger for choreography.
     var lastSentItemID: String?
     var sendGeneration = 0
+    var list = ComposerList()
+    var hasRestoredList = false
+    var listAwaitsUploads = false
     var draft = "" {
       didSet {
         if nonSendNewlineDraft != draft {
@@ -595,6 +598,7 @@ struct SessionFeature {
     /// Sends the Send Later share the composer took (`sharedSend`).
     case sharedSendRequested
     case queueTapped
+    case list(ComposerListAction)
     case returnKeyTapped
     case commandReturnTapped
     case nonSendNewlineInserted(String)

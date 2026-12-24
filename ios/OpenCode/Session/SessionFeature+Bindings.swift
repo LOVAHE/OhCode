@@ -67,7 +67,7 @@ extension SessionFeature {
          .acceptedTranscriptUpdated, .eventStreamConnected, .contentBatch, .messageInvalidated,
          .externalRunStateChanged, .transcriptBrowsingChanged, .renderedWindowSettled, .newMessagesPassed, .newMessagesFit,
          .showEarlierTapped, .fillEarlierHistory, .earlierHistoryResponse, .cachedTailLoaded, .cachedHistoryLoaded,
-         .sendTapped, .sendToTapped, .sharedSendRequested, .queueTapped, .returnKeyTapped, .commandReturnTapped, .nonSendNewlineInserted, .dictation, .sceneActiveChanged,
+         .sendTapped, .sendToTapped, .sharedSendRequested, .queueTapped, .list, .returnKeyTapped, .commandReturnTapped, .nonSendNewlineInserted, .dictation, .sceneActiveChanged,
          .sceneEnteredBackground, .pollingPauseChanged, .browser, .linkMenu, .linkTapped,
          .universalLinkResponse, .sessionLinksAppeared, .visibleScreenChanged, .deferredSendReady, .interruptTapped, .interruptAcknowledged,
          .interruptFailed, .interruptResumed, .runStateRead, .strandedSteerSendFailed, .sessionCreated,

@@ -647,6 +647,7 @@ struct ComposerControlLabel: View {
 /// One fixed control: composite the enabled disc and arrow before dimming it,
 /// so the black arrow stays black as the empty button fades to 30%.
 struct ComposerSendLabel: View {
+  var systemImage = "arrow.up"
   let enabled: Bool
   let showsProgress: Bool
   let reducedMotion: Bool
@@ -654,7 +655,7 @@ struct ComposerSendLabel: View {
 
   var body: some View {
     ComposerControlLabel(
-      systemImage: "arrow.up", showsProgress: showsProgress,
+      systemImage: systemImage, showsProgress: showsProgress,
       font: .body.weight(.medium), foreground: ThemePalette.sendButtonForeground,
       background: AnyShapeStyle(ThemePalette.sendButtonBackground), reducedMotion: reducedMotion,
       visualOffsetX: visualOffsetX

@@ -47,6 +47,7 @@ struct SessionView: View {
   @State var attachmentError: String?
   @ScaledMetric(relativeTo: .subheadline) var locationFooterHeight = SharedLocationCard.defaultCompactFooterHeight
   @State var showsQueuedMessages = false
+  @State var showsList = false
   @State var showsBackgroundWork = false
   /// The queued-messages sheet zooms out of the pill that opens it.
   @Namespace var queuedMessagesZoom

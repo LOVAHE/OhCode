@@ -310,6 +310,7 @@ extension SessionView {
     let label = Group {
       if persistentSend {
         ComposerSendLabel(
+          systemImage: store.addsToList ? "text.append" : "arrow.up",
           enabled: control == .send(enabled: true),
           showsProgress: store.isWaitingForUploads,
           reducedMotion: reducedMotion, visualOffsetX: visualOffset
@@ -331,8 +332,14 @@ extension SessionView {
       }
     }
     return Group {
-      if steers {
-        DeliveryMenu(onSend: { sendMessage($0 == .queue ? .queueTapped : .sendTapped) }) { label }
+      if control == .send(enabled: true), steers || store.offersList {
+        ComposerSendMenu(
+          isRunning: steers,
+          isListing: store.addsToList,
+          offersList: store.offersList,
+          hasList: !store.list.items.isEmpty,
+          onSend: { sendMessage($0) }
+        ) { label }
       } else if control == .mic {
         holdToDictateButton { label }
       } else if control == .stop {
@@ -355,10 +362,11 @@ extension SessionView {
     .accessibilityIdentifier(control.accessibilityLabel)
     .accessibilityLabel(
       store.isWaitingForUploads ? "Sending after uploads finish"
+         : persistentSend && store.addsToList ? "Add to List"
          : steers ? "Steer message" : persistentSend ? "Send" : control.accessibilityLabel
     )
     .accessibilityHint(
-      steers ? "Steers at the next step. Touch and hold to queue after this response."
+      steers && !store.addsToList ? "Steers at the next step. Touch and hold to queue after this response."
         : control == .mic ? "Touch and hold to record, then let go to add the words to your message" : ""
     )
     .accessibilityValue(control == .stop && store.isInterrupting ? "Stopping" : "")
@@ -398,7 +406,7 @@ extension SessionView {
         sendDictation(.steer)
       } label: {
         ComposerControlLabel(
-          systemImage: "arrow.up",
+          systemImage: store.addsToList ? "text.append" : "arrow.up",
           showsProgress: false,
           font: .body.weight(.medium),
           foreground: ThemePalette.sendButtonForeground,

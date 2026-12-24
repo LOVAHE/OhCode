@@ -74,6 +74,7 @@ final class TranscriptReplySelectionView: UIView, UITextInput, UITextSelectionDi
   weak var listView: UIView?
   var onCopy: (String) -> Void = { _ in }
   var onQuote: (String) -> Void = { _ in }
+  var onList: (String) -> Void = { _ in }
   /// A drag moved to `point` in the window (the list autoscrolls near its edges).
   var onDragMoved: (CGPoint) -> Void = { _ in }
   var onDragEnded: () -> Void = {}
@@ -391,6 +392,11 @@ final class TranscriptReplySelectionView: UIView, UITextInput, UITextSelectionDi
         guard let self else { return }
         clearSelection()
         onQuote(quoted)
+      })
+      actions.append(UIAction(title: "Add to List", image: UIImage(systemName: "list.bullet")) { [weak self] _ in
+        guard let self else { return }
+        clearSelection()
+        onList(quoted)
       })
     }
     if range.length < document.length {

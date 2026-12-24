@@ -77,6 +77,7 @@ extension SessionFeature {
   func restorePersistedComposer(_ state: inout State) {
     promptOutbox.bind(composerPersistence)
     undeliveredPrompts.bind(composerPersistence)
+    restoreList(&state)
     let serverID = state.server.persistenceID
     if state.readsOnView,
        state.sessionComposer.isEmpty,

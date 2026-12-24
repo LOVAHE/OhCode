@@ -161,6 +161,7 @@ extension SessionFeature {
       if !composerWatch.attachments.isEmpty || !state.imageUploads.isEmpty {
         effects.append(scheduleImageUploads(&state))
       }
+      if state.list.isOpen, state.list.items.isEmpty, !state.hasPromptContent, !state.hasLiveDictation { state.list.isOpen = false }
     }
     if old.persistedSessionWatch != state.persistedSessionWatch {
       effects.append(reconcilePersistedSession(from: old.persistedSessionWatch, in: &state))

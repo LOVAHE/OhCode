@@ -129,11 +129,13 @@ extension SessionView {
       // area widens to the same small margin at its sides.
       .modifier(ComposerKeyboardSpacing(sides: (composerSideMargin, composerKeyboardSideMargin), safeBottom: composerSafeBottom))
       .sheet(isPresented: $showsQueuedMessages) { queuedMessagesSheet }
+      .sheet(isPresented: $showsList) { listSheet }
   }
 
   private var composerPills: some View {
     composerPillStack
       .animation(composerColumnAnimation(opening: !queuedMessages.isEmpty), value: queuedMessages.map(\.id))
+      .animation(composerColumnAnimation(opening: !store.list.items.isEmpty), value: store.list.items.isEmpty)
       .animation(composerColumnAnimation(opening: store.showsTodoProgress), value: store.showsTodoProgress)
       .animation(composerColumnAnimation(opening: store.hasBackgroundWork), value: store.hasBackgroundWork)
       .animation(composerColumnAnimation(opening: store.offersSendTo), value: store.offersSendTo)
@@ -201,7 +203,7 @@ extension SessionView {
   }
 
   var hasComposerPills: Bool {
-    store.hasBackgroundWork || !queuedMessages.isEmpty || store.showsTodoProgress
+    store.hasBackgroundWork || !queuedMessages.isEmpty || !store.list.items.isEmpty || store.showsTodoProgress
       || store.offersSendTo
   }
 
@@ -212,12 +214,13 @@ extension SessionView {
   @ViewBuilder private var composerPillStack: some View {
     let hasWork = store.hasBackgroundWork
     let hasQueued = !queuedMessages.isEmpty
+    let hasList = !store.list.items.isEmpty
     let hasTodo = store.showsTodoProgress
     let offersSendTo = store.offersSendTo
-    if hasWork || hasQueued || hasTodo || offersSendTo {
+    if hasWork || hasQueued || hasList || hasTodo || offersSendTo {
       ComposerPillRows(
         hasActivity: hasWork || offersSendTo,
-        hasQueued: hasQueued || hasTodo,
+        hasQueued: hasQueued || hasList || hasTodo,
         activity: {
           if hasWork {
             backgroundActivity
@@ -238,6 +241,7 @@ extension SessionView {
           HStack(spacing: 8) {
             if hasTodo { todoActivity }
             if hasQueued { queuedActivity }
+            if hasList { listActivity }
           }
         },
         queuedProbe: {
@@ -245,6 +249,10 @@ extension SessionView {
             if hasTodo { BackgroundWorkCapsuleSpace(content: .todoProgress(store.todoProgress)) }
             if hasQueued {
               ComposerPillLabel(title: "\(queuedMessages.count) queued", rolls: true) { Image(systemName: "text.bubble") }
+                .environment(\.isRollingNumberSizingOnly, true)
+            }
+            if hasList {
+              ComposerPillLabel(title: Self.listTitle(store.list.items.count), rolls: true) { Image(systemName: "list.bullet") }
                 .environment(\.isRollingNumberSizingOnly, true)
             }
           }
@@ -280,6 +288,17 @@ extension SessionView {
       return
     }
     guard store.canSendPrompt, !store.hasPendingRequests else { return }
+    let lists = switch action {
+    case .list(.sendDraftTapped), .queueTapped: false
+    case .list: true
+    default: store.addsToList
+    }
+    if lists {
+      let input = scrollEdgeBridge.sendTransition.input as? ImagePasteTextView
+      input?.finishInputSessionForProgrammaticSend(keepingFocus: true)
+      withAnimation(input?.sendShrinkAnimation(reduceMotion: reducedMotion)) { store.send(action) }
+      return
+    }
     // A send that waits for uploads lands later; the flight would snapshot now.
     let flies = !store.isUploadingFiles && (store.session != nil || store.draftProject != nil)
     if flies { scrollEdgeBridge.sendTransition.prepare(reduceMotion: reducedMotion, attachments: store.pendingAttachments) }
@@ -316,7 +335,7 @@ extension SessionView {
   /// dictation sends lift straight from their slots; folded sends fall back to
   /// `composerFrame`.
   func sendDictation(_ delivery: OpenCodeDelivery = .steer) {
-    if delivery != .queue, store.dictationHold == nil, !store.isUploadingFiles,
+    if delivery != .queue, !store.addsToList, store.dictationHold == nil, !store.isUploadingFiles,
        let composer = scrollEdgeBridge.composerFrame {
       scrollEdgeBridge.sendTransition.images.rememberSources(store.pendingAttachments, relativeTo: composer)
     } else {
@@ -967,7 +986,8 @@ extension SessionView {
             DictationScopeBar(
               pose: dictationPose(hold),
               // The bar's ↑ answers the request; it never steers.
-              isRunning: store.isRunning && bar == nil,
+              isRunning: store.isRunning && bar == nil && !store.addsToList,
+              isListing: store.addsToList,
               micCenter: dictationMicFrame == .zero || dictationBarFrame == .zero ? nil : CGPoint(
                 x: dictationMicFrame.midX - dictationBarFrame.minX,
                 y: dictationMicFrame.midY - dictationBarFrame.minY

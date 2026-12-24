@@ -128,7 +128,9 @@ extension SessionFeature {
       let composer = state.draftState
       state.draftState = sending.draft
       let voice = voiceAttachment(audio, base: sending.base, in: state)
-      let send = sendComposer(delivery: sending.delivery, isDeferred: true, keepsDictation: true, voice: voice, in: &state)
+      let send = state.addsToList && sending.delivery == .steer
+        ? addToList(&state, isDeferred: true, keepsDictation: true)
+        : sendComposer(delivery: sending.delivery, isDeferred: true, keepsDictation: true, voice: voice, in: &state)
       state.draftState = composer
       return send
 
@@ -166,6 +168,10 @@ extension SessionFeature {
       return .merge(stop, .send(.deferredSendReady(delivery, voice: voice)))
 
     case let .deferredSendReady(delivery, voice):
+      if state.addsToList && state.dictationSendPending && delivery == .steer
+        || state.listAwaitsUploads && state.offersList && !state.isAnsweringRequest {
+        return addToList(&state, isDeferred: true)
+      }
       return sendComposer(delivery: delivery, isDeferred: true, voice: voice, in: &state)
 
     default:

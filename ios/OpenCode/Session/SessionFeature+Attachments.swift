@@ -138,7 +138,8 @@ extension SessionFeature {
       attachments.contains { $0.mediaHash == hash }
     }
     if holds(state.pendingAttachments) || holds(state.parkedComposer?.attachments ?? [])
-      || holds(state.sendingDictation?.draft.attachments ?? []) {
+      || holds(state.sendingDictation?.draft.attachments ?? [])
+      || state.list.items.contains(where: { holds($0.draft.attachments) }) {
       return true
     }
     if state.failedSends.contains(where: { holds($0.pending.attachments) }) { return true }
