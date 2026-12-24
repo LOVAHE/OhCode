@@ -114,7 +114,7 @@ extension SessionFeature {
       state.sendingDictation = nil
       guard errorMessage == nil else {
         haptics.play(.error)
-        return .none
+        return sending.draft == .init() ? .none : keepUnsent(sending, in: &state)
       }
       // Sent only into the session it was sent in, while the user is here
       // to see it; otherwise its words wait as a draft in that session.

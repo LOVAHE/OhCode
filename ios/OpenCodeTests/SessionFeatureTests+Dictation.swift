@@ -657,6 +657,32 @@ extension SessionFeatureTests {
     await store.skipInFlightEffects()
   }
 
+  @Test func aFailedFinalizingMessageKeepsItsWords() async {
+    let root = testSession(id: "ses_root", title: "Root")
+    let (firstWords, first) = AsyncThrowingStream<String, Error>.makeStream()
+    let (secondWords, _) = AsyncThrowingStream<String, Error>.makeStream()
+    let streams = LockIsolated([firstWords, secondWords])
+    let store = TestStore(initialState: makeState(session: root)) { SessionFeature() } withDependencies: {
+      $0.dictation.start = { _ in streams.withValue { $0.removeFirst() } }
+      $0.openCodeClient.sendPrompt = { _, _, _, _, _, _, _ in Issue.record("A failed message must not send") }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+
+    await store.send(.micPressBegan)
+    await store.receive(.dictationReady)
+    first.yield("first message")
+    await store.receive(.dictationUpdated("first message"))
+    await store.send(.micPressLocked)
+    await store.send(.dictationSendTapped)
+    await store.send(.micPressBegan)
+    await store.receive(.dictationReady)
+    first.finish(throwing: URLError(.timedOut))
+    await store.receive(\.dictationStopped)
+    #expect(store.state.sendingDictation == nil)
+    #expect(store.state.draft.contains("first message"))
+    await store.skipInFlightEffects()
+  }
+
   /// A live call or recording carries the screen's identity to another
   /// session, so the previous session's loops stop when this one's task
   /// starts, and its family response, still in flight, is ignored.
