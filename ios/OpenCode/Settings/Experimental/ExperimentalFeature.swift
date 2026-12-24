@@ -35,6 +35,7 @@ nonisolated enum ExperimentalFeature: String, CaseIterable, Identifiable, Sendab
   /// permission or share data, which stay a choice of their own, and for
   /// switches outside the pane.
   var joinsAll: Bool { row.joinsAll && group != nil }
+  var startsOn: Bool { self == .nativeMermaid }
 
   /// Whether this experiment is on in a view (`@Shared(.experimental(self))`
   /// or `OPENCODE_LAB_EXPERIMENTS` in DEBUG/PERF lab runs).

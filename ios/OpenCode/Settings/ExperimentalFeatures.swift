@@ -62,7 +62,7 @@ nonisolated extension ExperimentalFeature {
 extension SharedKey where Self == AppStorageKey<Bool>.Default {
   /// One experimental feature's switch, off by default.
   nonisolated static func experimental(_ feature: ExperimentalFeature) -> Self {
-    Self[.appStorage("experimental-\(feature.rawValue)"), default: false]
+    Self[.appStorage("experimental-\(feature.rawValue)"), default: feature.startsOn]
   }
 }
 
@@ -123,7 +123,8 @@ private nonisolated final class ExperimentalFeaturesCache: Sendable {
     }
     if let hit = lookup.hit { return hit }
     // Match `@Shared(.appStorage)` boolean decoding so string values like "YES" stay false.
-    let value = defaults.object(forKey: "experimental-\(feature.rawValue)") as? Bool ?? false
+    let stored = defaults.object(forKey: "experimental-\(feature.rawValue)")
+    let value = stored == nil ? feature.startsOn : stored as? Bool ?? false
     state.withLock { state in
       guard state.generation == lookup.generation else { return }
       if state.entries.count > 16 {

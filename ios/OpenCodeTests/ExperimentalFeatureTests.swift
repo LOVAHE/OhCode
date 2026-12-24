@@ -22,13 +22,13 @@ struct ExperimentalFeatureTests {
   }
 
   /// No experiment starts on: graduated features have no switch at all.
-  @Test func everyExperimentIsOffUntilSwitchedOn() {
+  @Test func onlyNativeMermaidStartsOn() {
     let fresh = UserDefaults(suiteName: "experimental-fresh-\(UUID().uuidString)")!
     withDependencies {
       $0.defaultAppStorage = fresh
     } operation: {
       for feature in ExperimentalFeature.allCases {
-        #expect(ExperimentalFeatures.liveValue(feature) == false, "\(feature) starts off")
+        #expect(ExperimentalFeatures.liveValue(feature) == (feature == .nativeMermaid), "\(feature)")
       }
     }
   }

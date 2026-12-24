@@ -26,7 +26,7 @@ struct NativeMermaidTests {
 
   // MARK: - Experimental Toggle
 
-  @Test @MainActor func nativeMermaidToggleDefaultsOffAndRespectsAppStore() {
+  @Test @MainActor func nativeMermaidToggleDefaultsOnAndRespectsAppStore() {
     let defaults = UserDefaults(suiteName: "native-mermaid-\(UUID().uuidString)")!
     withDependencies {
       $0.defaultAppStorage = defaults
@@ -34,12 +34,16 @@ struct NativeMermaidTests {
       #expect(ExperimentalFeature.nativeMermaid.group == .transcript)
       #expect(ExperimentalFeature.nativeMermaid.title == "Native Mermaid")
       #expect(ExperimentalFeatures.testValue(.nativeMermaid) == false)
-      #expect(ExperimentalFeatures.liveValue(.nativeMermaid) == false)
 
       @Shared(.experimental(.nativeMermaid)) var enabled
-      #expect(enabled == false)
+      #expect(enabled)
+      #if !APP_STORE
+      #expect(ExperimentalFeatures.liveValue(.nativeMermaid))
+      #endif
+      $enabled.withLock { $0 = false }
+      #expect(defaults.object(forKey: "experimental-native-mermaid") as? Bool == false)
+      #expect(ExperimentalFeatures.liveValue(.nativeMermaid) == false)
       $enabled.withLock { $0 = true }
-      #expect(defaults.bool(forKey: "experimental-native-mermaid"))
 
       #if APP_STORE
       #expect(ExperimentalFeature.nativeMermaid.isActive(true) == false)

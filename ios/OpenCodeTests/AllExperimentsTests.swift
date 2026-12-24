@@ -77,7 +77,7 @@ struct AllExperimentsTests {
       await store.send(.allExperimentsChanged(false))
       await settle(store)
       for feature in ExperimentalGroup.allCases.flatMap(\.features) {
-        let expected = [ExperimentalFeature.hideModels, .mediaCarousel].contains(feature)
+        let expected = [ExperimentalFeature.hideModels, .mediaCarousel, .nativeMermaid].contains(feature)
         #expect(on(feature) == expected, "\(feature)")
       }
       #expect(defaults.object(forKey: "experimental-all-saved-hide-models") == nil, "nothing saved while it's off")
@@ -113,7 +113,7 @@ struct AllExperimentsTests {
   @Test func launchLeavesSwitchesAloneWhileAllIsOff() async {
     await withDefaults("launch-off") { defaults in
       ExperimentalFeature.adoptNewExperimentsIntoAll()
-      #expect(ExperimentalFeature.allCases.allSatisfy { !on($0) })
+      #expect(ExperimentalFeature.allCases.allSatisfy { on($0) == $0.startsOn })
       #expect(defaults.dictionaryRepresentation().keys.allSatisfy { !$0.hasPrefix("experimental-all-saved-") })
     }
   }
