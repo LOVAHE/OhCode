@@ -79,7 +79,7 @@ jobs:
             -skipMacroValidation -skipPackagePluginValidation \
             COMPILATION_CACHE_ENABLE_CACHING=YES \
             COMPILATION_CACHE_CAS_PATH="$HOME/ohcode-cache/cas" \
-            SWIFT_COMPILATION_MODE=incremental \
+            DEAD_CODE_STRIPPING=YES \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             > "$RUNNER_TEMP/xcodebuild.log" 2>&1
           status=$?
