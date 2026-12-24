@@ -139,6 +139,7 @@ struct DictationScopeBar: View {
   /// Mid-run, Send steers and touch and hold offers Steer and Queue.
   let isRunning: Bool
   var isListing = false
+  let sendMenu: SendMenu
   /// The mic's frame, in the bar's own coordinates.
   let micCenter: CGPoint?
   let onStop: () -> Void
@@ -297,7 +298,12 @@ struct DictationScopeBar: View {
         // Like the composer's Send mid-run. The bar takes no touches until
         // the recording locks, so only a fresh touch on ↑ opens the menu,
         // never a hold still on the mic.
-        DeliveryMenu(onSend: { delivery in guarded { onSend(delivery) } }) { label }
+        SendButton(
+          menu: sendMenu,
+          options: [.steer, .queue],
+          onSend: { guarded { onSend(.steer) } },
+          onChoose: { option in guarded { onSend(option == .queue ? .queue : .steer) } }
+        ) { label }
       } else {
         Button { guarded { onSend(.steer) } } label: { label }
       }
@@ -330,27 +336,6 @@ struct DictationScopeBar: View {
     .frame(width: diameter, height: diameter)
     .background(background, in: .circle)
     .openCodeTapTarget(minSize: slot)
-  }
-}
-
-/// Send during a run, in the composer and the dictation bar: a tap steers;
-/// touch and hold offers Steer and Queue. The choice is one-shot. A native
-/// menu button with a primary action, not a `.contextMenu`: a context menu
-/// loses its press whenever the run's updates redraw the composer.
-struct DeliveryMenu<Label: View>: View {
-  let onSend: (OpenCodeDelivery) -> Void
-  @ViewBuilder let label: Label
-
-  var body: some View {
-    Menu {
-      Button("Steer", systemImage: OpenCodeDelivery.steer.symbolName) { onSend(.steer) }
-      Button("Queue", systemImage: OpenCodeDelivery.queue.symbolName) { onSend(.queue) }
-    } label: {
-      label
-    } primaryAction: {
-      onSend(.steer)
-    }
-    .menuOrder(.fixed)
   }
 }
 

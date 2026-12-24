@@ -123,7 +123,7 @@ struct AttachmentMenuRows: View {
   }
 
   private func label(_ item: AttachmentMenuItem) -> AttachmentMenuRowLabel {
-    AttachmentMenuRowLabel(item: item, iconWidth: largeMenu ? iconWidth * 1.3 : iconWidth,
+    AttachmentMenuRowLabel(title: item.title, systemImage: item.systemImage, iconWidth: largeMenu ? iconWidth * 1.3 : iconWidth,
                            inset: iconInset, height: largeMenu ? rowHeight * PlusMenuTunables.menuRowHeight.value / 48 : rowHeight,
                            circularIcon: largeMenu)
   }
@@ -134,8 +134,9 @@ struct AttachmentMenuRows: View {
   }
 }
 
-private struct AttachmentMenuRowLabel: View {
-  let item: AttachmentMenuItem
+struct AttachmentMenuRowLabel: View {
+  let title: String
+  let systemImage: String
   let iconWidth: CGFloat
   let inset: CGFloat
   let height: CGFloat
@@ -143,13 +144,13 @@ private struct AttachmentMenuRowLabel: View {
 
   var body: some View {
     HStack(spacing: 12) {
-      Image(systemName: item.systemImage)
+      Image(systemName: systemImage)
         .font(.body)
         .frame(width: iconWidth)
         .frame(height: circularIcon ? iconWidth : nil)
         .background(circularIcon ? Color(.tertiarySystemFill) : .clear, in: .circle)
         .accessibilityHidden(true)
-      Text(item.title)
+      Text(title)
         .font(.body)
         .lineLimit(1)
       Spacer(minLength: 24)
@@ -165,7 +166,7 @@ private struct AttachmentMenuRowLabel: View {
 
 /// The system menus' highlight: a quiet fill concentric with the panel, for
 /// a press or a finger sliding over the row from +.
-private struct AttachmentMenuRowStyle: ButtonStyle {
+struct AttachmentMenuRowStyle: ButtonStyle {
   let isHighlighted: Bool
 
   func makeBody(configuration: Configuration) -> some View {

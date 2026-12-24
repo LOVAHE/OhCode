@@ -333,12 +333,11 @@ extension SessionView {
     }
     return Group {
       if control == .send(enabled: true), steers || store.offersList {
-        ComposerSendMenu(
-          isRunning: steers,
-          isListing: store.addsToList,
-          offersList: store.offersList,
-          hasList: !store.list.items.isEmpty,
-          onSend: { sendMessage($0) }
+        SendButton(
+          menu: sendMenu,
+          options: sendOptions(isRunning: steers),
+          onSend: { sendMessage() },
+          onChoose: { chooseSendOption($0) }
         ) { label }
       } else if control == .mic {
         holdToDictateButton { label }

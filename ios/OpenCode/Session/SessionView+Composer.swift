@@ -164,6 +164,7 @@ extension SessionView {
     dictationHold: SessionFeature.State.DictationHold? = nil,
     attachmentMenu: AttachmentMenuPhase = .closed,
     attachmentMenuTouching: Bool = false,
+    sendMenuOpen: Bool = false,
     photoSheetShown: Bool = false,
     plusCameraExpanded: Bool = false,
     showsBackgroundWork: Bool = false,
@@ -174,7 +175,7 @@ extension SessionView {
     controlFrames: [CGRect] = []
   ) -> Bool {
     let covered = dictationHold != nil || attachmentMenu != .closed || attachmentMenuTouching
-      || photoSheetShown || plusCameraExpanded
+      || sendMenuOpen || photoSheetShown || plusCameraExpanded
       || showsBackgroundWork || autocompleteShown
       || requestPanelTracking
     guard !covered else { return true }
@@ -191,6 +192,7 @@ extension SessionView {
       dictationHold: store.dictationHold,
       attachmentMenu: attachmentMenu,
       attachmentMenuTouching: attachmentMenuPress.isTouching,
+      sendMenuOpen: sendMenu.isOpen || dictationSendMenu.isOpen,
       photoSheetShown: photoSheet.isShown,
       plusCameraExpanded: plusCamera.expanded,
       showsBackgroundWork: showsBackgroundWork && backgroundWorkSection == .work,
@@ -988,6 +990,7 @@ extension SessionView {
               // The bar's ↑ answers the request; it never steers.
               isRunning: store.isRunning && bar == nil && !store.addsToList,
               isListing: store.addsToList,
+              sendMenu: dictationSendMenu,
               micCenter: dictationMicFrame == .zero || dictationBarFrame == .zero ? nil : CGPoint(
                 x: dictationMicFrame.midX - dictationBarFrame.minX,
                 y: dictationMicFrame.midY - dictationBarFrame.minY
@@ -1056,7 +1059,7 @@ extension SessionView {
     .onTapGesture(coordinateSpace: .named(AttachmentMenuAnchors.space)) { point in
       // The UIKit + press also reaches this ancestor's tap. It owns that
       // touch: opening or closing its menu must not change text focus.
-      guard !attachmentMenuAnchors.button.contains(point) else { return }
+      guard !attachmentMenuAnchors.button.contains(point), !sendMenu.button.contains(point) else { return }
       composerTapped(recording: recording)
     }
     .simultaneousGesture(

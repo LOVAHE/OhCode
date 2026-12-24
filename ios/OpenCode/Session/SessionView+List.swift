@@ -1,38 +1,24 @@
 import ComposableArchitecture
 import SwiftUI
 
-struct ComposerSendMenu<Label: View>: View {
-  let isRunning: Bool
-  let isListing: Bool
-  let offersList: Bool
-  let hasList: Bool
-  let onSend: (SessionFeature.Action) -> Void
-  @ViewBuilder let label: Label
-
-  var body: some View {
-    Menu {
-      if isRunning {
-        Button("Steer", systemImage: OpenCodeDelivery.steer.symbolName) { onSend(isListing ? .list(.sendDraftTapped) : .sendTapped) }
-        Button("Queue", systemImage: OpenCodeDelivery.queue.symbolName) { onSend(.queueTapped) }
-      } else if isListing {
-        Button("Send Now", systemImage: "arrow.up") { onSend(.list(.sendDraftTapped)) }
-      }
-      if offersList {
-        Button("Add to List", systemImage: "list.bullet") { onSend(.list(.addTapped)) }
-      }
-      if hasList {
-        Button("Send All", systemImage: "paperplane") { onSend(.list(.sendAllTapped(withDraft: true))) }
-      }
-    } label: {
-      label
-    } primaryAction: {
-      onSend(.sendTapped)
-    }
-    .menuOrder(.fixed)
-  }
-}
-
 extension SessionView {
+  func sendOptions(isRunning: Bool) -> [SendOption] {
+    var options: [SendOption] = isRunning ? [.steer, .queue] : store.addsToList ? [.sendNow] : []
+    if store.offersList { options.append(.addToList) }
+    if !store.list.items.isEmpty { options.append(.sendAll) }
+    return options
+  }
+
+  func chooseSendOption(_ option: SendOption) {
+    switch option {
+    case .steer: sendMessage(store.addsToList ? .list(.sendDraftTapped) : .sendTapped)
+    case .queue: sendMessage(.queueTapped)
+    case .sendNow: sendMessage(.list(.sendDraftTapped))
+    case .addToList: sendMessage(.list(.addTapped))
+    case .sendAll: sendMessage(.list(.sendAllTapped(withDraft: true)))
+    }
+  }
+
   static func listTitle(_ count: Int) -> String { "\(count) in List" }
 
   var listActivity: some View {

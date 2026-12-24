@@ -146,6 +146,8 @@ struct SessionView: View {
   @State var composerSwipeOwnership = ComposerSwipeOwnership()
   @State private var drawerPanExclusionSpace = DrawerPanExclusionSpace()
   @State var attachmentMenuPress = AttachmentMenuPress()
+  @State var sendMenu = SendMenu()
+  @State var dictationSendMenu = SendMenu()
   /// Close the attachment menu into a focused field: it had focus when the
   /// menu opened, or something was attached.
   @State var attachmentMenuRestoresFocus = false
@@ -474,6 +476,10 @@ struct SessionView: View {
       // over the header and transcript beneath them.
       .accessibilityHidden(plusMenuRests)
       }
+    }
+    .overlay {
+      SendMenuOverlay(menu: sendMenu)
+      SendMenuOverlay(menu: dictationSendMenu)
     }
     .coordinateSpace(.named(AttachmentMenuAnchors.space))
     .drawerPanExclusionSpace(drawerPanExclusionSpace)
