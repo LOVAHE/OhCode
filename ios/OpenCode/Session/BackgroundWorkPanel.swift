@@ -481,13 +481,13 @@ private struct BackgroundWorkPresentation: ViewModifier {
   ) -> some View {
     if kind == .todo {
       BackgroundWorkCapsuleLabel(content: content) {
-        AgentActivityGlyph(source: .todo(TodoActivity(status: todoActive ? .active : .pending, key: "capsule")), isPaused: !isDrawn || !todoRuns)
+        AgentActivityGlyph(source: .todo(TodoActivity(status: todoActive ? .active : .pending, key: "capsule")), isPaused: !isDrawn || isCovered || !todoRuns)
           .offset(y: BackgroundWorkTunables.orbGlyphNudgeY.value)
       }
     } else {
       BackgroundWorkCapsuleLabel(content: content) {
         BackgroundWorkGlyph(
-          agents: agents, shells: shells, hasScripts: !scripts.isEmpty, waiting: store.waitingSessionIDs, probe: store.shellGlyphProbe, isPaused: !isDrawn
+          agents: agents, shells: shells, hasScripts: !scripts.isEmpty, waiting: store.waitingSessionIDs, probe: store.shellGlyphProbe, isPaused: !isDrawn || isCovered
         )
           #if DEBUG
           .environment(\.glyphStepTrace, GlassMorphTrace.isEnabled ? "capsule" : nil)
