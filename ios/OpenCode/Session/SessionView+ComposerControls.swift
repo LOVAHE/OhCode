@@ -335,10 +335,8 @@ extension SessionView {
       if control == .send(enabled: true), steers || store.offersList {
         SendButton(
           menu: sendMenu,
-          options: sendOptions(isRunning: steers),
-          systemImage: store.addsToList ? "text.append" : "arrow.up",
+          options: sendOptions,
           glyphOffset: visualOffset,
-          draft: { (store.draft, scrollEdgeBridge.sendTransition.input) },
           onSend: { sendMessage() },
           onChoose: { chooseSendOption($0) }
         ) { label }

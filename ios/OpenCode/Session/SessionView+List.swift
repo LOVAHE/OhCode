@@ -2,18 +2,18 @@ import ComposableArchitecture
 import SwiftUI
 
 extension SessionView {
-  func sendOptions(isRunning: Bool) -> [SendOption] {
-    var options: [SendOption] = isRunning ? [.steer, .queue] : store.addsToList ? [.sendNow] : []
+  var sendOptions: [SendOption] {
+    var options: [SendOption] = [.steer, .queue]
     if store.offersList { options.append(.addToList) }
     if !store.list.items.isEmpty { options.append(.sendAll) }
     return options
   }
 
   func chooseSendOption(_ option: SendOption) {
+    let sendNow: SessionFeature.Action = store.addsToList ? .list(.sendDraftTapped) : .sendTapped
     switch option {
-    case .steer: sendMessage(store.addsToList ? .list(.sendDraftTapped) : .sendTapped)
-    case .queue: sendMessage(.queueTapped)
-    case .sendNow: sendMessage(.list(.sendDraftTapped))
+    case .steer: sendMessage(sendNow)
+    case .queue: sendMessage(store.isRunning ? .queueTapped : sendNow)
     case .addToList: sendMessage(.list(.addTapped))
     case .sendAll: sendMessage(.list(.sendAllTapped(withDraft: true)))
     }

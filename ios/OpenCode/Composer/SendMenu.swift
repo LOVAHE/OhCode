@@ -1,15 +1,13 @@
 import ComposableArchitecture
 import SwiftUI
-import UIKit
 
 enum SendOption: Hashable {
-  case steer, queue, sendNow, addToList, sendAll
+  case steer, queue, addToList, sendAll
 
   var title: String {
     switch self {
     case .steer: "Steer"
     case .queue: "Queue"
-    case .sendNow: "Send Now"
     case .addToList: "Add to List"
     case .sendAll: "Send All"
     }
@@ -19,92 +17,46 @@ enum SendOption: Hashable {
     switch self {
     case .steer: OpenCodeDelivery.steer.symbolName
     case .queue: OpenCodeDelivery.queue.symbolName
-    case .sendNow: "arrow.up"
     case .addToList: "list.bullet"
     case .sendAll: "paperplane"
     }
   }
 }
 
-nonisolated enum SendMenuTiming {
-  static let armDelay = 0.4
-  static let openDelay = 0.43
-  static let refill = 0.23
-  static let swell = 0.2
-  static let travel = 0.33
-  static let growth = 0.3
-  static let growthDelay = 0.05
-  static let crossfade = 0.25
-  static let labelDelay = 0.15
-  static let close = 0.22
-}
-
 nonisolated struct SendMenuLayout: Equatable {
-  static let pillWidth: CGFloat = 54
-  static let rowSpacing: CGFloat = 57
-  static let minimumRowSpacing: CGFloat = 24
-  static let labelGap: CGFloat = 23
-  static let margin: CGFloat = 16
-  static let reach: CGFloat = 160
-  static let bubbleInset = CGSize(width: 16, height: 10)
-  static let bubbleLines = 3
+  static let width: CGFloat = 270
+  static let rowHeight: CGFloat = 64
+  static let minimumRowHeight: CGFloat = 36
+  static let padding: CGFloat = 8
+  static let cornerRadius: CGFloat = 32
+  static let margin: CGFloat = 12
+  static let overshoot: CGFloat = 40
 
   var button: CGRect
   var glyphOffset: CGFloat = 0
   var rows: Int
-  var bubble: CGSize = .zero
 
   var center: CGPoint { CGPoint(x: button.midX + glyphOffset, y: button.midY) }
 
-  var bubbleFrame: CGRect {
-    let trailing = center.x - Self.pillWidth / 2 - Self.labelGap
-    return CGRect(origin: CGPoint(x: trailing - bubble.width, y: center.y + 6 - bubble.height), size: bubble)
+  private var foot: CGFloat { center.y - 34 }
+
+  var rowHeight: CGFloat {
+    let room = (foot - Self.margin - Self.padding * 2) / CGFloat(max(rows, 1))
+    return min(Self.rowHeight, max(room, Self.minimumRowHeight))
   }
 
-  private var foot: CGFloat {
-    bubble == .zero ? center.y - 40 : min(center.y - 40, bubbleFrame.minY - 5)
-  }
-
-  var spacing: CGFloat {
-    guard rows > 1 else { return Self.rowSpacing }
-    let room = (foot - Self.pillWidth - Self.margin) / CGFloat(rows - 1)
-    return min(Self.rowSpacing, max(room, Self.minimumRowSpacing))
-  }
-
-  var pill: CGRect {
-    let height = spacing * CGFloat(max(rows - 1, 0)) + Self.pillWidth
-    return CGRect(x: center.x - Self.pillWidth / 2, y: foot - height, width: Self.pillWidth, height: height)
-  }
-
-  var seed: CGRect {
-    CGRect(x: center.x - Self.pillWidth / 2, y: center.y - 23, width: Self.pillWidth, height: 46)
-  }
-
-  func row(_ index: Int) -> CGRect {
-    let column = pill
-    let leading = max(column.minX - Self.reach, Self.margin)
-    let middle = column.minY + Self.pillWidth / 2 + spacing * CGFloat(index)
-    return CGRect(x: leading, y: middle - spacing / 2, width: column.maxX - leading, height: spacing)
+  var panel: CGRect {
+    let trailing = center.x + 28
+    let width = min(Self.width, max(trailing - Self.margin, 0))
+    let height = rowHeight * CGFloat(rows) + Self.padding * 2
+    return CGRect(x: trailing - width, y: foot - height, width: width, height: height)
   }
 
   func row(at point: CGPoint) -> Int? {
-    guard rows > 0, point.x >= row(0).minX, point.y >= pill.minY, point.y <= pill.maxY else { return nil }
-    return min(max(Int((point.y - row(0).minY) / spacing), 0), rows - 1)
-  }
-
-  static func bubbleSize(_ text: String, buttonCenterX: CGFloat, font: UIFont) -> CGSize {
-    let shown = String(text.prefix(400))
-    let widest = buttonCenterX - pillWidth / 2 - labelGap - margin - bubbleInset.width * 2
-    guard !shown.isEmpty, widest > 0 else { return .zero }
-    let bounds = (shown as NSString).boundingRect(
-      with: CGSize(width: widest, height: .greatestFiniteMagnitude),
-      options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font], context: nil
-    )
-    let tallest = (font.lineHeight + 4) * CGFloat(bubbleLines)
-    return CGSize(
-      width: min(ceil(bounds.width) + 1, widest) + bubbleInset.width * 2,
-      height: ceil(min(max(bounds.height, font.lineHeight), tallest)) + bubbleInset.height * 2
-    )
+    let list = panel
+    guard rows > 0, point.x >= list.minX - Self.overshoot,
+          point.y >= list.minY - Self.overshoot, point.y <= center.y - 20 else { return nil }
+    return min(max(Int((point.y - list.minY - Self.padding) / rowHeight), 0), rows - 1)
   }
 }
 
@@ -112,66 +64,43 @@ nonisolated struct SendMenuLayout: Equatable {
 final class SendMenu {
   nonisolated deinit {}
 
-  enum Press { case none, touched, armed }
+  private static let slideDistance: CGFloat = 20
 
-  private static let slideDistance: CGFloat = 12
-
-  private(set) var press = Press.none
+  private(set) var isPressed = false
   private(set) var isOpen = false
-  private(set) var isChosen = false
   private(set) var options: [SendOption] = []
   private(set) var highlighted: SendOption?
-  private(set) var systemImage = "arrow.up"
-  private(set) var text = ""
-  private var bubble: CGSize = .zero
   private var glyphOffset: CGFloat = 0
   var button: CGRect = .zero
 
-  @ObservationIgnored private(set) weak var input: UITextView?
   @ObservationIgnored @Dependency(\.haptics) private var haptics
   @ObservationIgnored private var onChoose: ((SendOption) -> Void)?
+  @ObservationIgnored private var isQuiet = false
 
   var layout: SendMenuLayout {
-    SendMenuLayout(button: button, glyphOffset: glyphOffset, rows: options.count, bubble: bubble)
+    SendMenuLayout(button: button, glyphOffset: glyphOffset, rows: options.count)
   }
 
   func touch() {
-    press = .touched
-    haptics.press(.began)
-  }
-
-  func arm() {
-    guard press == .touched else { return }
-    press = .armed
-    haptics.press(.down)
+    isPressed = true
+    haptics.prepare(.press)
   }
 
   func lift() {
-    guard press != .none else { return }
-    press = .none
-    highlighted = nil
-    haptics.press(.ended)
+    if isPressed { isPressed = false }
+    if highlighted != nil { highlighted = nil }
   }
 
-  func open(
-    _ options: [SendOption], systemImage: String, glyphOffset: CGFloat,
-    text: String, input: UITextView?, onChoose: @escaping (SendOption) -> Void
-  ) {
-    guard !isOpen, !options.isEmpty, button != .zero else { return }
+  func open(_ options: [SendOption], bySliding: Bool, glyphOffset: CGFloat, onChoose: @escaping (SendOption) -> Void) {
+    guard !isOpen, !options.isEmpty else { return }
     self.options = options
-    self.systemImage = systemImage
     self.glyphOffset = glyphOffset
-    self.input = input
-    self.text = input == nil ? "" : text.trimmingCharacters(in: .whitespacesAndNewlines)
     self.onChoose = onChoose
-    bubble = SendMenuLayout.bubbleSize(
-      self.text, buttonCenterX: button.midX + glyphOffset,
-      font: .preferredFont(forTextStyle: .body, compatibleWith: input?.traitCollection)
-    )
     highlighted = nil
-    isChosen = false
-    isOpen = true
-    haptics.press(.up)
+    isQuiet = bySliding
+    haptics.play(.press)
+    isPressed = false
+    withAnimation(Motion.microIn.animation(reduceMotion: MotionReduce.isEnabled)) { isOpen = true }
   }
 
   func slide(to point: CGPoint, from start: CGPoint) {
@@ -180,7 +109,9 @@ final class SendMenu {
     let reached = hasLeft ? layout.row(at: point).map { options[$0] } : nil
     guard reached != highlighted else { return }
     highlighted = reached
-    if reached != nil { haptics.play(.selection) }
+    guard reached != nil else { return }
+    if !isQuiet { haptics.play(.selection) }
+    isQuiet = false
   }
 
   func release(at point: CGPoint, from start: CGPoint) {
@@ -191,7 +122,6 @@ final class SendMenu {
   func choose(_ option: SendOption) {
     guard isOpen else { return }
     let action = onChoose
-    isChosen = true
     close()
     action?(option)
   }
@@ -199,22 +129,21 @@ final class SendMenu {
   func close() {
     guard isOpen else { return }
     onChoose = nil
-    isOpen = false
+    withAnimation(Motion.microOut.animation(reduceMotion: MotionReduce.isEnabled)) { isOpen = false }
   }
 }
 
 struct SendButton<Label: View>: View {
   let menu: SendMenu
   let options: [SendOption]
-  let systemImage: String
   var glyphOffset: CGFloat = 0
-  var draft: () -> (text: String, input: UITextView?) = { ("", nil) }
   let onSend: () -> Void
   let onChoose: (SendOption) -> Void
   @ViewBuilder let label: Label
 
+  private static var holdDuration: Duration { .milliseconds(250) }
   private static var slop: CGFloat { 24 }
-  private static var dragDistance: CGFloat { 10 }
+  private static var slideDistance: CGFloat { 12 }
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.isEnabled) private var isEnabled
@@ -223,10 +152,10 @@ struct SendButton<Label: View>: View {
   @GestureState private var isPressing = false
 
   var body: some View {
+    let isPressed = menu.isPressed
     label
-      .animation(fade) { $0.opacity(menu.press == .touched ? 0.2 : 1) }
-      .animation(MotionCurve.easeOut(duration: SendMenuTiming.swell).animation) {
-        $0.scaleEffect(menu.press == .none || menu.isOpen || reduceMotion ? 1 : 1.06)
+      .animation(isPressed ? nil : Motion.press.animation(reduceMotion: reduceMotion)) {
+        $0.opacity(isPressed ? 0.3 : 1)
       }
       .frame(minWidth: 44, minHeight: 44)
       .contentShape(.rect)
@@ -255,14 +184,6 @@ struct SendButton<Label: View>: View {
       }
   }
 
-  private var fade: Animation? {
-    switch menu.press {
-    case .touched: nil
-    case .armed: MotionCurve.easeInOut(duration: SendMenuTiming.refill).animation
-    case .none: Motion.swap.animation(.exit, reduceMotion: reduceMotion)
-    }
-  }
-
   private var gesture: some Gesture {
     DragGesture(minimumDistance: 0, coordinateSpace: .named(AttachmentMenuAnchors.space))
       .updating($isPressing) { _, pressing, _ in pressing = true }
@@ -271,8 +192,8 @@ struct SendButton<Label: View>: View {
           beginTouch()
         } else if menu.isOpen {
           menu.slide(to: value.location, from: value.startLocation)
-        } else if menu.press == .armed, hypot(value.translation.width, value.translation.height) > Self.dragDistance {
-          openMenu()
+        } else if hold != nil, slidesUp(value.translation) {
+          openMenu(bySliding: true)
           menu.slide(to: value.location, from: value.startLocation)
         } else if !reaches(value.location) {
           cancelHold()
@@ -281,15 +202,15 @@ struct SendButton<Label: View>: View {
       }
       .onEnded { value in
         guard isTouching else { return }
-        let isTap = menu.press == .touched && hold != nil && reaches(value.location)
-        if menu.isOpen {
-          menu.release(at: value.location, from: value.startLocation)
-        } else if menu.press == .armed {
-          openMenu()
-        }
+        let isTap = hold != nil && reaches(value.location)
+        if menu.isOpen { menu.release(at: value.location, from: value.startLocation) }
         endTouch()
         if isTap { onSend() }
       }
+  }
+
+  private func slidesUp(_ translation: CGSize) -> Bool {
+    -translation.height > Self.slideDistance && -translation.height > abs(translation.width)
   }
 
   private func reaches(_ point: CGPoint) -> Bool {
@@ -300,24 +221,16 @@ struct SendButton<Label: View>: View {
     isTouching = true
     menu.touch()
     hold = Task { @MainActor in
-      // motion-allow: sleep-visual-timer -- how long the finger rests before the press clicks down
-      try? await Task.sleep(for: .seconds(SendMenuTiming.armDelay))
+      // motion-allow: sleep-visual-timer -- the press-and-hold threshold before the menu opens under the finger
+      try? await Task.sleep(for: Self.holdDuration, tolerance: .zero)
       guard !Task.isCancelled else { return }
-      menu.arm()
-      // motion-allow: sleep-visual-timer -- how long the pressed button is held before the menu opens
-      try? await Task.sleep(for: .seconds(SendMenuTiming.openDelay))
-      guard !Task.isCancelled else { return }
-      openMenu()
+      openMenu(bySliding: false)
     }
   }
 
-  private func openMenu() {
+  private func openMenu(bySliding: Bool) {
     cancelHold()
-    let written = draft()
-    menu.open(
-      options, systemImage: systemImage, glyphOffset: glyphOffset,
-      text: written.text, input: written.input, onChoose: onChoose
-    )
+    menu.open(options, bySliding: bySliding, glyphOffset: glyphOffset, onChoose: onChoose)
   }
 
   private func cancelHold() {
@@ -329,5 +242,91 @@ struct SendButton<Label: View>: View {
     cancelHold()
     isTouching = false
     menu.lift()
+  }
+}
+
+struct SendMenuOverlay: View {
+  let menu: SendMenu
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    GeometryReader { proxy in
+      let origin = proxy.frame(in: .named(AttachmentMenuAnchors.space)).origin
+      ZStack(alignment: .topLeading) {
+        if menu.isOpen {
+          let layout = menu.layout
+          Color.clear
+            .contentShape(.rect)
+            .onTapGesture { menu.close() }
+            .excludedFromDrawerPan()
+            .accessibilityHidden(true)
+          list(layout)
+            .padding(.leading, max(layout.panel.minX - origin.x, 0))
+            .padding(.top, max(layout.panel.minY - origin.y, 0))
+            .transition(
+              reduceMotion ? AnyTransition.opacity : .scale(scale: 0.5, anchor: .bottomTrailing).combined(with: .opacity)
+            )
+        }
+      }
+    }
+    .ignoresSafeArea()
+    .allowsHitTesting(menu.isOpen)
+  }
+
+  private func list(_ layout: SendMenuLayout) -> some View {
+    let shape = RoundedRectangle(cornerRadius: SendMenuLayout.cornerRadius, style: .continuous)
+    return ZStack(alignment: .topLeading) {
+      if let index = menu.options.firstIndex(where: { $0 == menu.highlighted }) {
+        SendMenuRowStyle.shape
+          .fill(ThemePalette.sendButtonBackground)
+          .frame(height: layout.rowHeight)
+          .offset(y: layout.rowHeight * CGFloat(index))
+      }
+      VStack(spacing: 0) {
+        ForEach(menu.options, id: \.self) { option in
+          Button { menu.choose(option) } label: {
+            row(option, height: layout.rowHeight)
+          }
+          .buttonStyle(SendMenuRowStyle())
+        }
+      }
+    }
+    .animation(Motion.press.animation(reduceMotion: reduceMotion), value: menu.highlighted)
+    .padding(SendMenuLayout.padding)
+    .frame(width: layout.panel.width, height: layout.panel.height)
+    .background(Color(.secondarySystemGroupedBackground), in: shape)
+    .overlay { shape.strokeBorder(Color(.separator).opacity(0.5), lineWidth: 0.5) }
+    .shadow(color: .black.opacity(0.18), radius: 28, y: 10)
+    .accessibilityElement(children: .contain)
+    .accessibilityAction(.escape) { menu.close() }
+  }
+
+  private func row(_ option: SendOption, height: CGFloat) -> some View {
+    HStack(spacing: 14) {
+      Image(systemName: option.systemImage)
+        .font(.title2.weight(.medium))
+        .frame(width: 36)
+        .accessibilityHidden(true)
+      Text(option.title)
+        .font(.title2.weight(.semibold))
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+      Spacer(minLength: 0)
+    }
+    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    .foregroundStyle(menu.highlighted == option ? ThemePalette.sendButtonForeground : Color.primary)
+    .padding(.horizontal, 16)
+    .frame(maxWidth: .infinity)
+    .frame(height: height)
+    .contentShape(.rect)
+  }
+}
+
+private struct SendMenuRowStyle: ButtonStyle {
+  static let shape = RoundedRectangle(cornerRadius: SendMenuLayout.cornerRadius - SendMenuLayout.padding, style: .continuous)
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .background(Color(.tertiarySystemFill).opacity(configuration.isPressed ? 1 : 0), in: Self.shape)
   }
 }

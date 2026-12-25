@@ -301,7 +301,6 @@ struct DictationScopeBar: View {
         SendButton(
           menu: sendMenu,
           options: [.steer, .queue],
-          systemImage: isListing ? "text.append" : "arrow.up",
           onSend: { guarded { onSend(.steer) } },
           onChoose: { option in guarded { onSend(option == .queue ? .queue : .steer) } }
         ) { label }

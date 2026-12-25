@@ -548,7 +548,6 @@ nonisolated enum PrivateAPI {
   static func makeVariableBlurFilter() -> NSObject? { nil }
   @MainActor static var isRemoteKeyboardWindowAvailable: Bool { false }
   @MainActor static func remoteKeyboardWindow(on screen: UIScreen?) -> UIView? { nil }
-  @MainActor static func makeClickFeedbackGenerator() -> NSObject? { nil }
 }
 #else
 nonisolated enum PrivateAPI {
@@ -621,22 +620,6 @@ nonisolated enum PrivateAPI {
     }
     logOnce("UIRemoteKeyboardWindow:used", notice: false, "private_api name=UIRemoteKeyboardWindow status=used")
     return window
-  }
-
-  @MainActor
-  static func makeClickFeedbackGenerator() -> NSObject? {
-    if isDisabled {
-      logOnce("clickFeedback:disabled", notice: false, "private_api name=clickFeedback status=disabled")
-      return nil
-    }
-    let events: [PressHapticEvent] = [.began, .down, .up, .ended]
-    guard let type = NSClassFromString("_UIClickFeedbackGenerator") as? NSObject.Type,
-          events.allSatisfy({ type.instancesRespond(to: $0.selector) }) else {
-      logOnce("clickFeedback:unavailable", notice: true, "private_api name=clickFeedback status=unavailable")
-      return nil
-    }
-    logOnce("clickFeedback:used", notice: false, "private_api name=clickFeedback status=used")
-    return type.init()
   }
 
   private static func instantiateVariableBlurFilter() -> NSObject? {
