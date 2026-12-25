@@ -1,7 +1,7 @@
 import UIKit
 
 final class TranscriptTimeReveal {
-  static let spacing: CGFloat = 12
+  static var spacing: CGFloat { TranscriptMetrics.contentGutter + 8 }
 
   var offset: CGFloat = 0
   var reach: CGFloat = 0
