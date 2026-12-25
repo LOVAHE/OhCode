@@ -336,6 +336,9 @@ extension SessionView {
         SendButton(
           menu: sendMenu,
           options: sendOptions(isRunning: steers),
+          systemImage: store.addsToList ? "text.append" : "arrow.up",
+          glyphOffset: visualOffset,
+          draft: { (store.draft, scrollEdgeBridge.sendTransition.input) },
           onSend: { sendMessage() },
           onChoose: { chooseSendOption($0) }
         ) { label }

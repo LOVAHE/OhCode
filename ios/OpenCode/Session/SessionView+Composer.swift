@@ -200,7 +200,7 @@ extension SessionView {
       requestPanelTracking: requestPanelGesture.isTracking,
       requestPanelBottom: docksRequest ? attachmentMenuAnchors.composer.minY : nil,
       start: start,
-      controlFrames: [onePicker.chipFrame, attachmentMenuAnchors.button]
+      controlFrames: [onePicker.chipFrame, attachmentMenuAnchors.button, sendMenu.button, dictationSendMenu.button]
     )
   }
 

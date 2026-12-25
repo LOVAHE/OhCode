@@ -104,19 +104,34 @@ nonisolated enum FieldHapticEvent: Equatable, Sendable {
   case lift(moved: Bool)
 }
 
+nonisolated enum PressHapticEvent: String, Sendable {
+  case began, down, up, ended
+
+  var selector: Selector {
+    switch self {
+    case .began: NSSelectorFromString("userInteractionStarted")
+    case .down: NSSelectorFromString("pressedDown")
+    case .up: NSSelectorFromString("pressedUp")
+    case .ended: NSSelectorFromString("userInteractionEnded")
+    }
+  }
+}
+
 nonisolated struct HapticsClient: Sendable {
   var play: @MainActor @Sendable (Haptic) -> Void = { _ in }
   /// The Resonance field's texture under a finger (`FieldHapticEvent`).
   var field: @MainActor @Sendable (FieldHapticEvent) -> Void = { _ in }
   /// A touch that may end in `haptic` began: wake its generator so it plays without delay.
   var prepare: @MainActor @Sendable (Haptic) -> Void = { _ in }
+  var press: @MainActor @Sendable (PressHapticEvent) -> Void = { _ in }
 }
 
 nonisolated extension HapticsClient: DependencyKey {
   static let liveValue = Self(
     play: { LiveHaptics.shared.play($0) },
     field: { HapticsClient.liveField($0) },
-    prepare: { LiveHaptics.shared.prepare($0.feedback) }
+    prepare: { LiveHaptics.shared.prepare($0.feedback) },
+    press: { LiveHaptics.shared.press($0) }
   )
 
   static let testValue = Self()
@@ -156,6 +171,7 @@ final class LiveHaptics {
   private var selectionGenerator: UIKit.UISelectionFeedbackGenerator?
   private var notificationGenerator: UIKit.UINotificationFeedbackGenerator?
   private var impactGenerators: [UIKit.UIImpactFeedbackGenerator.FeedbackStyle: UIKit.UIImpactFeedbackGenerator] = [:]
+  private var clickGenerator: NSObject?
 
   init(
     isActive: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }
@@ -177,6 +193,22 @@ final class LiveHaptics {
   func prepare(_ feedback: HapticFeedback) {
     guard isActive(), !isLabRunWithoutHardwareHaptics else { return }
     generator(for: feedback).prepare()
+  }
+
+  func press(_ event: PressHapticEvent) {
+    trace("press_\(event.rawValue)")
+    guard isActive(), !isLabRunWithoutHardwareHaptics else { return }
+    if clickGenerator == nil { clickGenerator = PrivateAPI.makeClickFeedbackGenerator() }
+    if let clickGenerator {
+      _ = clickGenerator.perform(event.selector)
+      return
+    }
+    switch event {
+    case .began: generator(for: Haptic.confirm.feedback).prepare()
+    case .down: occur(Haptic.confirm.feedback)
+    case .up: occur(Haptic.tap.feedback)
+    case .ended: break
+    }
   }
 
   private func occur(_ feedback: HapticFeedback) {
