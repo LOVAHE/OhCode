@@ -175,7 +175,7 @@ struct HoldToDictateButton<Label: View>: View {
 }
 
 /// Draws the label as it is: no press highlight, no other look.
-private struct ClaimsTouch: ButtonStyle {
+struct ClaimsTouch: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 

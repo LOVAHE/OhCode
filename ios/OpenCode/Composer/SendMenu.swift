@@ -1,5 +1,6 @@
 import ComposableArchitecture
 import SwiftUI
+import UIKit
 
 enum SendOption: Hashable {
   case steer, queue, addToList, sendAll
@@ -141,72 +142,84 @@ struct SendButton<Label: View>: View {
   let onChoose: (SendOption) -> Void
   @ViewBuilder let label: Label
 
-  private static var holdDuration: Duration { .milliseconds(250) }
+  private static var holdDuration: TimeInterval { 0.25 }
   private static var slop: CGFloat { 24 }
   private static var slideDistance: CGFloat { 12 }
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.isEnabled) private var isEnabled
   @State private var hold: Task<Void, Never>?
-  @State private var isTouching = false
-  @GestureState private var isPressing = false
+  @State private var start: CGPoint?
 
   var body: some View {
     let isPressed = menu.isPressed
-    label
-      .animation(isPressed ? nil : Motion.press.animation(reduceMotion: reduceMotion)) {
-        $0.opacity(isPressed ? 0.3 : 1)
-      }
-      .frame(minWidth: 44, minHeight: 44)
-      .contentShape(.rect)
-      .highPriorityGesture(isEnabled ? gesture : nil)
-      .onChange(of: isPressing) { _, pressing in
-        if !pressing { endTouch() }
-      }
-      .onGeometryChange(for: CGRect.self) {
-        $0.frame(in: .named(AttachmentMenuAnchors.space))
-      } action: {
-        menu.button = $0
-      }
-      .onDisappear {
-        endTouch()
-        menu.close()
-        menu.button = .zero
-      }
-      .excludedFromDrawerPan(isEnabled: isEnabled)
-      .accessibilityElement()
-      .accessibilityAddTraits(.isButton)
-      .accessibilityAction { onSend() }
-      .accessibilityActions {
-        ForEach(options, id: \.self) { option in
-          Button(option.title) { onChoose(option) }
+    Button {} label: {
+      label
+        .animation(isPressed ? nil : Motion.press.animation(reduceMotion: reduceMotion)) {
+          $0.opacity(isPressed ? 0.3 : 1)
         }
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(.rect)
+        .gesture(SendPressGesture(isEnabled: isEnabled, onBegan: began, onMoved: moved, onEnded: ended, onCancelled: endTouch))
+    }
+    .buttonStyle(ClaimsTouch())
+    .onGeometryChange(for: CGRect.self) {
+      $0.frame(in: .named(AttachmentMenuAnchors.space))
+    } action: {
+      menu.button = $0
+    }
+    .onDisappear {
+      endTouch()
+      menu.close()
+      menu.button = .zero
+    }
+    .excludedFromDrawerPan(isEnabled: isEnabled)
+    .accessibilityElement()
+    .accessibilityAddTraits(.isButton)
+    .accessibilityAction { onSend() }
+    .accessibilityActions {
+      ForEach(options, id: \.self) { option in
+        Button(option.title) { onChoose(option) }
       }
+    }
   }
 
-  private var gesture: some Gesture {
-    DragGesture(minimumDistance: 0, coordinateSpace: .named(AttachmentMenuAnchors.space))
-      .updating($isPressing) { _, pressing, _ in pressing = true }
-      .onChanged { value in
-        if !isTouching {
-          beginTouch()
-        } else if menu.isOpen {
-          menu.slide(to: value.location, from: value.startLocation)
-        } else if hold != nil, slidesUp(value.translation) {
-          openMenu(bySliding: true)
-          menu.slide(to: value.location, from: value.startLocation)
-        } else if !reaches(value.location) {
-          cancelHold()
-          menu.lift()
-        }
-      }
-      .onEnded { value in
-        guard isTouching else { return }
-        let isTap = hold != nil && reaches(value.location)
-        if menu.isOpen { menu.release(at: value.location, from: value.startLocation) }
-        endTouch()
-        if isTap { onSend() }
-      }
+  private func began(at point: CGPoint, elapsed: TimeInterval) {
+    start = position(point)
+    menu.touch()
+    hold = Task { @MainActor in
+      // motion-allow: sleep-visual-timer -- the press-and-hold threshold before the menu opens under the finger
+      try? await Task.sleep(for: .seconds(max(Self.holdDuration - elapsed, 0)), tolerance: .zero)
+      guard !Task.isCancelled else { return }
+      openMenu(bySliding: false)
+    }
+  }
+
+  private func moved(to point: CGPoint) {
+    guard let start else { return }
+    let location = position(point)
+    if menu.isOpen {
+      menu.slide(to: location, from: start)
+    } else if hold != nil, slidesUp(CGSize(width: location.x - start.x, height: location.y - start.y)) {
+      openMenu(bySliding: true)
+      menu.slide(to: location, from: start)
+    } else if !reaches(location) {
+      cancelHold()
+      menu.lift()
+    }
+  }
+
+  private func ended(at point: CGPoint) {
+    guard let start else { return }
+    let location = position(point)
+    let isTap = hold != nil && reaches(location)
+    if menu.isOpen { menu.release(at: location, from: start) }
+    endTouch()
+    if isTap { onSend() }
+  }
+
+  private func position(_ point: CGPoint) -> CGPoint {
+    CGPoint(x: menu.button.minX + point.x, y: menu.button.minY + point.y)
   }
 
   private func slidesUp(_ translation: CGSize) -> Bool {
@@ -215,17 +228,6 @@ struct SendButton<Label: View>: View {
 
   private func reaches(_ point: CGPoint) -> Bool {
     menu.button.insetBy(dx: -Self.slop, dy: -Self.slop).contains(point)
-  }
-
-  private func beginTouch() {
-    isTouching = true
-    menu.touch()
-    hold = Task { @MainActor in
-      // motion-allow: sleep-visual-timer -- the press-and-hold threshold before the menu opens under the finger
-      try? await Task.sleep(for: Self.holdDuration, tolerance: .zero)
-      guard !Task.isCancelled else { return }
-      openMenu(bySliding: false)
-    }
   }
 
   private func openMenu(bySliding: Bool) {
@@ -240,8 +242,37 @@ struct SendButton<Label: View>: View {
 
   private func endTouch() {
     cancelHold()
-    isTouching = false
+    start = nil
     menu.lift()
+  }
+}
+
+private struct SendPressGesture: UIGestureRecognizerRepresentable {
+  let isEnabled: Bool
+  let onBegan: (CGPoint, TimeInterval) -> Void
+  let onMoved: (CGPoint) -> Void
+  let onEnded: (CGPoint) -> Void
+  let onCancelled: () -> Void
+
+  func makeUIGestureRecognizer(context: Context) -> MicPressRecognizer {
+    let recognizer = MicPressRecognizer(target: nil, action: nil)
+    recognizer.isEnabled = isEnabled
+    return recognizer
+  }
+
+  func updateUIGestureRecognizer(_ recognizer: MicPressRecognizer, context: Context) {
+    if recognizer.isEnabled != isEnabled { recognizer.isEnabled = isEnabled }
+  }
+
+  func handleUIGestureRecognizerAction(_ recognizer: MicPressRecognizer, context: Context) {
+    let point = context.converter.localLocation
+    switch recognizer.state {
+    case .began: onBegan(point, ProcessInfo.processInfo.systemUptime - recognizer.touchDownTime)
+    case .changed: onMoved(point)
+    case .ended: onEnded(point)
+    case .cancelled, .failed: onCancelled()
+    default: break
+    }
   }
 }
 
