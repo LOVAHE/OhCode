@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 struct TokenActivityTouch: UIViewRepresentable {
-  enum Phase { case landed, moved }
+  enum Phase { case landed, moved, lifted }
 
   let onTouch: (Phase, CGPoint) -> Void
 
@@ -56,12 +56,14 @@ struct TokenActivityTouch: UIViewRepresentable {
       switch recognizer.state {
       case .began: onTouch(.landed, recognizer.location(in: self))
       case .changed: onTouch(.moved, recognizer.location(in: self))
+      case .ended: onTouch(.lifted, recognizer.location(in: self))
       default: break
       }
     }
 
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
       onTouch(.landed, recognizer.location(in: self))
+      onTouch(.lifted, recognizer.location(in: self))
     }
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {

@@ -74,6 +74,7 @@ private struct TokenActivityHeatmap: View {
   let grid: TokenActivityGrid
   let mode: TokenActivityMode
   @State private var picked: Date?
+  @State private var clearsOnLift = false
   @State private var width: CGFloat = 0
 
   private static let ringOutset: CGFloat = 2.5
@@ -102,7 +103,7 @@ private struct TokenActivityHeatmap: View {
           if let pickedCell { ring(around: pickedCell) }
         }
         .overlay {
-          TokenActivityTouch { phase, point in pick(at: point, holds: phase == .moved) }
+          TokenActivityTouch { phase, point in touch(phase, at: point) }
             .padding(-Self.touchOutset)
         }
     }
@@ -127,14 +128,22 @@ private struct TokenActivityHeatmap: View {
     (width + TokenActivityCells.gap) / CGFloat(TokenActivityGrid.weekCount)
   }
 
-  private func pick(at point: CGPoint, holds: Bool) {
+  private func touch(_ phase: TokenActivityTouch.Phase, at point: CGPoint) {
     guard width > 0 else { return }
-    let held = holds ? picked.flatMap { grid.cell(on: $0) } : nil
+    if phase == .lifted {
+      if clearsOnLift { picked = nil }
+      clearsOnLift = false
+      return
+    }
+    let ringed = picked.flatMap { grid.cell(on: $0) }
     let inset = TokenActivityCells.gap / 2 - Self.touchOutset
-    let next = grid.date(of: grid.cell(
-      at: CGPoint(x: point.x + inset, y: point.y + inset), pitch: pitch, holding: held, mode: mode
-    ))
-    if next != picked { picked = next }
+    let next = grid.cell(
+      at: CGPoint(x: point.x + inset, y: point.y + inset), pitch: pitch,
+      holding: phase == .moved ? ringed : nil, mode: mode
+    )
+    let isRinged = next.week == ringed?.week && (mode != .daily || next.day == ringed?.day)
+    clearsOnLift = isRinged && (phase == .landed || clearsOnLift)
+    if !isRinged { picked = grid.date(of: next) }
   }
 
   private func ring(around cell: TokenActivityGrid.Cell) -> some View {
