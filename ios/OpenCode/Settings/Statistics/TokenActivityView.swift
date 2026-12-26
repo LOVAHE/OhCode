@@ -130,13 +130,17 @@ private struct TokenActivityHeatmap: View {
 
   private func touch(_ phase: TokenActivityTouch.Phase, at point: CGPoint) {
     guard width > 0 else { return }
-    if phase == .lifted {
-      if clearsOnLift { picked = nil }
+    if phase == .lifted || phase == .outside {
+      if clearsOnLift || phase == .outside { picked = nil }
       clearsOnLift = false
       return
     }
     let ringed = picked.flatMap { grid.cell(on: $0) }
     let inset = TokenActivityCells.gap / 2 - Self.touchOutset
+    if point.y + inset > pitch * 7 + TokenActivityCells.gap, phase == .landed || clearsOnLift {
+      clearsOnLift = true
+      return
+    }
     let next = grid.cell(
       at: CGPoint(x: point.x + inset, y: point.y + inset), pitch: pitch,
       holding: phase == .moved ? ringed : nil, mode: mode

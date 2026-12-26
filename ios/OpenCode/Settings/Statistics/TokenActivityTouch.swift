@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 struct TokenActivityTouch: UIViewRepresentable {
-  enum Phase { case landed, moved, lifted }
+  enum Phase { case landed, moved, lifted, outside }
 
   let onTouch: (Phase, CGPoint) -> Void
 
@@ -27,6 +27,12 @@ struct TokenActivityTouch: UIViewRepresentable {
       pan.delegate = self
       return pan
     }()
+    private lazy var outsideTap: UITapGestureRecognizer = {
+      let tap = UITapGestureRecognizer(target: self, action: #selector(tappedOutside(_:)))
+      tap.cancelsTouchesInView = false
+      tap.delegate = self
+      return tap
+    }()
 
     override init(frame: CGRect) {
       super.init(frame: frame)
@@ -46,6 +52,14 @@ struct TokenActivityTouch: UIViewRepresentable {
 
     nonisolated deinit {}
 
+    override func didMoveToWindow() {
+      super.didMoveToWindow()
+      outsideTap.view?.removeGestureRecognizer(outsideTap)
+      guard window != nil else { return }
+      let page = sequence(first: self as UIView, next: \.superview).first { $0 is UIScrollView }
+      page?.addGestureRecognizer(outsideTap)
+    }
+
     override func layoutSubviews() {
       super.layoutSubviews()
       exclusionSpace.frame = bounds
@@ -64,6 +78,21 @@ struct TokenActivityTouch: UIViewRepresentable {
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
       onTouch(.landed, recognizer.location(in: self))
       onTouch(.lifted, recognizer.location(in: self))
+    }
+
+    @objc private func tappedOutside(_ recognizer: UITapGestureRecognizer) {
+      onTouch(.outside, recognizer.location(in: self))
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      recognizer !== outsideTap || !bounds.contains(touch.location(in: self))
+    }
+
+    func gestureRecognizer(
+      _ recognizer: UIGestureRecognizer,
+      shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+      recognizer === outsideTap
     }
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
