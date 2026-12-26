@@ -166,7 +166,7 @@ nonisolated enum DrawerUsageText {
     switch provider {
     case "anthropic": "anthropic"
     case "openai-codex": "openai"
-    case "google-ai-ultra": "google"
+    case "google-ai-ultra", "gemini": "google"
     default: nil
     }
   }
