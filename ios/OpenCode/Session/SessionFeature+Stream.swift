@@ -286,7 +286,7 @@ extension SessionFeature {
       // settles are seen: that read mustn't mark them.
       let watchesBatch = state.watchesTranscript && state.newMessagesBaseline != nil
       for event in events {
-        if event.projectsRows {
+        if event.projectsRows, !Self.isEarlierProgress(event, in: state.items) {
           if !state.projectedMessageIDs.contains(event.messageID) { state.projectedMessageIDs.insert(event.messageID) }
           state.lastProjectedMessageID = event.messageID
         }
@@ -869,7 +869,10 @@ extension SessionFeature {
         call.input = input
       }
     case let .toolProgress(messageID, toolID, metadata):
-      return upsertLiveTool(messageID: messageID, toolID: toolID, in: &state) { call in
+      return upsertLiveTool(
+        messageID: messageID, toolID: toolID,
+        insertsRow: !Self.isEarlierProgress(event, in: state.items), in: &state
+      ) { call in
         guard call.status == .streaming || call.status == .running else { return }
         call.status = .running
         call.metadata = metadata
@@ -933,11 +936,23 @@ extension SessionFeature {
     } ?? items.endIndex
   }
 
+  nonisolated private static func isEarlierProgress(
+    _ event: OpenCodeLiveContentEvent, in items: [OpenCodeTranscriptItem]
+  ) -> Bool {
+    guard case let .toolProgress(messageID, _, _) = event else { return false }
+    for item in items.reversed() {
+      let newest = Self.messageID(for: item)
+      if newest.hasPrefix("msg_") { return messageID < newest }
+    }
+    return items.isEmpty
+  }
+
   @discardableResult
   private func upsertLiveTool(
     messageID: String,
     toolID: String,
     defaultInput: OpenCodeJSONValue = .object([:]),
+    insertsRow: Bool = true,
     in state: inout State,
     update: (inout OpenCodeToolCall) -> Void
   ) -> String? {
@@ -960,7 +975,7 @@ extension SessionFeature {
     let item = OpenCodeTranscriptItem.tool(id: id, call: call)
     if let index {
       state.replaceItem(at: index, with: item)
-    } else {
+    } else if insertsRow {
       state.items.insert(item, at: Self.liveInsertionIndex(messageID: messageID, in: state.items))
     }
     if let shellID = call.metadata["shellID"]?.string,
@@ -978,6 +993,6 @@ extension SessionFeature {
     if let script = State.scriptLabel(call), state.scriptLabels[script.jobID] != script.label {
       state.scriptLabels[script.jobID] = script.label
     }
-    return index == nil ? id : nil
+    return index == nil && insertsRow ? id : nil
   }
 }
